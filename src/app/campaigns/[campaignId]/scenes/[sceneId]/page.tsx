@@ -1,20 +1,6 @@
-"use client";
-import React from "react";
+import { SceneEditorRoute } from "@/features/campaigns/campaign-routes";
 
-import SceneEditor from "@/app/scenes/editor";
-import Menu from "@/app/scenes/menu";
-import { DisplayChannelContextProvider } from "@/external/hooks";
-
-type Props = { params: { campaignId: string; sceneId: string } };
-const ScenePage: React.FunctionComponent<Props> = ({ params }) => {
-  return (
-    <DisplayChannelContextProvider>
-      <Menu
-        campaignId={params.campaignId}
-        sceneId={`${params.campaignId}/${params.sceneId}`}
-      />
-      <SceneEditor id={`${params.campaignId}/${params.sceneId}`} />
-    </DisplayChannelContextProvider>
-  );
-};
-export default ScenePage;
+export default async function ScenePage({ params }: PageProps<"/campaigns/[campaignId]/scenes/[sceneId]">) {
+  const { campaignId, sceneId } = await params;
+  return <SceneEditorRoute campaignId={campaignId} sceneId={sceneId} />;
+}

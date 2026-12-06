@@ -40,9 +40,6 @@ export function EditorShell() {
           </div>
 
           <nav className="flex items-center gap-1.5 text-[10px] text-white/60" aria-label="Application">
-            <Link className="hidden px-2 py-1.5 font-mono text-[9px] font-medium tracking-[0.12em] uppercase transition hover:text-violet-200 sm:block" href="/beta">
-              Beta
-            </Link>
             <TableMenu />
           </nav>
         </header>

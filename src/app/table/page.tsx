@@ -1,124 +1,15 @@
-"use client";
-import React, { useState, useEffect } from "react";
+import { TableOutput } from "@/features/table/table-output";
+import { TableSessionProvider } from "@/features/table/table-session-context";
 
-import Box from "@mui/material/Box";
-import CircularProgress from "@mui/material/CircularProgress";
-
-import * as Types from "@/protos/scene";
-import * as ExternalTypes from "@/protos/external";
-
-import {
-  useConnection,
-  useConnectionState,
-  useRequestHandler,
-} from "@/external/hooks";
-import { ChannelState } from "@/external/abstractChannel";
-import {
-  useTableResolution,
-  useTableSize,
-} from "@/app/settings";
-import TableCanvas from "./canvas";
-
-function useDisplayedScene() {
-  const [scene, setScene] = useState<Types.Scene | null | undefined>(undefined);
-  const connection = useConnection();
-  const connectionState = useConnectionState();
-
-  function updateSceneToLatest(s: Types.Scene | undefined) {
-    if (!s) {
-      return setScene(null);
-    }
-    if (!scene || s.id !== scene.id || s.version > scene.version) {
-      setScene(s);
-    }
-  }
-
-  useEffect(() => {
-    if (connection.hasCurrentChannel) {
-      connection.connect().catch(console.warn);
-    }
-  }, [connection]);
-
-  useEffect(() => {
-    if (connectionState === ChannelState.CONNECTED && scene === undefined) {
-      connection.request({ getCurrentSceneRequest: {} }).then((res) => {
-        updateSceneToLatest(res.getCurrentSceneResponse!.scene);
-      });
-    }
-  }, [scene, connection, connectionState]);
-
-  useRequestHandler(async (request) => {
-    if (request.displaySceneRequest) {
-      updateSceneToLatest(request.displaySceneRequest.scene);
-      return {
-        ackResponse: {},
-      };
-    }
-    return null;
-  });
-
-  return scene;
-}
-
-function useTableConfiguration():
-  | ExternalTypes.GetTableConfigurationResponse
-  | undefined {
-  const connection = useConnection();
-  const connectionState = useConnectionState();
-  const [, setStoredTableResolution] = useTableResolution();
-  const [, setStoredTableSize] = useTableSize();
-  const [tableConfiguration, setTableConfiguration] =
-    useState<ExternalTypes.GetTableConfigurationResponse>();
-
-  useEffect(() => {
-    if (tableConfiguration) return;
-    if (connectionState === ChannelState.CONNECTED) {
-      connection.request({ getTableConfigurationRequest: {} }).then((res) => {
-        setTableConfiguration(res.getTableConfigurationResponse!);
-        setStoredTableResolution(
-          res.getTableConfigurationResponse!.resolution!
-        );
-        setStoredTableSize(res.getTableConfigurationResponse!.size);
-      });
-    }
-  }, [
-    connection,
-    connectionState,
-    tableConfiguration,
-    setStoredTableResolution,
-    setStoredTableSize,
-  ]);
-
-  return tableConfiguration;
-}
-
-type Props = {};
-const PresentationPage: React.FunctionComponent<Props> = () => {
-  const tableConfiguration = useTableConfiguration();
-  const tableScene = useDisplayedScene();
-
-  if (!tableConfiguration || tableScene === undefined) {
-    return (
-      <Box
-        sx={{
-          display: "flex",
-          flexDirection: "column",
-          justifyContent: "center",
-          alignItems: "center",
-          height: "100vh",
-        }}
-      >
-        <CircularProgress color="secondary" />
-        Connecting....
-      </Box>
-    );
-  }
-
+export default async function TablePage({ searchParams }: {
+  readonly searchParams: Promise<{ readonly fullscreen?: string }>;
+}) {
+  const fullscreenRequired = (await searchParams).fullscreen === "auto";
   return (
-    <TableCanvas
-      tableConfiguration={tableConfiguration}
-      tableScene={tableScene}
-    />
+    <main className="flex h-svh overflow-hidden bg-black">
+      <TableSessionProvider>
+        <TableOutput fullscreenRequired={fullscreenRequired} />
+      </TableSessionProvider>
+    </main>
   );
-};
-export default PresentationPage;
+}

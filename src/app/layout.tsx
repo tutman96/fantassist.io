@@ -1,42 +1,40 @@
-import theme from "@/theme";
-import type { Metadata, Viewport } from "next";
-import { ThemeProvider } from "@mui/material/styles";
-import { AppRouterCacheProvider } from "@mui/material-nextjs/v13-appRouter";
-import CssBaseline from "@mui/material/CssBaseline";
+import type { Metadata } from "next";
+import { Alegreya, Geist, Geist_Mono } from "next/font/google";
+import "./globals.css";
+import { TooltipProvider } from "@/components/ui/tooltip";
+import { CampaignBackdrop } from "@/features/campaigns/campaign-backdrop";
 
-import DatadogInit from "@/datadog-init";
-import { DEEP_SPACE_BLUE } from "@/colors";
-import { VersionSwitchListener } from "@/app/beta/versionSwitch";
+const geistSans = Geist({
+  variable: "--font-geist-sans",
+  subsets: ["latin"],
+});
+
+const geistMono = Geist_Mono({
+  variable: "--font-geist-mono",
+  subsets: ["latin"],
+});
+
+const alegreya = Alegreya({
+  variable: "--font-alegreya",
+  subsets: ["latin"],
+});
 
 export const metadata: Metadata = {
   title: "Fantassist",
-  description: "Fantasy World Builder",
+  description: "A local-first virtual tabletop built for physical, in-person play.",
 };
 
-export const viewport: Viewport = {
-  userScalable: false,
-  maximumScale: 1,
-  minimumScale: 1,
-  colorScheme: "dark",
-  themeColor: DEEP_SPACE_BLUE,
-};
-
-export default function RootLayout({
-  children,
-}: Readonly<{
-  children: React.ReactNode;
-}>) {
+export default function RootLayout({ children }: LayoutProps<"/">) {
   return (
-    <html lang="en">
-      <body>
-        <DatadogInit />
-        <VersionSwitchListener />
-        <AppRouterCacheProvider>
-          <ThemeProvider theme={theme}>
-            <CssBaseline enableColorScheme />
-            {children}
-          </ThemeProvider>
-        </AppRouterCacheProvider>
+    <html
+      lang="en"
+      className={`dark ${geistSans.variable} ${geistMono.variable} ${alegreya.variable} h-full antialiased`}
+    >
+      <body className="min-h-full flex flex-col">
+        <TooltipProvider>
+          <CampaignBackdrop />
+          <div className="relative">{children}</div>
+        </TooltipProvider>
       </body>
     </html>
   );
