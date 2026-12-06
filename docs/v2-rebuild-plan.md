@@ -4,24 +4,19 @@
 
 This document is the working plan for rebuilding Fantassist around a standalone scene engine, a WebGPU renderer powered by Vercel Labs `vgpu`, and a shadcn-based interface.
 
-It is intentionally expected to change as technical spikes answer the open questions recorded below.
+It is intentionally expected to change as technical spikes answer the open questions recorded below. Sections that describe the retired stable/beta switch, gateway, or v1 deployment are retained only as historical context.
 
 Current implementation progress:
 
 - Node.js 24 runtime and package-manager requirements are declared.
-- The legacy app builds on Node 24 with `canvas@3.2.3`.
 - Removed marker protobuf values are reserved.
-- A frozen v1 schema and representative non-tracker scene fixture exist.
-- Bidirectional scene and `.scene` export compatibility tests run with Node's built-in test runner.
-- Legacy marker layers are discarded safely at the v1 compatibility boundary.
-- The stable application exposes `/beta`, a validated version cookie endpoint, and coordinated tab/output switching.
-- The independent `apps/v2` scaffold uses Next 16, React 19, Tailwind 4, shadcn with Radix, and vgpu.
-- A shared v2 render plan executes instanced sampled assets, fog, GPU obstruction shadows, `rgba16float` lighting, linear composition, and display conversion in browser and `vgpu/node` targets.
+- The scene codec round-trips supported scenes and `.scene` exports, and discards removed marker data at the compatibility boundary.
+- The application uses Next 16, React 19, Tailwind 4, shadcn with Radix, and vgpu at the repository root.
+- A shared render plan executes instanced sampled assets, fog, GPU obstruction shadows, `rgba16float` lighting, ordered effects, linear composition, and display conversion in browser and `vgpu/node` targets.
 - The headless renderer emits PNG and diagnostics artifacts, has deterministic native smoke coverage, and runs with a software adapter in Linux CI.
 - Browser video texture validation is explicitly deferred; the spike does not treat synthetic time-based animation as video support.
-- Grid-space editor camera and physical table-camera behavior are specified in `docs/adr/0002-v2-table-camera.md` before implementation.
-- The dedicated `fantassist-io-v2` Vercel project is deployed on Node 24.
-- Cookie-selected gateway rewrites are verified for v2 documents, immutable assets, stable API ownership, and stable manifest ownership.
+- Grid-space editor camera and physical table-camera behavior are specified in `docs/adr/0002-v2-table-camera.md`.
+- The single application deploys to Vercel on Node 24. The former beta gateway, middleware, version cookie, and separate v1 deployment have been removed.
 
 ## Goals
 
@@ -32,9 +27,9 @@ Current implementation progress:
 - Move scene state, editing operations, interaction previews, and history out of React and into a proper scene engine.
 - Continue using Next.js to provide routing, application lifecycle, deployment, and the React interface.
 - Replace Material UI with an application-owned shadcn design system.
-- Keep v1 and v2 scene storage compatible so users can switch between versions.
-- Keep both versions deployable through Vercel.
-- Keep v2 installable as a desktop PWA and progressively enhance table-window placement with modern browser APIs.
+- Keep existing scene storage compatible with data created by earlier Fantassist versions.
+- Keep the single application deployable through Vercel.
+- Keep Fantassist installable as a desktop PWA and progressively enhance table-window placement with modern browser APIs.
 - Render complete scenes without a browser through a deterministic headless test harness built on `vgpu/node`.
 - Make the architecture easy for coding agents to understand, test, maintain, and extend.
 
@@ -493,7 +488,7 @@ Application compositions such as the scene sidebar, layer panel, asset inspector
 
 ### Migration Rule
 
-Do not mix MUI `sx`, Emotion styling, and Tailwind classes in one component. V2 should use shadcn and Tailwind exclusively. MUI remains only in the frozen v1 application until v1 is retired.
+Do not mix Material UI or Emotion styling with Tailwind classes in one component. The application uses shadcn and Tailwind exclusively.
 
 ### Accessibility
 
@@ -549,88 +544,21 @@ Acquire a Screen Wake Lock while table output is active and visible. Reacquire i
 
 ### Installable Desktop Application
 
-Fantassist v2 remains an installable PWA with a stable application identity on the permanent production origin. The gateway should own the stable manifest and application start URL so switching implementations does not create a second desktop application.
+Fantassist remains an installable PWA with a stable application identity on the permanent production origin.
 
 Use `display: standalone` as the baseline. Treat `window-controls-overlay`, file handling for `.scene` files, launch handling, and multi-screen placement as progressive enhancements behind feature detection.
 
-Service-worker ownership must be centralized. V1 and v2 must not register competing root-scoped service workers. Avoid caching version-selected HTML until cookie routing and cache invalidation are proven; version-specific static assets may use immutable caches.
+Keep one root-scoped service worker and one manifest. The application no longer ships competing version-selected documents or assets.
 
 ## Deployment Topology
 
-### Workspace Topology
+Fantassist is a single Next.js application at the repository root. The former stable/beta split, `apps/` workspace, Vercel middleware rewrite, version cookie, version-switch UI, and separate v1 deployment are removed.
 
-Keep independently deployable applications in one workspace:
-
-```text
-apps/
-  gateway/                  Same-origin routing, manifest, and switch endpoint
-  v1/                       Frozen legacy application
-  v2/                       New application
-
-packages/
-  scene-format-v1/          Frozen protobuf and compatibility adapter
-  compatibility-fixtures/  Shared scenes and media
-```
-
-V1 and v2 may use different Next.js and UI dependency versions. The gateway contains no scene or rendering logic.
-
-### Cookie-Selected Public Routes
-
-Public URLs remain unchanged. The gateway chooses the implementation using one host-only cookie:
-
-```text
-__Host-fantassist-version=v1 | v2
-```
-
-In production, set the cookie with `Secure`, `SameSite=Lax`, and `Path=/`, without a `Domain` attribute. The gateway is the authoritative reader; LocalStorage is not used for request routing.
-
-Examples remain stable across versions:
-
-```text
-/campaigns/{campaignId}/scenes/{sceneId}
-/table
-```
-
-The gateway rewrites the request to the selected immutable deployment without redirecting the browser away from `app.fantassist.io`. Never expose upstream `*.vercel.app` URLs to users.
-
-Version-specific static assets must use independent namespaces so an old document never receives assets from the other implementation. Version-selected HTML and React Server Component responses must not be shared through a public cache without correctly varying on the version cookie.
-
-### Version Switch UI
-
-Both versions contain a small implementation-local switch action. The action navigates to a gateway-owned endpoint rather than changing cookies independently:
-
-```text
-/switch-version?to=v2&returnTo=/campaigns/{campaignId}/scenes/{sceneId}
-```
-
-The gateway validates `returnTo` as a same-origin path, changes the cookie, and returns a `303` redirect to the same logical location. A switch is a full document reload, never a client-side React navigation.
-
-Before navigation, the current application broadcasts a version-switch message over `BroadcastChannel`, with a LocalStorage event fallback. Other Fantassist tabs stop writing and reload, and the named table output closes itself. The switch UI warns when a table display or unsaved edit is active.
-
-Cookie routing intentionally supports one active production version at a time. Keeping old-version tabs alive after changing the cookie is unsupported because later route requests could reach the new implementation.
-
-### Explicit Development Routes
-
-The gateway also exposes non-user-facing, same-origin overrides:
-
-```text
-/__v1/*
-/__v2/*
-```
-
-These routes bypass the version cookie and exist for local development, compatibility tests, and side-by-side diagnosis. They preserve the same origin, so both applications can operate against the same IndexedDB data in controlled tests.
-
-Use one stable local HTTPS origin and port, for example `https://fantassist.localhost:3000`. A root `npm run dev` command starts the gateway and both application servers while preserving hot reload.
-
-Normal development disables service-worker registration to prevent stale bundles. A separate `npm run dev:pwa` mode enables the production-like manifest, service worker, installation, Window Management, fullscreen, and wake-lock testing. Use a dedicated Chromium profile for persistent PWA installation, display permissions, and multi-screen tests.
-
-### Vercel Preview Deployments
-
-Every Vercel preview URL has isolated IndexedDB. Preview development must not depend on production browser data.
-
-Provide committed compatibility fixtures, a development-only sample campaign loader, deterministic browser-test seeding, and `.scene` import/export. Compatibility CI runs v1 and v2 behind one test gateway origin rather than attempting to share storage between Vercel preview domains.
-
-If same-origin production routing proves impractical, explicit scene export/import remains the fallback. It transfers a snapshot and does not provide shared storage.
+- Public routes are served directly by the application.
+- All persistent data remains browser-local in the existing IndexedDB stores.
+- IndexedDB is origin-scoped. Production and preview URLs do not share browser data.
+- Vercel preview development must not depend on production browser data. Use `.scene` import/export or a local development sample for fixtures.
+- Do not reintroduce version-selection middleware, a beta enrollment route, or multiple deployable projects.
 
 ## Testing Strategy
 
@@ -801,6 +729,8 @@ npm run check
 It should run formatting, linting, type checking, unit tests, compatibility tests, architecture checks, deterministic headless render tests, and WGSL validation.
 
 ## Delivery Phases
+
+> Historical note: the phases below record how the rebuild was delivered. Any gateway, stable-vs-beta, or dual-deployment deliverable is superseded by the single-application deployment described above.
 
 ### Phase 0: Decisions And Baseline
 
@@ -1042,7 +972,7 @@ Do not begin broad interface work until the first three milestones have passed.
 | Decision | Options | Recommendation |
 | --- | --- | --- |
 | Supported browsers | Chromium-only initially or broader WebGPU support | Decide after deferred video validation and broader hardware measurements |
-| Unsupported browser behavior | Block v2 or redirect to v1 | Offer a direct switch back to v1 |
+| Unsupported browser behavior | Block or degrade | Show a clear unsupported-browser message |
 | Renderer threading | Main thread or worker | Start on main thread; preserve worker-compatible APIs |
 | Picking | CPU bounds or GPU ID pass | CPU for simple assets, GPU where pixel accuracy is required |
 | Internal scene representation | Protobuf schema directly or richer engine model | Protobuf-backed canonical document plus derived engine state |
@@ -1055,14 +985,14 @@ Do not begin broad interface work until the first three milestones have passed.
 
 | Decision | Resolution |
 | --- | --- |
-| Production version routing | Gateway-owned host cookie with unchanged public routes |
-| Development version routing | Same-origin `/__v1` and `/__v2` overrides |
-| Version switch | Small UI in both versions using a gateway endpoint and full reload |
-| Active-version model | One production version active per browser origin at a time |
+| Production version routing | Removed; one application serves the public routes |
+| Development version routing | Removed; run the single application locally |
+| Version switch | Removed; the former beta implementation is the default |
+| Active-version model | One application and one browser-local data set |
 | Editor/output rendering | Two profiles of one vgpu renderer with independent frame scheduling |
 | Output composition | WebGPU only while a scene is active |
-| Desktop installation | One stable gateway-owned PWA identity |
-| Deployment runtime | Node.js 24 or newer for gateway, v1, and v2 |
+| Desktop installation | One application-owned PWA identity |
+| Deployment runtime | Node.js 24 or newer for the single application |
 | Headless renderer | `vgpu/node` with Dawn and the production render plan |
 | Engine interaction prototype | Immutable engine snapshots with CPU asset picking and replaceable transform previews |
 | V2 schema extension policy | Decide by feature; effects use a wire-compatible protobuf layer and accept removal by v1, while data that must survive v1 writes uses a sidecar |
@@ -1082,11 +1012,8 @@ Do not begin broad interface work until the first three milestones have passed.
 | GPU/device loss | Centralize resource ownership and rebuild from engine snapshots |
 | Agent-driven architecture drift | Enforce import boundaries and maintain task-specific skills |
 | Shadcn source divergence | Treat generated components as owned code and review updates |
-| Visual differences from Konva | Use canonical fixtures and documented pixel tolerances |
-| Native canvas behavior regresses on Node 24 | Retain the verified `canvas@3.2.3` build check until Konva is retired |
-| Version cookie changes while old tabs remain open | Broadcast the switch, stop writes, close output, and force full reloads |
-| Cookie-selected responses are cached incorrectly | Namespace static assets and vary or disable caching for selected documents |
-| Competing service workers route stale versions | Centralize manifest/service-worker ownership at the gateway |
+| Visual differences between render profiles | Use canonical fixtures and documented pixel tolerances |
+| Competing service workers serve stale documents | Keep one root-scoped service worker and one manifest |
 | Headless and browser renderers drift | Share all render-plan and pass code; vary only platform adapters and targets |
 | Software and hardware pixels differ | Use software goldens plus tolerant browser integration tests |
 | Video decoding is nondeterministic in Node | Inject a fixed decoded frame; test real playback in Playwright |
@@ -1096,18 +1023,15 @@ Do not begin broad interface work until the first three milestones have passed.
 - All existing non-tracker features are available in v2.
 - React does not own or mutate scene state.
 - Dynamic lighting, shadows, fog masks, and fog composition execute through vgpu/WebGPU.
-- V2 reads and writes existing v1 scenes and assets without destructive migration.
-- Users can switch between v1 and v2 on the same origin.
-- Switching is coordinated across tabs and closes the old table output.
+- The application reads and writes existing scenes and assets without destructive migration.
 - Editor and table display remain synchronized through committed revisions.
 - Editor and output use separate visual profiles and independent frame scheduling.
 - The active output scene is a WebGPU-only canvas with no React scene composition.
 - The interface uses shadcn and contains no v2 MUI dependency.
 - Fantassist remains installable under one stable desktop PWA identity.
 - Window placement, fullscreen, and wake lock progressively enhance table presentation.
-- Gateway, v1, and v2 build and deploy on Node.js 24 or newer.
+- The single application builds and deploys on Node.js 24 or newer.
 - Engine, persistence, renderer, shader, transport, accessibility, and compatibility tests run in CI.
 - Complete editor and output scenes can be rendered to inspectable pixels without a browser.
 - Headless and browser rendering execute the same production render passes and WGSL.
 - Architecture and feature-extension workflows are documented and represented in agent skills.
-- A rollback to v1 does not require data recovery or conversion.

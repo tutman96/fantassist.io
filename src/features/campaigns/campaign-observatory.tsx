@@ -159,9 +159,6 @@ export function CampaignObservatory({ campaignId, initialCreationMode = null, la
             <Button asChild variant="ghost" size="sm" className="rounded-none px-2 text-violet-200/55 hover:bg-violet-300/10 hover:text-violet-50">
               <a href="https://github.com/tutman96/fantassist.io" target="_blank" rel="noreferrer"><GitFork aria-hidden="true" /><span className="hidden sm:inline">GitHub</span><span className="sr-only"> (opens in a new tab)</span></a>
             </Button>
-            <Button asChild variant="ghost" className="hidden rounded-none text-violet-200/55 sm:inline-flex">
-              <Link href="/beta">Beta</Link>
-            </Button>
           </div>
         </header>
 

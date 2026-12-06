@@ -1,22 +1,20 @@
 import type { MetadataRoute } from "next";
 
 import icon from "@/app/icon.png";
-import { DEEP_SPACE_BLUE } from "@/colors";
 
-const env = process.env.NEXT_PUBLIC_VERCEL_ENV;
-
-const name = env === "local" ? `Fantassist - Dev` : "Fantassist";
+const BACKGROUND = "#050713";
 
 export default function manifest(): MetadataRoute.Manifest {
+  const name = process.env.NEXT_PUBLIC_VERCEL_ENV === "local" ? "Fantassist - Dev" : "Fantassist";
+
   return {
     name,
     short_name: name,
-    description:
-      "Fantassist is a web app built to allow creation and presentation of table-top roleplay map for in person sessions",
+    description: "A local-first virtual tabletop built for physical, in-person play.",
     start_url: "/",
     display: "standalone",
-    theme_color: DEEP_SPACE_BLUE,
-    background_color: DEEP_SPACE_BLUE,
+    theme_color: BACKGROUND,
+    background_color: BACKGROUND,
     icons: [
       {
         src: icon.src,
@@ -29,11 +27,6 @@ export default function manifest(): MetadataRoute.Manifest {
         name: "Campaigns",
         short_name: "Campaigns",
         url: "/campaigns",
-      },
-      {
-        name: "Beta Program",
-        short_name: "Beta",
-        url: "/beta",
       },
     ],
   };
