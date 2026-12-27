@@ -1,6 +1,9 @@
 import { CampaignRoute } from "@/features/campaigns/campaign-routes";
 
-export default async function CampaignPage({ params }: PageProps<"/campaigns/[campaignId]">) {
-  const { campaignId } = await params;
-  return <CampaignRoute campaignId={campaignId} />;
+export default async function CampaignPage({
+  params,
+  searchParams,
+}: PageProps<"/campaigns/[campaignId]">) {
+  const [{ campaignId }, query] = await Promise.all([params, searchParams]);
+  return <CampaignRoute campaignId={campaignId} justCreated={query.created === "1"} />;
 }

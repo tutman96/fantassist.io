@@ -30,14 +30,18 @@ export type ScenePersistenceStatus = "loading" | "prototype" | "saved" | "saving
 interface EditorSceneContextValue {
   readonly engine: SceneEngine;
   readonly mediaLoader: MediaAssetLoader;
+  readonly repositories: V1Repositories;
   readonly campaigns: readonly V1Campaign[];
   readonly scenes: readonly SceneCatalogItem[];
+  readonly catalogReady: boolean;
+  readonly mutationSeq: number;
   readonly activeCampaignId: string | null;
   readonly activeSceneKey: string;
   readonly displayedSceneKey: string;
   readonly status: ScenePersistenceStatus;
   readonly error: string | null;
   getAssetFile(assetId: string): Promise<File | null>;
+  reloadCatalog(): Promise<void>;
   selectCampaign(id: string): Promise<void>;
   createCampaign(name: string): Promise<string>;
   renameCampaign(id: string, name: string): Promise<void>;
@@ -69,6 +73,8 @@ export function EditorSceneProvider({ children }: { readonly children: React.Rea
   const [activeCampaignId, setActiveCampaignId] = useState<string | null>(null);
   const [activeSceneKey, setActiveSceneKey] = useState("");
   const [displayedSceneKey, setDisplayedSceneKey] = useState("");
+  const [catalogReady, setCatalogReady] = useState(false);
+  const [mutationSeq, setMutationSeq] = useState(0);
   const [status, setStatus] = useState<ScenePersistenceStatus>("loading");
   const [error, setError] = useState<string | null>(null);
   const activeRecord = useRef<V1SceneRecord | null>(null);
@@ -100,6 +106,20 @@ export function EditorSceneProvider({ children }: { readonly children: React.Rea
     engine.replaceCommittedScene(document, document.version);
     if (tableSession) tableSession.fitTable(document.table);
     hydrating.current = false;
+  };
+
+  const markMutated = () => setMutationSeq((current) => current + 1);
+
+  const reloadCatalog = async () => {
+    const [campaignValues, sceneRecords] = await Promise.all([
+      repositories.listCampaigns(),
+      repositories.listScenes(),
+    ]);
+    setCampaigns(campaignValues);
+    setScenes(sceneRecords.map(catalogItem));
+    setActiveCampaignId((current) => current && campaignValues.some((campaign) => campaign.id === current)
+      ? current
+      : campaignValues[0]?.id ?? null);
   };
 
   const watchExternalChanges = (key: string, ownGeneration: number) => {
@@ -161,6 +181,7 @@ export function EditorSceneProvider({ children }: { readonly children: React.Rea
     setActiveCampaignId(campaign.id);
     clearActiveScene();
     await repositories.putSetting("last_campaign", campaign.id);
+    markMutated();
     return campaign.id;
   };
   const renameCampaign = async (id: string, name: string) => {
@@ -172,6 +193,7 @@ export function EditorSceneProvider({ children }: { readonly children: React.Rea
     await repositories.putCampaign(renamed);
     setCampaigns((current) => current.map((candidate) => candidate.id === id ? renamed : candidate)
       .sort((a, b) => a.name.localeCompare(b.name)));
+    markMutated();
   };
   const activateCreatedScene = async (record: V1SceneRecord) => {
     setScenes((current) => [...current.filter((scene) => scene.key !== record.key), catalogItem(record)]
@@ -183,6 +205,7 @@ export function EditorSceneProvider({ children }: { readonly children: React.Rea
     const trimmed = validName(name, "Scene");
     const record = createBlankV1SceneRecord(activeCampaignId, trimmed);
     await repositories.createScene(record);
+    markMutated();
     await activateCreatedScene(record);
     return record.key;
   };
@@ -205,6 +228,7 @@ export function EditorSceneProvider({ children }: { readonly children: React.Rea
     }, record.scene.version);
     setScenes((current) => current.map((scene) => scene.key === key ? catalogItem(saved) : scene)
       .sort((a, b) => a.name.localeCompare(b.name)));
+    markMutated();
   };
 
   const deleteScene = async (key: string) => {
@@ -220,6 +244,7 @@ export function EditorSceneProvider({ children }: { readonly children: React.Rea
       await repositories.putSetting("displayed_scene", null);
       setDisplayedSceneKey("");
     }
+    markMutated();
   };
 
   const deleteCampaign = async (id: string) => {
@@ -243,6 +268,7 @@ export function EditorSceneProvider({ children }: { readonly children: React.Rea
       await repositories.putSetting("displayed_scene", null);
       setDisplayedSceneKey("");
     }
+    markMutated();
     return fallback;
   };
 
@@ -276,6 +302,7 @@ export function EditorSceneProvider({ children }: { readonly children: React.Rea
       await Promise.all(storedIds.map((id) => repositories.removeAsset(id)));
       throw cause;
     }
+    markMutated();
     await activateCreatedScene(prepared.record);
     return prepared.record.key;
   };
@@ -405,6 +432,7 @@ export function EditorSceneProvider({ children }: { readonly children: React.Rea
       if (diagonal && tableSession) tableSession.updateConfiguration({ display: { diagonalInches: diagonal } });
       if (campaignValues.length === 0) {
         setStatus("prototype");
+        setCatalogReady(true);
         return;
       }
       const catalog = sceneRecords.map(catalogItem);
@@ -415,6 +443,7 @@ export function EditorSceneProvider({ children }: { readonly children: React.Rea
         : sceneRecords.find((record) => record.key === displayedScene)?.campaignId ?? campaignValues[0].id;
       setActiveCampaignId(campaignId);
       setStatus("prototype");
+      setCatalogReady(true);
     }).catch((cause: unknown) => {
       if (cancelled) return;
       setStatus("error");
@@ -451,6 +480,7 @@ export function EditorSceneProvider({ children }: { readonly children: React.Rea
       setScenes((current) => current.map((scene) => scene.key === saved.key
         ? { ...scene, name: saved.scene.name, version: saved.scene.version }
         : scene));
+      setMutationSeq((current) => current + 1);
       if (engine.getSnapshot().revision === committed.revision) setStatus("saved");
     }).catch((cause: unknown) => {
       if (cause instanceof SceneConflictError) {
@@ -466,14 +496,18 @@ export function EditorSceneProvider({ children }: { readonly children: React.Rea
     <EditorSceneContext value={{
       engine,
       mediaLoader,
+      repositories,
       campaigns,
       scenes,
+      catalogReady,
+      mutationSeq,
       activeCampaignId,
       activeSceneKey,
       displayedSceneKey,
       status,
       error,
       getAssetFile,
+      reloadCatalog,
       selectCampaign,
       createCampaign,
       renameCampaign,

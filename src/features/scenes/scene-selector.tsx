@@ -3,7 +3,7 @@
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useEffect, useState, type FormEvent } from "react";
-import { Check, ChevronDown, FilePlus2, Radio, Settings2 } from "lucide-react";
+import { Check, ChevronDown, Cloud, CloudCheck, CloudDownload, CloudOff, FilePlus2, Radio, Settings2 } from "lucide-react";
 
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
@@ -14,6 +14,7 @@ import { Command, CommandEmpty, CommandInput, CommandItem, CommandList } from "@
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import { Separator } from "@/components/ui/separator";
 import { SceneCardThumbnail } from "@/features/campaigns/scene-card-thumbnail";
+import { useCloudSync } from "@/features/cloud/cloud-context";
 import { useEditorScene } from "@/features/scenes/editor-scene-context";
 
 export function SceneSelector() {
@@ -27,9 +28,49 @@ export function SceneSelector() {
   const [hasMoreScenes, setHasMoreScenes] = useState(false);
   const [sceneList, setSceneList] = useState<HTMLDivElement | null>(null);
   const editorScene = useEditorScene();
+  const cloud = useCloudSync();
   const scenes = (editorScene?.scenes ?? []).filter((scene) => scene.campaignId === editorScene?.activeCampaignId);
   const activeScene = scenes.find((scene) => scene.key === editorScene?.activeSceneKey) ?? scenes[0];
   const campaign = editorScene?.campaigns.find((item) => item.id === editorScene.activeCampaignId);
+  const cloudCampaign = cloud.cloudCampaigns.find((item) => item.id === editorScene?.activeCampaignId);
+  const localScenesByKey = new Map(scenes.map((scene) => [scene.key, scene]));
+  const sceneItems = [
+    ...(cloudCampaign?.scenes ?? []).map((cloudScene) => {
+      const localScene = localScenesByKey.get(cloudScene.key);
+      return {
+        key: cloudScene.key,
+        name: localScene?.name ?? cloudScene.name,
+        version: localScene?.version ?? cloudScene.version,
+        prototype: localScene?.prototype ?? false,
+        local: Boolean(localScene),
+        cloud: true,
+      };
+    }),
+    ...scenes
+      .filter((localScene) => !cloudCampaign?.scenes.some((cloudScene) => cloudScene.key === localScene.key))
+      .map((localScene) => ({
+        key: localScene.key,
+        name: localScene.name,
+        version: localScene.version,
+        prototype: localScene.prototype,
+        local: true,
+        cloud: false,
+      })),
+  ].sort((a, b) => a.name.localeCompare(b.name));
+  const cloudEntry = campaign ? cloud.syncState[campaign.id] : undefined;
+  const cloudEnabled = cloudEntry?.enabled ?? false;
+  const cloudSyncing = campaign ? Boolean(cloud.syncing[campaign.id]) : false;
+  const cloudError = campaign ? cloud.syncErrors[campaign.id] : null;
+  const cloudPaused = cloudEnabled && !cloud.session;
+  const cloudLabel = cloudError
+    ? `Cloud sync error: ${cloudError}`
+    : cloudSyncing
+      ? "Syncing scene to cloud"
+      : cloudPaused
+        ? "Cloud sync paused — sign in to resume"
+        : cloudEntry?.lastSyncedAt
+          ? `Cloud synced ${new Date(cloudEntry.lastSyncedAt).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })}`
+          : "Cloud sync on";
 
   useEffect(() => {
     if (!open || !sceneList) return;
@@ -49,7 +90,7 @@ export function SceneSelector() {
       resizeObserver.disconnect();
       mutationObserver.disconnect();
     };
-  }, [open, query, sceneList, scenes.length]);
+  }, [open, query, sceneList, sceneItems.length]);
 
   const startCreation = () => {
     setCreateName(`Scene ${scenes.length + 1}`);
@@ -78,10 +119,28 @@ export function SceneSelector() {
     <>
       <Popover open={open} onOpenChange={setOpen}>
         <PopoverTrigger asChild>
-          <Button variant="ghost" className="h-8 min-w-0 max-w-[min(45vw,24rem)] gap-1.5 rounded-none px-1 hover:bg-transparent" title={activeScene?.name}>
+          <Button variant="ghost" className="h-8 min-w-0 max-w-[min(45vw,24rem)] gap-1.5 rounded-none px-1 hover:bg-transparent" title={cloudEnabled ? `${activeScene?.name ?? "Scene"} — ${cloudLabel}` : activeScene?.name}>
             <span className="min-w-0 truncate font-heading text-[15px] font-medium tracking-wide text-amber-50/90">
               {activeScene?.name ?? "Loading scenes"}
             </span>
+            {cloudEnabled ? (
+              <span
+                role={cloudError ? "alert" : "status"}
+                aria-label={cloudLabel}
+                title={cloudLabel}
+                className="inline-flex shrink-0 items-center"
+              >
+                {cloudError ? (
+                  <CloudOff className="size-3.5 text-red-300" strokeWidth={1.6} aria-hidden="true" />
+                ) : cloudSyncing ? (
+                  <Cloud className="size-3.5 animate-pulse text-blue-200 motion-reduce:animate-none" strokeWidth={1.6} aria-hidden="true" />
+                ) : cloudPaused ? (
+                  <CloudOff className="size-3.5 text-amber-200/70" strokeWidth={1.6} aria-hidden="true" />
+                ) : (
+                  <CloudCheck className="size-3.5 text-emerald-300/85" strokeWidth={1.6} aria-hidden="true" />
+                )}
+              </span>
+            ) : null}
             <ChevronDown className={`size-3 shrink-0 text-violet-200/40 transition ${open ? "rotate-180" : ""}`} aria-hidden="true" />
           </Button>
         </PopoverTrigger>
@@ -116,7 +175,11 @@ export function SceneSelector() {
                 <CommandEmpty className="border border-dashed border-violet-300/15 px-3 py-4 text-[10px] text-violet-100/55" aria-live="polite">
                   No matching scene
                 </CommandEmpty>
-                {scenes.map((scene) => (
+                {sceneItems.map((scene) => {
+                  const cloudLabel = scene.local
+                    ? scene.cloud ? "Synced to cloud" : "Not synced to cloud"
+                    : "In cloud — download on open";
+                  return (
                   <CommandItem
                     key={scene.key}
                     value={`${scene.name} ${scene.key}`}
@@ -126,8 +189,12 @@ export function SceneSelector() {
                     }}
                     className="group rounded-none! border border-transparent px-2 py-2 data-selected:border-blue-300/20 data-selected:bg-blue-500/15"
                   >
-                    <span className="relative h-10 w-16 shrink-0 overflow-hidden border border-blue-300/20 bg-[#101329]">
-                      <SceneCardThumbnail sceneKey={scene.key} version={scene.version} zoomOnHover={false} />
+                    <span className="relative grid h-10 w-16 shrink-0 place-items-center overflow-hidden border border-blue-300/20 bg-[#101329]">
+                      {scene.local ? (
+                        <SceneCardThumbnail sceneKey={scene.key} version={scene.version} zoomOnHover={false} />
+                      ) : (
+                        <CloudDownload className="size-5 text-blue-200/60" strokeWidth={1.4} aria-hidden="true" />
+                      )}
                       {scene.key === editorScene?.activeSceneKey ? (
                         <span className="absolute right-1 top-1 grid size-4 place-items-center border border-blue-200/30 bg-[#090817]/85 text-blue-100 shadow-sm backdrop-blur-sm">
                           <Check className="size-2.5" aria-hidden="true" />
@@ -135,14 +202,26 @@ export function SceneSelector() {
                       ) : null}
                     </span>
                     <span className="min-w-0 flex-1">
-                      <span className="block truncate font-heading text-sm text-amber-50" title={scene.name}>{scene.name}</span>
+                      <span className="flex items-center gap-1.5">
+                        <span className="block truncate font-heading text-sm text-amber-50" title={scene.name}>{scene.name}</span>
+                        <span role="img" aria-label={cloudLabel} title={cloudLabel} className="inline-flex shrink-0 items-center">
+                          {scene.local
+                            ? scene.cloud
+                              ? <CloudCheck className="size-3.5 text-emerald-300/85" strokeWidth={1.6} aria-hidden="true" />
+                              : <CloudOff className="size-3.5 text-violet-200/40" strokeWidth={1.6} aria-hidden="true" />
+                            : <CloudDownload className="size-3.5 text-blue-200/70" strokeWidth={1.6} aria-hidden="true" />}
+                        </span>
+                      </span>
                       <span className="flex items-center gap-1.5 font-mono text-[9px] tracking-wide uppercase">
-                        <span className="text-violet-200/55">{scene.prototype ? "Prototype scene" : `Version ${scene.version}`}</span>
+                        <span className="text-violet-200/55">
+                          {!scene.local ? "Cloud only · " : ""}{scene.prototype ? "Prototype scene" : `Version ${scene.version}`}
+                        </span>
                         {scene.key === editorScene?.displayedSceneKey ? <span className="inline-flex items-center gap-1 text-amber-200/75"><Radio className="size-2.5" aria-hidden="true" /> On table</span> : null}
                       </span>
                     </span>
                   </CommandItem>
-                ))}
+                  );
+                })}
               </CommandList>
               {hasMoreScenes ? (
                 <div className="pointer-events-none absolute inset-x-0 bottom-0 flex h-11 items-end justify-center bg-gradient-to-t from-[#100d20] via-[#100d20]/80 to-transparent pb-1" aria-hidden="true">
