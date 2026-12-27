@@ -23,6 +23,7 @@ export interface V1Repositories {
   loadScene(key: string): Promise<V1SceneRecord | null>;
   createScene(record: V1SceneRecord): Promise<void>;
   saveScene(record: V1SceneRecord, expectedVersion: number): Promise<V1SceneRecord>;
+  putRestoredScene(record: V1SceneRecord): Promise<boolean>;
   deleteScene(key: string): Promise<void>;
   getAsset(id: string): Promise<File | null>;
   putAsset(id: string, file: File): Promise<void>;
@@ -83,6 +84,17 @@ export function createV1Repositories(): V1Repositories {
       await scenes.setItem(record.key, encodeV1Scene(record.scene));
       signalChange(SCENE_DATABASE, record.key, setter);
       return record;
+    },
+    async putRestoredScene(record) {
+      sceneRecord(record.key, record.scene);
+      const currentBytes = await scenes.getItem<Uint8Array>(record.key);
+      if (currentBytes) {
+        const current = decodeV1Scene(currentBytes);
+        if (current.version >= record.scene.version) return false;
+      }
+      await scenes.setItem(record.key, encodeV1Scene(record.scene));
+      signalChange(SCENE_DATABASE, record.key, setter);
+      return true;
     },
     async deleteScene(key) {
       await scenes.removeItem(key);

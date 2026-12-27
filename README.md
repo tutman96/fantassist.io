@@ -25,6 +25,13 @@ Fantassist uses an engine-owned scene model and a GPU renderer powered by [**vgp
 - Generate versioned scene thumbnails through a serialized background WebGPU worker.
 - Store campaigns, scenes, assets, metadata, and thumbnails locally in IndexedDB.
 
+### Optional cloud sync
+
+- Sign in with passkeys (Face ID, Touch ID, Windows Hello, or a security key) — no passwords.
+- Mark a whole campaign for cloud sync; scenes and referenced media then back up automatically to private Vercel Blob storage.
+- Restore cloud campaigns into another browser with the same IDs, scene versions, and media.
+- Unmark a campaign to remove its cloud copy; local data and existing `.scene` export remain unchanged.
+
 ### Map editing
 
 - Upload and arrange image and video maps across ordered asset layers.
@@ -113,6 +120,7 @@ Next.js routes and React features
 - `src/renderer` owns vgpu resources, projections, render plans, media uploads, and WGSL passes.
 - `src/features` owns React workflow composition and renderer lifecycle.
 - `src/persistence` owns local storage and scene serialization.
+- `src/cloud` owns passkey auth, cloud campaign sync, and Vercel Blob storage contracts.
 - `src/components` contains application-owned shadcn primitives.
 - `scripts` owns Dawn-backed headless rendering and diagnostics.
 - `docs/adr` records accepted architecture and product decisions.
@@ -131,6 +139,19 @@ npm run dev
 ```
 
 Run Fantassist at `http://localhost:3000`.
+
+### Optional cloud sync configuration
+
+Local Fantassist works without any environment variables. To enable passkey sign-in and Vercel Blob campaign sync, connect a private Vercel Blob store to the deployment and configure:
+
+```bash
+BLOB_READ_WRITE_TOKEN=...
+FANTASSIST_AUTH_SECRET=<long random string>
+# Optional; defaults to private
+NEXT_PUBLIC_FANTASSIST_BLOB_ACCESS=private
+```
+
+See `.env.example` and `docs/adr/0012-v2-passkeys-and-cloud-blob-sync.md`. Cloud sync is opt-in per campaign, and the UI reports when the deployment has not been configured.
 
 ## Validation
 

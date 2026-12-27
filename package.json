@@ -21,6 +21,9 @@
   },
   "dependencies": {
     "@gera2ld/tarjs": "^0.3.1",
+    "@simplewebauthn/browser": "^14.2.0",
+    "@simplewebauthn/server": "^14.2.1",
+    "@vercel/blob": "^3.0.1",
     "class-variance-authority": "^0.7.1",
     "clsx": "^2.1.1",
     "cmdk": "^1.1.1",

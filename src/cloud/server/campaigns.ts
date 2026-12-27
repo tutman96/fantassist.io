@@ -1,0 +1,100 @@
+import {
+  MAX_CLOUD_SCENE_BYTES,
+  campaignPrefix,
+  campaignManifestPath,
+  campaignScenePath,
+  manifestBlobPathnames,
+  parseCloudCampaignManifest,
+  sceneIdFromKey,
+  summarizeCloudManifest,
+  userCampaignsPrefix,
+  type CloudCampaignManifest,
+  type CloudCampaignSummary,
+} from "../contracts";
+import type { CloudBlobStore } from "./blob-store";
+
+export async function listUserCloudCampaigns(
+  store: CloudBlobStore,
+  userId: string
+): Promise<readonly CloudCampaignSummary[]> {
+  const blobs = await store.list(userCampaignsPrefix(userId));
+  const manifests = blobs
+    .filter((blob) => blob.pathname.endsWith("/manifest.json"))
+    .map((blob) => blob.pathname);
+  const summaries = await Promise.all(manifests.map(async (pathname): Promise<CloudCampaignSummary | null> => {
+    const raw = await store.getJson<unknown>(pathname);
+    if (!raw) return null;
+    try {
+      return summarizeCloudManifest(parseCloudCampaignManifest(raw));
+    } catch {
+      return null;
+    }
+  }));
+  return summaries.filter((summary): summary is CloudCampaignSummary => summary !== null)
+    .sort((a, b) => b.updatedAt.localeCompare(a.updatedAt));
+}
+
+export async function getUserCloudCampaignManifest(
+  store: CloudBlobStore,
+  userId: string,
+  campaignId: string
+): Promise<CloudCampaignManifest | null> {
+  const raw = await store.getJson<unknown>(campaignManifestPath(userId, campaignId));
+  return raw ? parseCloudCampaignManifest(raw, campaignId) : null;
+}
+
+export async function saveUserCloudCampaignManifest(
+  store: CloudBlobStore,
+  userId: string,
+  campaignId: string,
+  input: unknown
+): Promise<CloudCampaignManifest> {
+  const manifest = parseCloudCampaignManifest(input, campaignId);
+  const keep = manifestBlobPathnames(userId, manifest);
+  const existing = await store.list(campaignPrefix(userId, campaignId));
+  const existingByName = new Set(existing.map((blob) => blob.pathname));
+  for (const pathname of keep) {
+    if (pathname === campaignManifestPath(userId, campaignId)) continue;
+    if (!existingByName.has(pathname)) {
+      throw new Error(`Uploaded cloud object '${pathname}' is missing`);
+    }
+  }
+  await store.putJson(campaignManifestPath(userId, campaignId), manifest);
+  const stale = existing
+    .map((blob) => blob.pathname)
+    .filter((pathname) => !keep.has(pathname));
+  if (stale.length > 0) await store.delete(stale);
+  return manifest;
+}
+
+export async function deleteUserCloudCampaign(
+  store: CloudBlobStore,
+  userId: string,
+  campaignId: string
+): Promise<void> {
+  const blobs = await store.list(campaignPrefix(userId, campaignId));
+  if (blobs.length > 0) await store.delete(blobs.map((blob) => blob.pathname));
+}
+
+export async function putUserCloudScene(
+  store: CloudBlobStore,
+  userId: string,
+  campaignId: string,
+  sceneKey: string,
+  bytes: Uint8Array
+): Promise<void> {
+  const sceneId = sceneIdFromKey(campaignId, sceneKey);
+  if (bytes.byteLength > MAX_CLOUD_SCENE_BYTES) throw new Error("Scene exceeds the cloud size limit");
+  await store.putBytes(campaignScenePath(userId, campaignId, sceneId), bytes, "application/octet-stream");
+}
+
+export async function getUserCloudScene(
+  store: CloudBlobStore,
+  userId: string,
+  campaignId: string,
+  sceneKey: string
+): Promise<Uint8Array | null> {
+  const sceneId = sceneIdFromKey(campaignId, sceneKey);
+  const result = await store.getBytes(campaignScenePath(userId, campaignId, sceneId));
+  return result?.bytes ?? null;
+}

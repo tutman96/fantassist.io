@@ -4,7 +4,7 @@ import Image from "next/image";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useEffect, useRef, useState } from "react";
-import { ArrowLeft, ArrowRight, BookOpen, ChevronDown, Download, FilePlus2, FolderOpen, GitFork, Pencil, Plus, Search, Trash2, Upload } from "lucide-react";
+import { ArrowLeft, ArrowRight, BookOpen, ChevronDown, Cloud, Download, FilePlus2, FolderOpen, GitFork, Pencil, Plus, Search, Trash2, Upload } from "lucide-react";
 
 import appIcon from "@/app/icon-full-dark.png";
 import { Button } from "@/components/ui/button";
@@ -12,6 +12,9 @@ import { AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, 
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
+import { CloudDialog } from "@/features/cloud/cloud-dialog";
+import { useCloudSync } from "@/features/cloud/cloud-context";
+import { CloudSyncButton } from "@/features/cloud/cloud-sync-button";
 import { useEditorScene } from "@/features/scenes/editor-scene-context";
 import { SceneCardThumbnail } from "./scene-card-thumbnail";
 
@@ -26,7 +29,9 @@ export function CampaignObservatory({ campaignId, initialCreationMode = null, la
 }) {
   const router = useRouter();
   const editorScene = useEditorScene();
+  const cloud = useCloudSync();
   const importInput = useRef<HTMLInputElement>(null);
+  const [cloudOpen, setCloudOpen] = useState(false);
   const sceneGrid = useRef<HTMLDivElement>(null);
   const [creationMode, setCreationMode] = useState<CreationMode>(initialCreationMode);
   const activeCreationMode = creationMode;
@@ -153,6 +158,17 @@ export function CampaignObservatory({ campaignId, initialCreationMode = null, la
                 <Link href={sceneHref(editorScene.activeSceneKey)}><ArrowLeft className="size-3.5" aria-hidden="true" /> Back<span className="hidden sm:inline"> to scene</span></Link>
               </Button>
             ) : null}
+            <Button
+              type="button"
+              variant="ghost"
+              size="sm"
+              className="rounded-none px-2 text-violet-100/65 hover:bg-violet-300/10 hover:text-violet-50"
+              aria-label={cloud.session ? `Cloud account: ${cloud.session.displayName}` : "Cloud account and passkey sign in"}
+              onClick={() => setCloudOpen(true)}
+            >
+              <Cloud aria-hidden="true" />
+              <span className="hidden sm:inline">{cloud.session ? cloud.session.displayName : "Cloud"}</span>
+            </Button>
             <Button asChild variant={landing ? "ghost" : "outline"} className={`rounded-none text-violet-50 hover:bg-violet-300/10 ${landing ? "text-violet-100/55 hover:text-violet-50" : "border-violet-200/15 bg-black/15"}`}>
               <Link href="/campaigns/new"><Plus aria-hidden="true" /> New<span className="hidden sm:inline"> campaign</span></Link>
             </Button>
@@ -229,7 +245,10 @@ export function CampaignObservatory({ campaignId, initialCreationMode = null, la
                       <span className="w-7 shrink-0 font-mono text-[9px] text-violet-200/35">{String(index + 1).padStart(2, "0")}</span>
                       <span className="min-w-0 flex-1">
                         <span className="block truncate font-heading text-base text-amber-50/90">{campaign.name}</span>
-                        <span className="block font-mono text-[8px] tracking-[0.14em] text-violet-200/45 uppercase">{sceneCount} {sceneCount === 1 ? "scene" : "scenes"}</span>
+                        <span className="block font-mono text-[8px] tracking-[0.14em] text-violet-200/45 uppercase">
+                          {sceneCount} {sceneCount === 1 ? "scene" : "scenes"}
+                          {cloud.syncState[campaign.id]?.enabled ? " · Cloud" : ""}
+                        </span>
                       </span>
                       <ArrowRight className={`size-3.5 transition ${selected ? "text-blue-200" : "-translate-x-1 text-violet-200/20 group-hover:translate-x-0"}`} aria-hidden="true" />
                       </Link>
@@ -252,6 +271,7 @@ export function CampaignObservatory({ campaignId, initialCreationMode = null, la
                       <Button variant="ghost" size="icon" className="rounded-none text-violet-100/60" aria-label={`Rename ${activeCampaign.name}`} onClick={() => beginRename({ type: "campaign", id: activeCampaign.id, name: activeCampaign.name })} disabled={busy}>
                         <Pencil aria-hidden="true" />
                       </Button>
+                      <CloudSyncButton campaignId={activeCampaign.id} onRequireSignIn={() => setCloudOpen(true)} />
                       <Button variant="outline" className="rounded-none border-violet-200/15 bg-violet-200/5 text-violet-50 hover:bg-violet-200/10" onClick={() => void runAction(() => editorScene!.exportCampaign(activeCampaign.id))} disabled={busy || campaignScenes.length === 0}>
                         <Download aria-hidden="true" /> Export campaign
                       </Button>
@@ -346,6 +366,8 @@ export function CampaignObservatory({ campaignId, initialCreationMode = null, la
       </div>
 
       <input ref={importInput} type="file" accept=".scene,application/octet-stream" className="sr-only" aria-label="Import Fantassist scene" onChange={(event) => void importFile(event.target.files?.[0])} />
+
+      <CloudDialog open={cloudOpen} onOpenChange={setCloudOpen} />
 
       <Dialog open={activeCreationMode !== null && !inlineOnboarding} onOpenChange={(open) => {
         if (!open && !busy) {
