@@ -128,6 +128,25 @@ export function credentialIndexPath(credentialId: string): string {
   return `${ROOT}/auth/credentials/${credentialId}.json`;
 }
 
+export function oauthClientPath(clientId: string): string {
+  return `${ROOT}/oauth/clients/${requireSafeId(clientId)}.json`;
+}
+
+export function oauthCodePath(codeHash: string): string {
+  if (!isCredentialFileName(codeHash)) throw new Error("Invalid OAuth code hash");
+  return `${ROOT}/oauth/codes/${codeHash}.json`;
+}
+
+export function oauthAccessTokenPath(tokenHash: string): string {
+  if (!isCredentialFileName(tokenHash)) throw new Error("Invalid access token hash");
+  return `${ROOT}/oauth/access/${tokenHash}.json`;
+}
+
+export function oauthRefreshTokenPath(tokenHash: string): string {
+  if (!isCredentialFileName(tokenHash)) throw new Error("Invalid refresh token hash");
+  return `${ROOT}/oauth/refresh/${tokenHash}.json`;
+}
+
 export function userCampaignsPrefix(userId: string): string {
   return `${ROOT}/users/${requireSafeId(userId)}/campaigns/`;
 }

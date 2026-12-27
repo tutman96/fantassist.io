@@ -35,6 +35,30 @@ Fantassist uses an engine-owned scene model and a GPU renderer powered by [**vgp
 - Restore cloud campaigns into another browser with the same IDs, scene versions, and media.
 - Unmark a campaign to remove its cloud copy; local data and existing `.scene` export remain unchanged.
 
+### MCP integration
+
+- Connect remote AI harnesses to `/api/mcp` using OAuth (passkey sign-in, no static API keys).
+- Supports Client ID Metadata Documents (CIMD) and Dynamic Client Registration for MCP clients.
+- Starts with a read-only `list_campaigns` tool returning your cloud-synced campaigns and their scenes.
+- Connect OpenCode by adding the remote server and running the OAuth flow:
+
+```json
+{
+  "mcp": {
+    "servers": {
+      "fantassist": {
+        "type": "remote",
+        "url": "https://app.fantassist.io/api/mcp"
+      }
+    }
+  }
+}
+```
+
+```bash
+opencode mcp auth fantassist
+```
+
 ### Map editing
 
 - Upload and arrange image and video maps across ordered asset layers.
@@ -123,7 +147,7 @@ Next.js routes and React features
 - `src/renderer` owns vgpu resources, projections, render plans, media uploads, and WGSL passes.
 - `src/features` owns React workflow composition and renderer lifecycle.
 - `src/persistence` owns local storage and scene serialization.
-- `src/cloud` owns passkey auth, cloud campaign sync, and cloud storage contracts.
+- `src/cloud` owns passkey auth, cloud campaign sync, MCP OAuth, and cloud storage contracts.
 - `src/components` contains application-owned shadcn primitives.
 - `scripts` owns Dawn-backed headless rendering and diagnostics.
 - `docs/adr` records accepted architecture and product decisions.
@@ -154,7 +178,7 @@ FANTASSIST_AUTH_SECRET=<long random string>
 NEXT_PUBLIC_FANTASSIST_BLOB_ACCESS=private
 ```
 
-See `.env.example` and `docs/adr/0012-v2-passkeys-and-cloud-blob-sync.md`. Cloud sync is opt-in per campaign, and the UI reports when the deployment has not been configured.
+See `.env.example`, `docs/adr/0012-v2-passkeys-and-cloud-blob-sync.md`, and `docs/adr/0013-v2-mcp-oauth.md`. Cloud sync is opt-in per campaign, and the UI reports when the deployment has not been configured. The MCP endpoint is `/api/mcp`; OAuth discovery is served under `/.well-known/oauth-protected-resource` and `/.well-known/oauth-authorization-server` automatically for each deployment origin.
 
 ## Validation
 

@@ -12,12 +12,28 @@ export class HttpError extends Error {
 }
 
 export function requestOrigin(request: NextRequest): string {
-  const forwardedHost = request.headers.get("x-forwarded-host");
-  const host = forwardedHost ?? request.headers.get("host") ?? request.nextUrl.host;
-  const forwardedProto = request.headers.get("x-forwarded-proto");
-  const proto = forwardedProto?.split(",", 1)[0]?.trim()
-    ?? request.nextUrl.protocol.replace(/:$/, "");
-  return `${proto}://${host}`;
+  return originFromHeaders(request.headers, request.nextUrl.origin);
+}
+
+export function originFromHeaders(headers: Pick<Headers, "get">, fallback = "http://localhost:3000"): string {
+  const forwardedHost = headers.get("x-forwarded-host");
+  const host = forwardedHost?.split(",", 1)[0]?.trim() ?? headers.get("host");
+  const forwardedProto = headers.get("x-forwarded-proto");
+  const proto = forwardedProto?.split(",", 1)[0]?.trim();
+  if (host) {
+    let fallbackProto = "http";
+    try {
+      fallbackProto = new URL(fallback).protocol.replace(/:$/, "");
+    } catch {
+      // Use HTTP as the local fallback.
+    }
+    return `${proto ?? (fallback.startsWith("https://") ? "https" : fallbackProto)}://${host}`;
+  }
+  try {
+    return new URL(fallback).origin;
+  } catch {
+    return fallback;
+  }
 }
 
 export function requestRpID(request: NextRequest): string {
