@@ -36,7 +36,7 @@ export function AssetCalibrationDialog({ asset, engine }: { readonly asset: Imag
   const [ppiLocked, setPpiLocked] = useState(asset.calibration ? asset.calibration.ppiX === asset.calibration.ppiY : true);
   const [error, setError] = useState<string | null>(null);
   const [assetUrl, setAssetUrl] = useState<string | null>(null);
-  const imageRef = useRef<HTMLImageElement>(null);
+  const mediaRef = useRef<HTMLImageElement | HTMLVideoElement | null>(null);
   const drag = useRef<DragState | null>(null);
 
   useEffect(() => {
@@ -76,9 +76,9 @@ export function AssetCalibrationDialog({ asset, engine }: { readonly asset: Imag
   };
   const moveDrag = (event: React.PointerEvent<HTMLElement>) => {
     const current = drag.current;
-    const image = imageRef.current;
-    if (!current || current.pointerId !== event.pointerId || !image) return;
-    const bounds = image.getBoundingClientRect();
+    const media = mediaRef.current;
+    if (!current || current.pointerId !== event.pointerId || !media) return;
+    const bounds = media.getBoundingClientRect();
     const deltaX = (event.clientX - current.startX) * asset.intrinsicSize.width / Math.max(bounds.width, 1);
     const deltaY = (event.clientY - current.startY) * asset.intrinsicSize.height / Math.max(bounds.height, 1);
     const next = {
@@ -114,28 +114,52 @@ export function AssetCalibrationDialog({ asset, engine }: { readonly asset: Imag
           <div className="relative min-h-80 overflow-hidden border border-violet-300/12 bg-[#070914] md:min-h-[32rem]">
             {assetUrl ? (
               calibration ? (
-                /* Object URLs for local source files cannot use the Next image optimizer. */
-                // eslint-disable-next-line @next/next/no-img-element
-                <img
-                  ref={imageRef}
-                  src={assetUrl}
-                  alt="Map being calibrated"
-                  className="absolute max-w-none cursor-grab touch-none select-none active:cursor-grabbing"
-                  style={{
-                    left: `${-calibration.xOffset * GRID_CELL_PX / calibration.ppiX}px`,
-                    top: `${-calibration.yOffset * GRID_CELL_PX / calibration.ppiY}px`,
-                    width: `${asset.intrinsicSize.width * GRID_CELL_PX / calibration.ppiX}px`,
-                    height: `${asset.intrinsicSize.height * GRID_CELL_PX / calibration.ppiY}px`,
-                  }}
-                  draggable={false}
-                  onPointerDown={beginDrag}
-                  onPointerMove={moveDrag}
-                  onPointerUp={() => { drag.current = null; }}
-                  onPointerCancel={() => { drag.current = null; }}
-                />
+                asset.type === "video" ? (
+                  <video
+                    ref={(node) => { mediaRef.current = node; }}
+                    src={assetUrl}
+                    aria-label="Map video being calibrated"
+                    muted
+                    loop
+                    autoPlay
+                    playsInline
+                    preload="metadata"
+                    className="absolute max-w-none cursor-grab touch-none select-none active:cursor-grabbing"
+                    style={{
+                      left: `${-calibration.xOffset * GRID_CELL_PX / calibration.ppiX}px`,
+                      top: `${-calibration.yOffset * GRID_CELL_PX / calibration.ppiY}px`,
+                      width: `${asset.intrinsicSize.width * GRID_CELL_PX / calibration.ppiX}px`,
+                      height: `${asset.intrinsicSize.height * GRID_CELL_PX / calibration.ppiY}px`,
+                    }}
+                    onPointerDown={beginDrag}
+                    onPointerMove={moveDrag}
+                    onPointerUp={() => { drag.current = null; }}
+                    onPointerCancel={() => { drag.current = null; }}
+                  />
+                ) : (
+                  /* Object URLs for local source files cannot use the Next image optimizer. */
+                  // eslint-disable-next-line @next/next/no-img-element
+                  <img
+                    ref={(node) => { mediaRef.current = node; }}
+                    src={assetUrl}
+                    alt="Map being calibrated"
+                    className="absolute max-w-none cursor-grab touch-none select-none active:cursor-grabbing"
+                    style={{
+                      left: `${-calibration.xOffset * GRID_CELL_PX / calibration.ppiX}px`,
+                      top: `${-calibration.yOffset * GRID_CELL_PX / calibration.ppiY}px`,
+                      width: `${asset.intrinsicSize.width * GRID_CELL_PX / calibration.ppiX}px`,
+                      height: `${asset.intrinsicSize.height * GRID_CELL_PX / calibration.ppiY}px`,
+                    }}
+                    draggable={false}
+                    onPointerDown={beginDrag}
+                    onPointerMove={moveDrag}
+                    onPointerUp={() => { drag.current = null; }}
+                    onPointerCancel={() => { drag.current = null; }}
+                  />
+                )
               ) : null
             ) : (
-              <p className="absolute inset-0 grid place-items-center px-8 text-center text-[11px] leading-5 text-violet-100/50">The source image is unavailable in this browser. Numeric calibration is still available.</p>
+              <p className="absolute inset-0 grid place-items-center px-8 text-center text-[11px] leading-5 text-violet-100/50">The source media is unavailable in this browser. Numeric calibration is still available.</p>
             )}
             <div
               aria-hidden="true"

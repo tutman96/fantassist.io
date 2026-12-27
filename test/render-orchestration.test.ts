@@ -3,6 +3,7 @@ import test from "node:test";
 
 import { getMockGPUDeviceInstrumentation, init, target } from "vgpu/mock";
 import type { Gpu, Texture } from "vgpu";
+import type { MediaTextureUpload } from "../src/renderer/image-texture";
 
 import { createRenderPlan } from "../src/renderer/render-plan";
 import { effectGeometryKey } from "../src/renderer/effect-resource-key";
@@ -150,6 +151,106 @@ test("shared executor reuses pipelines across scene snapshot frames", async () =
         instrumentation.calls.createRenderPipelineAsync,
       11
     );
+  } finally {
+    gpu.dispose();
+  }
+});
+
+test("dynamic video uploads update frames, visibility, and audio while animating", async () => {
+  const gpu = await init();
+  try {
+    const base = createSampleSceneDocument();
+    const videoAsset = {
+      ...base.assets[0],
+      id: "sample/video",
+      mediaId: "sample/video",
+      name: "Waterfall loop",
+      type: "video" as const,
+      volume: 0.35,
+    };
+    const scene = freezeSceneDocument({
+      ...base,
+      layers: base.layers.map((layer) => layer.type === "assets" ? { ...layer, assetIds: [videoAsset.id] } : layer),
+      assets: [videoAsset],
+    });
+    const engine = createSceneEngine(scene);
+    const writePixels = (uploadGpu: Gpu, texture: Texture) => uploadGpu.gpu.queue.writeTexture(
+      { texture: texture.gpu },
+      new Uint8Array([
+        255, 0, 0, 255, 0, 255, 0, 255,
+        0, 0, 255, 255, 255, 255, 255, 0,
+      ]),
+      { bytesPerRow: 8, rowsPerImage: 2 },
+      [2, 2, 1]
+    );
+    const createVideoUpload = () => {
+      const state = { uploads: 0, updates: 0, disposals: 0, volume: -1, visible: true };
+      const upload: MediaTextureUpload = {
+        width: 2,
+        height: 2,
+        upload(uploadGpu, texture) {
+          state.uploads++;
+          writePixels(uploadGpu, texture);
+        },
+        update(uploadGpu, texture) {
+          state.updates++;
+          writePixels(uploadGpu, texture);
+          return true;
+        },
+        hasAnimationDemand() {
+          return true;
+        },
+        setVolume(volume) {
+          state.volume = volume;
+        },
+        setVisible(visible) {
+          state.visible = visible;
+        },
+        dispose() {
+          state.disposals++;
+        },
+      };
+      return { upload, state };
+    };
+
+    const first = createVideoUpload();
+    const executor = createSceneExecutor(
+      gpu,
+      target(gpu, { size: [48, 32], format: "rgba8unorm" }),
+      createRenderPlan("output"),
+      await loadSceneShaders(),
+      { kind: "output", table: DEFAULT_TABLE_CAMERA, display: DEFAULT_DISPLAY },
+      engine.getSnapshot(),
+      [first.upload]
+    );
+    assert.equal(first.state.uploads, 1);
+    assert.equal(first.state.disposals, 0);
+    assert.equal(executor.hasAnimationDemand(), true);
+    await executor.prewarm();
+    await executor.render(0);
+    assert.equal(first.state.updates, 1);
+    assert.equal(first.state.volume, 0.35);
+    assert.equal(first.state.visible, true);
+
+    engine.dispatch({ type: "layer.visibility", layerId: base.layers[0].id, visible: false });
+    executor.setSnapshot(engine.getSnapshot());
+    assert.equal(executor.hasAnimationDemand(), false);
+    await executor.render(0.1);
+    assert.equal(first.state.visible, false);
+
+    engine.dispatch({ type: "layer.visibility", layerId: base.layers[0].id, visible: true });
+    executor.setSnapshot(engine.getSnapshot());
+    assert.equal(executor.hasAnimationDemand(), true);
+    await executor.render(0.2);
+    assert.equal(first.state.visible, true);
+    assert.equal(first.state.updates, 2);
+
+    const replacement = createVideoUpload();
+    await executor.replaceAssets(engine.getSnapshot(), [replacement.upload]);
+    assert.equal(first.state.disposals, 1);
+    assert.equal(replacement.state.disposals, 0);
+    executor.dispose();
+    assert.equal(replacement.state.disposals, 1);
   } finally {
     gpu.dispose();
   }

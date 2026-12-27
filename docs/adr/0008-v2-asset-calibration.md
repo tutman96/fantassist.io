@@ -21,7 +21,7 @@ Position and rotation remain unchanged. Removing calibration removes its metadat
 
 The inspector opens a local draft editor with a fixed table-style grid and equivalent numeric controls. The source image moves and scales beneath that grid: dragging changes source-pixel offsets, while horizontal and vertical zoom sliders change PPI. The axes scale together while locked and independently only after an explicit unlock. Applying the draft dispatches one engine command. Missing local media disables only the visual preview, not numeric calibration.
 
-The v1 adapter explicitly projects and patches calibration for existing and newly inserted images. Unsupported v1 video, snap, volume, light, and wall data continues to be preserved by patching the complete loaded v1 scene.
+The v1 adapter explicitly projects and patches calibration for existing and newly inserted images. Video projection and volume are covered by ADR 0011; remaining v1 fields such as snap, light, and wall data continue to be preserved by patching the complete loaded v1 scene.
 
 ## Consequences
 

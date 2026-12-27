@@ -14,7 +14,7 @@ Current implementation progress:
 - The application uses Next 16, React 19, Tailwind 4, shadcn with Radix, and vgpu at the repository root.
 - A shared render plan executes instanced sampled assets, fog, GPU obstruction shadows, `rgba16float` lighting, ordered effects, linear composition, and display conversion in browser and `vgpu/node` targets.
 - The headless renderer emits PNG and diagnostics artifacts, has deterministic native smoke coverage, and runs with a software adapter in Linux CI.
-- Browser video texture validation is explicitly deferred; the spike does not treat synthetic time-based animation as video support.
+- Browser video textures are supported through the shared asset executor: stored video files decode, upload frames into WebGPU textures, follow visibility and animation demand, and play through the player-table audio policy described in `docs/adr/0011-v2-video-assets.md`.
 - Grid-space editor camera and physical table-camera behavior are specified in `docs/adr/0002-v2-table-camera.md`.
 - The single application deploys to Vercel on Node 24. The former beta gateway, middleware, version cookie, and separate v1 deployment have been removed.
 

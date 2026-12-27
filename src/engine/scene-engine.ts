@@ -48,6 +48,7 @@ export type SceneCommand =
       readonly transform: AssetTransform;
     }
   | { readonly type: "asset.calibration"; readonly assetId: string; readonly calibration: AssetCalibration | null }
+  | { readonly type: "asset.volume"; readonly assetId: string; readonly volume: number }
   | { readonly type: "asset.insert"; readonly asset: ImageAsset }
   | { readonly type: "asset.remove"; readonly assetId: string }
   | { readonly type: "asset.visibility"; readonly assetId: string; readonly visible: boolean }
@@ -177,6 +178,7 @@ type HistoryEntry =
       readonly before: { readonly calibration?: AssetCalibration; readonly transform: AssetTransform };
       readonly after: { readonly calibration?: AssetCalibration; readonly transform: AssetTransform };
     }
+  | { readonly kind: "volume"; readonly assetId: string; readonly before?: number; readonly after: number }
   | { readonly kind: "insert"; readonly asset: ImageAsset }
   | { readonly kind: "remove"; readonly asset: ImageAsset; readonly layerIndex: number }
   | { readonly kind: "insert-layer"; readonly layer: SceneLayer; readonly index: number }
@@ -411,6 +413,32 @@ export function createSceneEngine(initialScene = createSampleSceneDocument()): S
     }
     revision++;
     committedScene = applyCalibration(committedScene, assetId, calibration, transform, revision);
+    publish("all");
+    return { ok: true, changed: true, revision };
+  }
+
+  function volumeResult(assetId: string, volume: number | undefined, recordHistory: boolean): CommandResult {
+    const asset = findAsset(committedScene, assetId);
+    if (!asset) return { ok: false, error: `Unknown asset '${assetId}'`, revision };
+    if (asset.type !== "video") return { ok: false, error: "Volume is only supported for video assets", revision };
+    if (volume !== undefined) {
+      const error = validateVolume(volume);
+      if (error) return { ok: false, error, revision };
+    }
+    const current = asset.volume ?? 1;
+    const next = volume ?? 1;
+    if (current === next) return { ok: true, changed: false, revision };
+    if (recordHistory) {
+      undoStack = [...undoStack, {
+        kind: "volume",
+        assetId,
+        ...(asset.volume !== undefined ? { before: asset.volume } : {}),
+        after: volume ?? 1,
+      }];
+      redoStack = [];
+    }
+    revision++;
+    committedScene = applyVolume(committedScene, assetId, volume, revision);
     publish("all");
     return { ok: true, changed: true, revision };
   }
@@ -694,6 +722,7 @@ export function createSceneEngine(initialScene = createSampleSceneDocument()): S
           height: asset.intrinsicSize.height / command.calibration.ppiY,
         }, true);
       }
+      if (command.type === "asset.volume") return volumeResult(command.assetId, command.volume, true);
       if (command.type === "table.camera") return tableResult(command, true);
       if (
         command.type === "fog.polygon.insert" ||
@@ -1686,6 +1715,9 @@ export function createSceneEngine(initialScene = createSampleSceneDocument()): S
       if (entry.kind === "calibration") {
         return calibrationResult(entry.assetId, entry.before.calibration, entry.before.transform, false);
       }
+      if (entry.kind === "volume") {
+        return volumeResult(entry.assetId, entry.before, false);
+      }
       return transformResult(
         { type: "asset.transform", assetId: entry.assetId, transform: entry.before },
         false
@@ -1782,6 +1814,9 @@ export function createSceneEngine(initialScene = createSampleSceneDocument()): S
       }
       if (entry.kind === "calibration") {
         return calibrationResult(entry.assetId, entry.after.calibration, entry.after.transform, false);
+      }
+      if (entry.kind === "volume") {
+        return volumeResult(entry.assetId, entry.after, false);
       }
       return transformResult(
         { type: "asset.transform", assetId: entry.assetId, transform: entry.after },
@@ -2249,6 +2284,27 @@ function applyCalibration(
     assets: scene.assets.map((asset) => {
       if (asset.id !== assetId) return asset;
       return { ...asset, calibration, transform };
+    }),
+  });
+}
+
+function applyVolume(
+  scene: SceneDocument,
+  assetId: string,
+  volume: number | undefined,
+  version: number
+): SceneDocument {
+  return freezeSceneDocument({
+    ...scene,
+    version,
+    assets: scene.assets.map((asset) => {
+      if (asset.id !== assetId) return asset;
+      if (volume === undefined) {
+        const withoutVolume = { ...asset };
+        delete withoutVolume.volume;
+        return withoutVolume;
+      }
+      return { ...asset, volume };
     }),
   });
 }
@@ -2772,6 +2828,13 @@ function validateTransform(transform: AssetTransform): string | null {
   const values = [transform.x, transform.y, transform.rotation, transform.width, transform.height];
   if (!values.every(Number.isFinite)) return "Asset transforms must contain finite numbers";
   if (transform.width <= 0 || transform.height <= 0) return "Asset dimensions must be positive";
+  return null;
+}
+
+function validateVolume(volume: number): string | null {
+  if (!Number.isFinite(volume) || volume < 0 || volume > 1) {
+    return "Asset volume must be between 0 and 1";
+  }
   return null;
 }
 

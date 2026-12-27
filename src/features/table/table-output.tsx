@@ -14,7 +14,7 @@ import { useSharedTableSession } from "@/features/table/table-session-context";
 import { hostTableWindow } from "@/features/table/table-window-channel";
 import { createV1Repositories } from "@/persistence/v1/repositories";
 import { applyAssetVisibilityMetadata, hydrateAssetDisplayNames, projectV1Scene } from "@/persistence/v1/scene-adapter";
-import { createBrowserImageLoader } from "@/renderer/browser-image-loader";
+import { createBrowserMediaLoader } from "@/renderer/browser-image-loader";
 
 const WAITING_SCENE_ID = "waiting/table";
 
@@ -30,7 +30,7 @@ export function TableOutput({ fullscreenRequired }: { readonly fullscreenRequire
     layers: [],
     assets: [],
   })));
-  const [imageLoader] = useState(() => createBrowserImageLoader((id) => repositories.getAsset(id)));
+  const [mediaLoader] = useState(() => createBrowserMediaLoader((id) => repositories.getAsset(id), { audible: true }));
   const [ready, setReady] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const snapshot = useSyncExternalStore(engine.subscribe, engine.getSnapshot, engine.getSnapshot);
@@ -96,7 +96,7 @@ export function TableOutput({ fullscreenRequired }: { readonly fullscreenRequire
   if (!ready) return <TableOutputStatus>Restoring player scene</TableOutputStatus>;
   return (
     <div className="relative size-full">
-      <GpuViewport profile="output" engine={engine} imageLoader={imageLoader} />
+      <GpuViewport profile="output" engine={engine} mediaLoader={mediaLoader} />
       {fullscreenRequired ? <TableFullscreenGate resolutionHeight={tableSnapshot.display.resolutionPx.height} /> : null}
       {snapshot.scene.id === WAITING_SCENE_ID ? (
         <TableOutputStatus>{error ?? "Waiting for the DM to choose a scene"}</TableOutputStatus>

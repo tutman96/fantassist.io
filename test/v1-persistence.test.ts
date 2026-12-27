@@ -291,9 +291,13 @@ test("scene import rejects missing referenced files before producing writes", ()
   );
 });
 
-test("scene adapter patches image transforms without losing unrelated v1 data", () => {
+test("scene adapter projects image and video media and patches their transforms without losing v1 data", () => {
   const document = projectV1Scene(fullScene);
   assert.ok(document);
+  assert.deepEqual(document.assets.map((asset) => [asset.id, asset.type, asset.volume]), [
+    ["campaign-1/image-1", "image", undefined],
+    ["campaign-1/video-1", "video", 0],
+  ]);
   assert.deepEqual(document.assets[0].calibration, fullScene.layers[0].assetLayer?.assets["campaign-1/image-1"].calibration);
   const moved = {
     ...document,
@@ -308,7 +312,10 @@ test("scene adapter patches image transforms without losing unrelated v1 data", 
     patched.layers[0].assetLayer?.assets["campaign-1/image-1"].transform,
     { x: -22.5, y: 19.75, rotation: 45, width: 32, height: 18 }
   );
-  assert.deepEqual(patched.layers[0].assetLayer?.assets["campaign-1/video-1"], fullScene.layers[0].assetLayer?.assets["campaign-1/video-1"]);
+  assert.deepEqual(patched.layers[0].assetLayer?.assets["campaign-1/video-1"], {
+    ...fullScene.layers[0].assetLayer?.assets["campaign-1/video-1"],
+    transform: { x: -22.5, y: 19.75, rotation: 45, width: 20, height: 11.25 },
+  });
   assert.deepEqual(patched.layers[1], fullScene.layers[1]);
 });
 
@@ -489,12 +496,15 @@ test("asset display names hydrate from persisted file names", async () => {
   const hydrated = await hydrateAssetDisplayNames(document, async (id) =>
     id === "campaign-1/image-1"
       ? new File([new Uint8Array([1])], "ForestEncampment_digital_day_grid.png", { type: "image/png" })
-      : null
+      : id === "campaign-1/video-1"
+        ? new File([new Uint8Array([2])], "Waterfall loop.mp4", { type: "video/mp4" })
+        : null
   );
   assert.equal(hydrated.assets[0].name, "ForestEncampment_digital_day_grid");
+  assert.equal(hydrated.assets[1].name, "Waterfall loop");
 });
 
-test("scene adapter adds and removes persisted image records without touching videos", () => {
+test("scene adapter adds and removes persisted image and video records with their media fields", () => {
   const document = projectV1Scene(fullScene);
   assert.ok(document);
   const uploaded = {
@@ -504,8 +514,17 @@ test("scene adapter adds and removes persisted image records without touching vi
     name: "Uploaded",
     intrinsicSize: { width: 800, height: 600 },
   };
-  const withUpload = { ...document, assets: [...document.assets, uploaded] };
-  const inserted = patchV1SceneTransforms(fullScene, withUpload, 8);
+  const uploadedVideo = {
+    ...document.assets[1],
+    id: "campaign-1/uploaded-video",
+    mediaId: "campaign-1/uploaded-video",
+    name: "Uploaded loop",
+    intrinsicSize: { width: 1280, height: 720 },
+    volume: 0.4,
+    transform: { x: 1, y: 2, rotation: 30, width: 10, height: 5.625 },
+  };
+  const withUploads = { ...document, assets: [...document.assets, uploaded, uploadedVideo] };
+  const inserted = patchV1SceneTransforms(fullScene, withUploads, 8);
   assert.deepEqual(inserted.layers[0].assetLayer?.assets[uploaded.id], {
     id: uploaded.id,
     type: 0,
@@ -513,11 +532,51 @@ test("scene adapter adds and removes persisted image records without touching vi
     transform: uploaded.transform,
     calibration: uploaded.calibration,
   });
+  assert.deepEqual(inserted.layers[0].assetLayer?.assets[uploadedVideo.id], {
+    id: uploadedVideo.id,
+    type: 1,
+    size: uploadedVideo.intrinsicSize,
+    transform: uploadedVideo.transform,
+    volume: 0.4,
+  });
 
-  const withoutImages = { ...document, assets: [] };
-  const removed = patchV1SceneTransforms(fullScene, withoutImages, 8);
-  assert.equal(removed.layers[0].assetLayer?.assets["campaign-1/image-1"], undefined);
-  assert.ok(removed.layers[0].assetLayer?.assets["campaign-1/video-1"]);
+  const editedVideo = {
+    ...document,
+    assets: document.assets.map((asset) => asset.id === "campaign-1/video-1"
+      ? { ...asset, volume: 0.25, transform: { ...asset.transform, x: 11.5 } }
+      : asset),
+  };
+  const patchedVideo = patchV1SceneTransforms(fullScene, editedVideo, 8);
+  assert.equal(patchedVideo.layers[0].assetLayer?.assets["campaign-1/video-1"].volume, 0.25);
+  assert.equal(patchedVideo.layers[0].assetLayer?.assets["campaign-1/video-1"].transform?.x, 11.5);
+
+  const deletedVolume = {
+    ...document,
+    assets: document.assets.map((asset) => {
+      if (asset.id !== "campaign-1/video-1") return asset;
+      const withoutVolume = { ...asset };
+      delete withoutVolume.volume;
+      return withoutVolume;
+    }),
+  };
+  const patchedVolume = patchV1SceneTransforms(fullScene, deletedVolume, 8);
+  assert.equal(Object.hasOwn(patchedVolume.layers[0].assetLayer?.assets["campaign-1/video-1"] ?? {}, "volume"), false);
+
+  const withoutImage = {
+    ...document,
+    assets: document.assets.filter((asset) => asset.id !== "campaign-1/image-1"),
+  };
+  const removedImage = patchV1SceneTransforms(fullScene, withoutImage, 8);
+  assert.equal(removedImage.layers[0].assetLayer?.assets["campaign-1/image-1"], undefined);
+  assert.deepEqual(removedImage.layers[0].assetLayer?.assets["campaign-1/video-1"], fullScene.layers[0].assetLayer?.assets["campaign-1/video-1"]);
+
+  const withoutVideo = {
+    ...document,
+    assets: document.assets.filter((asset) => asset.id !== "campaign-1/video-1"),
+  };
+  const removedVideo = patchV1SceneTransforms(fullScene, withoutVideo, 8);
+  assert.equal(removedVideo.layers[0].assetLayer?.assets["campaign-1/video-1"], undefined);
+  assert.deepEqual(removedVideo.layers[0].assetLayer?.assets["campaign-1/image-1"], fullScene.layers[0].assetLayer?.assets["campaign-1/image-1"]);
 });
 
 test("scene adapter persists new asset layers at their intermingled document index", () => {

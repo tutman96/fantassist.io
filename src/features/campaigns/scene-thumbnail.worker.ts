@@ -7,7 +7,7 @@ import { DEFAULT_DISPLAY } from "@/engine/table-camera";
 import { applyAssetVisibilityMetadata, projectV1Scene } from "@/persistence/v1/scene-adapter";
 import { decodeV1Scene } from "@/persistence/v1/scene-codec";
 import type { V1Scene } from "@/persistence/v1/types";
-import { createBrowserImageLoader } from "@/renderer/browser-image-loader";
+import { createBrowserMediaLoader } from "@/renderer/browser-image-loader";
 import { createFallbackImageUpload } from "@/renderer/image-texture";
 import { createRenderPlan } from "@/renderer/render-plan";
 import { browserSceneShaders } from "@/renderer/vgpu/browser-shaders";
@@ -23,7 +23,7 @@ const scenes = localforage.createInstance({ name: "scene_2" });
 const assets = localforage.createInstance({ name: "asset_file" });
 const metadata = localforage.createInstance({ name: "fantassist_v2" });
 const thumbnails = localforage.createInstance({ name: "fantassist_v2_thumbnails" });
-const imageLoader = createBrowserImageLoader((id) => assets.getItem<File>(id));
+const mediaLoader = createBrowserMediaLoader((id) => assets.getItem<File>(id), { audible: false });
 const scheduler = createSceneThumbnailScheduler();
 let gpu: Gpu | undefined;
 let destination: Target | undefined;
@@ -66,7 +66,7 @@ async function renderThumbnail(request: SceneThumbnailRequest): Promise<SceneThu
   const snapshot = sceneEngine.getSnapshot();
   sceneEngine.dispose();
   const uploads = await Promise.all(document.assets.map(async (asset) =>
-    (await imageLoader.loadImage(asset.mediaId)) ?? createFallbackImageUpload()
+    (await mediaLoader.loadMedia(asset.mediaId, { volume: asset.volume ?? 1 })) ?? createFallbackImageUpload()
   ));
 
   try {

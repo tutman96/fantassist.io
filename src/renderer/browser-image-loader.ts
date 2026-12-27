@@ -1,42 +1,256 @@
-import type { Texture } from "vgpu";
+import type { Gpu, Texture } from "vgpu";
 
-import type { ImageAssetLoader, ImageTextureUpload } from "@/renderer/image-texture";
+import type { MediaAssetLoader, MediaTextureUpload } from "@/renderer/image-texture";
+
+export interface BrowserMediaLoaderOptions {
+  readonly audible?: boolean;
+}
 
 export function createBrowserImageLoader(
-  getAsset: (assetId: string) => Promise<File | null>
-): ImageAssetLoader {
+  getAsset: (assetId: string) => Promise<File | null>,
+  options: BrowserMediaLoaderOptions = {}
+): MediaAssetLoader {
+  const loadMedia: MediaAssetLoader["loadMedia"] = async (assetId, loadOptions) => {
+    const file = await getAsset(assetId);
+    if (!file) return null;
+    if (file.type.startsWith("image/")) return loadImageFile(file);
+    if (file.type.startsWith("video/")) {
+      return loadVideoFile(file, options.audible === true, loadOptions?.volume ?? 1);
+    }
+    return null;
+  };
   return {
-    async loadImage(assetId): Promise<ImageTextureUpload | null> {
-      const file = await getAsset(assetId);
-      if (!file || !file.type.startsWith("image/")) return null;
-      let bitmap: ImageBitmap;
-      try {
-        bitmap = await createImageBitmap(file, {
-          imageOrientation: "from-image",
-          premultiplyAlpha: "none",
-          colorSpaceConversion: "default",
-        });
-      } catch {
-        return null;
-      }
-      let disposed = false;
-      return {
-        width: bitmap.width,
-        height: bitmap.height,
-        upload(gpu, texture: Texture) {
-          if (disposed) throw new Error("Image upload source is disposed");
-          gpu.gpu.queue.copyExternalImageToTexture(
-            { source: bitmap, flipY: false },
-            { texture: texture.gpu, colorSpace: "srgb", premultipliedAlpha: false },
-            [bitmap.width, bitmap.height, 1]
-          );
-        },
-        dispose() {
-          if (disposed) return;
-          disposed = true;
-          bitmap.close();
-        },
-      };
+    loadMedia,
+    loadImage(assetId) {
+      return loadMedia(assetId);
     },
   };
+}
+
+export const createBrowserMediaLoader = createBrowserImageLoader;
+
+async function loadImageFile(file: File): Promise<MediaTextureUpload | null> {
+  let bitmap: ImageBitmap;
+  try {
+    bitmap = await createImageBitmap(file, {
+      imageOrientation: "from-image",
+      premultiplyAlpha: "none",
+      colorSpaceConversion: "default",
+    });
+  } catch {
+    return null;
+  }
+  let disposed = false;
+  return {
+    width: bitmap.width,
+    height: bitmap.height,
+    upload(gpu, texture: Texture) {
+      if (disposed) throw new Error("Image upload source is disposed");
+      gpu.gpu.queue.copyExternalImageToTexture(
+        { source: bitmap, flipY: false },
+        { texture: texture.gpu, colorSpace: "srgb", premultipliedAlpha: false },
+        [bitmap.width, bitmap.height, 1]
+      );
+    },
+    dispose() {
+      if (disposed) return;
+      disposed = true;
+      bitmap.close();
+    },
+  };
+}
+
+async function loadVideoFile(
+  file: File,
+  audible: boolean,
+  initialVolume: number
+): Promise<MediaTextureUpload | null> {
+  if (typeof document === "undefined") return null;
+  const url = URL.createObjectURL(file);
+  const video = document.createElement("video");
+  video.preload = "auto";
+  video.loop = true;
+  video.playsInline = true;
+  video.muted = true;
+  video.src = url;
+
+  try {
+    await waitForVideoFrame(video);
+  } catch {
+    disposeVideoSource(video, url);
+    return null;
+  }
+  if (video.videoWidth < 1 || video.videoHeight < 1) {
+    disposeVideoSource(video, url);
+    return null;
+  }
+
+  const width = video.videoWidth;
+  const height = video.videoHeight;
+  let disposed = false;
+  let visible = true;
+  let desiredVolume = clampVolume(initialVolume);
+  let audioBlocked = false;
+  let removeAudioUnlock: (() => void) | undefined;
+
+  const clearAudioUnlock = () => {
+    removeAudioUnlock?.();
+    removeAudioUnlock = undefined;
+  };
+
+  const installAudioUnlock = () => {
+    if (removeAudioUnlock || disposed || typeof document === "undefined") return;
+    const unlock = () => {
+      clearAudioUnlock();
+      if (disposed || !visible || !audible || desiredVolume <= 0) return;
+      audioBlocked = false;
+      video.muted = false;
+      video.volume = desiredVolume;
+      void video.play().catch(() => {
+        if (disposed || !visible) return;
+        audioBlocked = true;
+        video.muted = true;
+        installAudioUnlock();
+      });
+    };
+    document.addEventListener("pointerdown", unlock, true);
+    document.addEventListener("keydown", unlock, true);
+    removeAudioUnlock = () => {
+      document.removeEventListener("pointerdown", unlock, true);
+      document.removeEventListener("keydown", unlock, true);
+    };
+  };
+
+  const startPlayback = () => {
+    if (disposed || !visible) return;
+    video.volume = desiredVolume;
+    if (!audible || desiredVolume <= 0) {
+      video.muted = true;
+      void video.play().catch(() => undefined);
+      return;
+    }
+    video.muted = false;
+    void video.play().catch(() => {
+      if (disposed || !visible || desiredVolume <= 0) return;
+      audioBlocked = true;
+      video.muted = true;
+      void video.play().catch(() => undefined);
+      installAudioUnlock();
+    });
+  };
+
+  const copyFrame = (gpu: Gpu, texture: Texture) => {
+    if (disposed || video.readyState < HTMLMediaElement.HAVE_CURRENT_DATA || video.videoWidth < 1) {
+      return false;
+    }
+    try {
+      gpu.gpu.queue.copyExternalImageToTexture(
+        { source: video, flipY: false },
+        { texture: texture.gpu, colorSpace: "srgb", premultipliedAlpha: false },
+        [video.videoWidth, video.videoHeight, 1]
+      );
+      return true;
+    } catch {
+      return false;
+    }
+  };
+
+  startPlayback();
+
+  return {
+    width,
+    height,
+    upload(gpu, texture) {
+      if (copyFrame(gpu, texture)) return;
+      const blank = new Uint8Array(width * height * 4);
+      gpu.gpu.queue.writeTexture(
+        { texture: texture.gpu },
+        blank,
+        { bytesPerRow: width * 4, rowsPerImage: height },
+        [width, height, 1]
+      );
+    },
+    update(gpu, texture) {
+      if (disposed || !visible) return false;
+      return copyFrame(gpu, texture);
+    },
+    hasAnimationDemand() {
+      return !disposed && !video.error && video.readyState >= HTMLMediaElement.HAVE_CURRENT_DATA;
+    },
+    setVisible(nextVisible) {
+      if (disposed || visible === nextVisible) return;
+      visible = nextVisible;
+      if (!visible) {
+        video.pause();
+        video.muted = true;
+        clearAudioUnlock();
+        return;
+      }
+      audioBlocked = false;
+      startPlayback();
+    },
+    setVolume(value) {
+      if (disposed) return;
+      desiredVolume = clampVolume(value);
+      video.volume = desiredVolume;
+      if (!audible || !visible || desiredVolume <= 0) {
+        video.muted = true;
+        clearAudioUnlock();
+        return;
+      }
+      if (audioBlocked) {
+        video.muted = true;
+        installAudioUnlock();
+        return;
+      }
+      video.muted = false;
+      if (video.paused) startPlayback();
+    },
+    dispose() {
+      if (disposed) return;
+      disposed = true;
+      clearAudioUnlock();
+      disposeVideoSource(video, url);
+    },
+  };
+}
+
+function waitForVideoFrame(video: HTMLVideoElement): Promise<void> {
+  return new Promise((resolve, reject) => {
+    let settled = false;
+    const timeout = window.setTimeout(() => finish(new Error("Timed out loading video")), 15_000);
+    const cleanup = () => {
+      window.clearTimeout(timeout);
+      video.removeEventListener("loadeddata", handleLoaded);
+      video.removeEventListener("error", handleError);
+    };
+    const finish = (error?: Error) => {
+      if (settled) return;
+      settled = true;
+      cleanup();
+      if (error) reject(error);
+      else resolve();
+    };
+    const handleLoaded = () => finish();
+    const handleError = () => finish(new Error("Unable to decode video"));
+    video.addEventListener("loadeddata", handleLoaded);
+    video.addEventListener("error", handleError);
+    if (video.readyState >= HTMLMediaElement.HAVE_CURRENT_DATA) {
+      finish();
+      return;
+    }
+    video.load();
+  });
+}
+
+function clampVolume(value: number): number {
+  if (!Number.isFinite(value)) return 1;
+  return Math.min(1, Math.max(0, value));
+}
+
+function disposeVideoSource(video: HTMLVideoElement, url: string) {
+  video.pause();
+  video.removeAttribute("src");
+  video.load();
+  URL.revokeObjectURL(url);
 }

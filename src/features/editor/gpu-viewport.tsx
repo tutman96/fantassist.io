@@ -17,15 +17,15 @@ import { useEditorScene } from "@/features/scenes/editor-scene-context";
 import { synchronizeTableSession } from "@/features/presentation/table-session-channel";
 import { useSharedTableSession } from "@/features/table/table-session-context";
 import { createV1Repositories } from "@/persistence/v1/repositories";
-import { createBrowserImageLoader } from "@/renderer/browser-image-loader";
-import type { ImageAssetLoader } from "@/renderer/image-texture";
+import { createBrowserMediaLoader } from "@/renderer/browser-image-loader";
+import type { MediaAssetLoader } from "@/renderer/image-texture";
 import type { RenderProfile } from "@/renderer/scene-renderer";
 import { browserSceneShaders } from "@/renderer/vgpu/browser-shaders";
 
-export function GpuViewport({ profile, engine: providedEngine, imageLoader: providedImageLoader }: {
+export function GpuViewport({ profile, engine: providedEngine, mediaLoader: providedMediaLoader }: {
   readonly profile: RenderProfile;
   readonly engine?: SceneEngine;
-  readonly imageLoader?: ImageAssetLoader;
+  readonly mediaLoader?: MediaAssetLoader;
 }) {
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const sharedSession = useSharedTableSession();
@@ -36,9 +36,9 @@ export function GpuViewport({ profile, engine: providedEngine, imageLoader: prov
   const [effectsLayerId, setEffectsLayerId] = useState<string | null>(null);
   const session = sharedSession ?? ownedSession;
   const [ownedEngine] = useState(createSceneEngine);
-  const [ownedImageLoader] = useState(() => {
+  const [ownedMediaLoader] = useState(() => {
     const repositories = createV1Repositories();
-    return createBrowserImageLoader((id) => repositories.getAsset(id));
+    return createBrowserMediaLoader((id) => repositories.getAsset(id), { audible: profile === "output" });
   });
   const engine = providedEngine ?? editorScene?.engine ?? ownedEngine;
   const tableSnapshot = useSyncExternalStore(session.subscribe, session.getSnapshot, session.getSnapshot);
@@ -54,7 +54,7 @@ export function GpuViewport({ profile, engine: providedEngine, imageLoader: prov
   const status = useSceneViewport({
     canvasRef,
     engine,
-    imageLoader: providedImageLoader ?? editorScene?.imageLoader ?? ownedImageLoader,
+    mediaLoader: providedMediaLoader ?? editorScene?.mediaLoader ?? ownedMediaLoader,
     profile,
     sceneSnapshot,
     shaders: browserSceneShaders,

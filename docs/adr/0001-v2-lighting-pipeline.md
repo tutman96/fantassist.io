@@ -8,7 +8,7 @@ Accepted for the renderer spike. Production scaling remains subject to scene-dri
 
 Fantassist v2 must render assets, fog, obstruction shadows, colored lights, and the final output entirely through WebGPU. Browser and headless rendering must use the same pass order and WGSL so CI can validate renderer output without Chromium.
 
-Video texture upload is intentionally deferred because video is not a near-term product priority. The time-based display in the spike validates deterministic invalidation only; it is not evidence of browser video decoding or upload support.
+Video texture upload was intentionally deferred during the renderer spike. Browser video decoding, GPU upload, visibility, and audio behavior are now specified in ADR 0011.
 
 ## Decision
 
@@ -46,4 +46,4 @@ The initial 3840x2160 run on the macOS Metal adapter completed 20 prewarmed fram
 - `--performance` renders 20 prewarmed frames at 3840x2160 and records mean, p50, and p95 completion time.
 - Linux CI installs Lavapipe, forces `VGPU_ADAPTER=software`, runs shader and orchestration checks, and uploads the headless artifacts.
 - Device loss discards every device-owned resource and rebuilds the renderer instead of attempting partial reuse.
-- Real browser video upload, decode cadence, and cleanup remain a named follow-up rather than a hidden assumption.
+- Real browser video upload, decode cadence, visibility, audio, and cleanup are implemented under ADR 0011.
