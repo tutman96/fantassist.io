@@ -262,12 +262,12 @@ export function CampaignObservatory({ campaignId, initialCreationMode = null, la
               <div className="pointer-events-none absolute right-0 top-0 size-56 bg-[radial-gradient(circle_at_top_right,rgba(59,130,246,0.15),transparent_68%)]" />
               {activeCampaign ? (
                 <>
-                   <div className="relative flex shrink-0 flex-col gap-5 border-b border-violet-200/10 pb-6 sm:flex-row sm:items-end sm:justify-between">
-                    <div className="min-w-0">
+                   <div className="relative flex shrink-0 flex-wrap items-end justify-between gap-5 border-b border-violet-200/10 pb-6">
+                    <div className="min-w-0 flex-1 basis-64">
                       <p className="font-mono text-[8px] tracking-[0.24em] text-violet-200/45 uppercase">Active campaign</p>
                       <h2 id="campaign-scenes-title" className="mt-2 truncate font-heading text-3xl text-amber-50 sm:text-4xl">{activeCampaign.name}</h2>
                     </div>
-                    <div className="flex flex-wrap justify-end gap-2">
+                    <div className="flex min-w-0 flex-wrap justify-end gap-2">
                       <Button variant="ghost" size="icon" className="rounded-none text-violet-100/60" aria-label={`Rename ${activeCampaign.name}`} onClick={() => beginRename({ type: "campaign", id: activeCampaign.id, name: activeCampaign.name })} disabled={busy}>
                         <Pencil aria-hidden="true" />
                       </Button>
