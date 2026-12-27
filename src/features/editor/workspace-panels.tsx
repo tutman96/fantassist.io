@@ -178,7 +178,7 @@ export function WorkspacePanels({
                     setDropTarget(null);
                   }}
                 />
-                {layer.type === "assets" ? layer.assetIds.map((assetId) => {
+                {layer.type === "assets" ? [...layer.assetIds].reverse().map((assetId) => {
                   const layerAsset = sceneSnapshot.scene.assets.find((candidate) => candidate.id === assetId);
                   if (!layerAsset) return null;
                   const selected = sceneSnapshot.selectedAssetId === layerAsset.id;

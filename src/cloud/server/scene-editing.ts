@@ -208,36 +208,41 @@ export async function getCloudSceneState(
     scale: table?.scale,
     displayGrid: table?.displayGrid ?? false,
   }, DEFAULT_DISPLAY);
-  const layers: CloudSceneLayerState[] = scene.layers.map((layer, index) => {
-    if (layer.assetLayer) {
+  // Return display order matching the editor sidebar: topmost layer first, and within each
+  // asset layer the last V1 map entry (which renders on top) comes first.
+  const layers: CloudSceneLayerState[] = scene.layers
+    .map((layer, index) => ({ layer, index }))
+    .reverse()
+    .map(({ layer, index }) => {
+      if (layer.assetLayer) {
+        return {
+          index,
+          id: layer.assetLayer.id,
+          name: layer.assetLayer.name,
+          type: "assets" as const,
+          visible: layer.assetLayer.visible,
+          assetIds: Object.keys(layer.assetLayer.assets).reverse(),
+        };
+      }
+      if (layer.fogLayer) {
+        return fogLayerState(layer.fogLayer, index);
+      }
       return {
         index,
-        id: layer.assetLayer.id,
-        name: layer.assetLayer.name,
-        type: "assets" as const,
-        visible: layer.assetLayer.visible,
-        assetIds: Object.keys(layer.assetLayer.assets),
+        id: layer.effectsLayer?.id ?? `layer-${index}`,
+        name: layer.effectsLayer?.name ?? "Effects",
+        type: "effects" as const,
+        visible: layer.effectsLayer?.visible ?? true,
+        effects: (layer.effectsLayer?.effects ?? []).flatMap((effect) => {
+          const projected = effectState(effect, layer.effectsLayer?.id ?? `layer-${index}`);
+          return projected ? [projected] : [];
+        }),
       };
-    }
-    if (layer.fogLayer) {
-      return fogLayerState(layer.fogLayer, index);
-    }
-    return {
-      index,
-      id: layer.effectsLayer?.id ?? `layer-${index}`,
-      name: layer.effectsLayer?.name ?? "Effects",
-      type: "effects" as const,
-      visible: layer.effectsLayer?.visible ?? true,
-      effects: (layer.effectsLayer?.effects ?? []).flatMap((effect) => {
-        const projected = effectState(effect, layer.effectsLayer?.id ?? `layer-${index}`);
-        return projected ? [projected] : [];
-      }),
-    };
-  });
-  const assets = scene.layers.flatMap((layer) => {
+    });
+  const assets = [...scene.layers].reverse().flatMap((layer) => {
     const assetLayer = layer.assetLayer;
     if (!assetLayer) return [];
-    return Object.values(assetLayer.assets).map((asset) => ({
+    return Object.values(assetLayer.assets).reverse().map((asset) => ({
       id: asset.id,
       name: manifestAssets.get(asset.id)?.name ?? asset.id.split("/").at(-1) ?? "Asset",
       layerId: assetLayer.id,
@@ -506,6 +511,66 @@ export async function updateCloudSceneAssetTransform(input: {
   };
 }
 
+export async function setCloudSceneAssetVisibility(input: {
+  readonly store: CloudBlobStore;
+  readonly userId: string;
+  readonly sceneKey: string;
+  readonly assetId: string;
+  readonly visible: boolean;
+}): Promise<{ readonly scene: CloudSceneState; readonly assetId: string; readonly visible: boolean }> {
+  const { store, userId, sceneKey, assetId, visible } = input;
+  const { manifest, sceneEntry, scene } = await loadCloudScene(store, userId, sceneKey);
+  const found = findAsset(scene, assetId);
+  if (!found) throw new Error(`Unknown asset '${assetId}' in this scene`);
+  const currentVisible = sceneEntry.assetVisibility?.[assetId] ?? true;
+  if (currentVisible === visible) {
+    return { scene: await getCloudSceneState(store, userId, sceneKey), assetId, visible };
+  }
+  const nextVisibility = { ...(sceneEntry.assetVisibility ?? {}), [assetId]: visible };
+  const nextScene: V1Scene = { ...scene, version: scene.version + 1 };
+  await persistCloudSceneMutation(store, userId, manifest, nextScene, nextVisibility, []);
+  return {
+    scene: await getCloudSceneState(store, userId, sceneKey),
+    assetId,
+    visible,
+  };
+}
+
+export async function removeCloudSceneAsset(input: {
+  readonly store: CloudBlobStore;
+  readonly userId: string;
+  readonly sceneKey: string;
+  readonly assetId: string;
+}): Promise<{ readonly scene: CloudSceneState; readonly removedAssetId: string }> {
+  const { store, userId, sceneKey, assetId } = input;
+  const { manifest, sceneEntry, scene } = await loadCloudScene(store, userId, sceneKey);
+  const found = findAsset(scene, assetId);
+  if (!found) throw new Error(`Unknown asset '${assetId}' in this scene`);
+  const nextScene: V1Scene = {
+    ...scene,
+    version: scene.version + 1,
+    layers: scene.layers.map((layer) => {
+      if (!layer.assetLayer || !layer.assetLayer.assets[assetId]) return layer;
+      const assets = Object.fromEntries(
+        Object.entries(layer.assetLayer.assets).filter(([id]) => id !== assetId)
+      );
+      return { assetLayer: { ...layer.assetLayer, assets } };
+    }),
+  };
+  let nextVisibility: Readonly<Record<string, boolean>> | undefined = sceneEntry.assetVisibility;
+  if (sceneEntry.assetVisibility) {
+    const remaining = Object.fromEntries(
+      Object.entries(sceneEntry.assetVisibility).filter(([id]) => id !== assetId)
+    );
+    nextVisibility = Object.keys(remaining).length > 0 ? remaining : undefined;
+  }
+  await persistCloudSceneMutation(store, userId, manifest, nextScene, nextVisibility, [], [assetId]);
+  return {
+    scene: await getCloudSceneState(store, userId, sceneKey),
+    removedAssetId: assetId,
+  };
+}
+
 export interface LoadedCloudScene {
   readonly manifest: CloudCampaignManifest;
   readonly sceneEntry: CloudSceneEntry;
@@ -535,7 +600,8 @@ export async function persistCloudSceneMutation(
   manifest: CloudCampaignManifest,
   scene: V1Scene,
   assetVisibility: Readonly<Record<string, boolean>> | undefined,
-  newAssets: readonly CloudAssetEntry[]
+  newAssets: readonly CloudAssetEntry[],
+  removedAssetIds: readonly string[] = []
 ): Promise<void> {
   const campaignId = manifest.campaign.id;
   const bytes = encodeV1Scene(scene);
@@ -547,11 +613,12 @@ export async function persistCloudSceneMutation(
     size: bytes.byteLength,
     ...(assetVisibility ? { assetVisibility } : {}),
   };
+  const removed = new Set(removedAssetIds);
   await saveUserCloudCampaignManifest(store, userId, campaignId, {
     ...manifest,
     updatedAt: new Date().toISOString(),
     scenes: manifest.scenes.map((entry) => entry.key === scene.id ? nextEntry : entry),
-    assets: [...manifest.assets, ...newAssets],
+    assets: [...manifest.assets.filter((asset) => !removed.has(asset.id)), ...newAssets],
   }, { expectedUpdatedAt: manifest.updatedAt });
 }
 

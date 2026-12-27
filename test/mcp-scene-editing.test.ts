@@ -27,7 +27,9 @@ import {
   addCloudSceneAsset,
   createCloudScene,
   getCloudSceneState,
+  removeCloudSceneAsset,
   resolveToolImage,
+  setCloudSceneAssetVisibility,
   updateCloudSceneAssetTransform,
 } from "../src/cloud/server/scene-editing";
 import { DEFAULT_DISPLAY, getTableBounds } from "../src/engine/table-camera";
@@ -229,6 +231,107 @@ test("browser sync keeps MCP-created scenes and uploaded map assets instead of d
   const pull = await pullCampaignFromCloud({ repositories, campaignId: CAMPAIGN_ID, transport });
   assert.equal(pull.scenesUpdated, 0);
   assert.equal((await repositories.loadScene(mcpScene.sceneKey))?.scene.version, mcpAsset.scene.version);
+
+  // Hiding and then removing an asset through MCP must win over stale browser sync state.
+  const hidden = await setCloudSceneAssetVisibility({
+    store,
+    userId: USER_ID,
+    sceneKey: mcpScene.sceneKey,
+    assetId: mcpAsset.assetId,
+    visible: false,
+  });
+  const hiddenSync = await syncCampaignToCloud({
+    repositories,
+    campaign,
+    transport,
+    knownSceneKeys: reconciled.manifest.scenes.map((scene) => scene.key),
+    knownAssetIds: reconciled.manifest.assets.map((asset) => asset.id),
+  });
+  assert.equal(hiddenSync.pulledRemoteChanges, true);
+  assert.equal(
+    hiddenSync.manifest.scenes.find((scene) => scene.key === mcpScene.sceneKey)?.assetVisibility?.[mcpAsset.assetId],
+    false
+  );
+  assert.deepEqual(await repositories.getSceneMetadata(mcpScene.sceneKey), {
+    assetVisibility: { [mcpAsset.assetId]: false },
+  });
+  assert.equal(
+    (await getCloudSceneState(store, USER_ID, mcpScene.sceneKey)).assets.find((asset) => asset.id === mcpAsset.assetId)?.visible,
+    false
+  );
+  assert.equal(hidden.scene.version, 2);
+
+  const removed = await removeCloudSceneAsset({
+    store,
+    userId: USER_ID,
+    sceneKey: mcpScene.sceneKey,
+    assetId: mcpAsset.assetId,
+  });
+  assert.equal(removed.removedAssetId, mcpAsset.assetId);
+  assert.equal(removed.scene.assets.length, 0);
+  const removedSync = await syncCampaignToCloud({
+    repositories,
+    campaign,
+    transport,
+    knownSceneKeys: hiddenSync.manifest.scenes.map((scene) => scene.key),
+    knownAssetIds: hiddenSync.manifest.assets.map((asset) => asset.id),
+  });
+  assert.equal(removedSync.pulledRemoteChanges, true);
+  assert.deepEqual(removedSync.manifest.assets, []);
+  const localSceneAfterRemove = await repositories.loadScene(mcpScene.sceneKey);
+  assert.ok(localSceneAfterRemove);
+  assert.deepEqual(
+    Object.keys(localSceneAfterRemove.scene.layers.find((layer) => layer.assetLayer)?.assetLayer?.assets ?? {}),
+    []
+  );
+  assert.equal(await store.getBytes(campaignAssetPath(USER_ID, CAMPAIGN_ID, campaignAssetKey(mcpAsset.assetId))), null);
+});
+
+test("scene asset output is ordered topmost-first to match the editor sidebar", async () => {
+  const store = await seedCampaign();
+  const scene = await createCloudScene({ store, userId: USER_ID, campaignId: CAMPAIGN_ID, name: "Stacking Scene" });
+  const layerId = scene.layers.find((layer) => layer.type === "assets")!.id;
+  const bottomImage = await resolveToolImage({ imageBase64: (await pngImage(64, 64)).toString("base64"), mediaType: "image/png" });
+  const topImage = await resolveToolImage({ imageBase64: (await pngImage(32, 32)).toString("base64"), mediaType: "image/png" });
+  const bottom = await addCloudSceneAsset({
+    store,
+    userId: USER_ID,
+    sceneKey: scene.sceneKey,
+    image: bottomImage,
+    name: "Bottom Map",
+    layerId,
+  });
+  const top = await addCloudSceneAsset({
+    store,
+    userId: USER_ID,
+    sceneKey: scene.sceneKey,
+    image: topImage,
+    name: "Top Token",
+    layerId,
+  });
+  const state = await getCloudSceneState(store, USER_ID, scene.sceneKey);
+  assert.deepEqual(state.assets.map((asset) => asset.name), ["Top Token", "Bottom Map"]);
+  assert.deepEqual(state.assets.map((asset) => asset.id), [top.assetId, bottom.assetId]);
+  const assetLayer = state.layers.find((layer) => layer.type === "assets");
+  assert.ok(assetLayer && assetLayer.type === "assets");
+  assert.deepEqual(assetLayer.assetIds, [top.assetId, bottom.assetId]);
+  const refreshed = await setCloudSceneAssetVisibility({
+    store,
+    userId: USER_ID,
+    sceneKey: scene.sceneKey,
+    assetId: bottom.assetId,
+    visible: false,
+  });
+  assert.equal(refreshed.scene.assets.find((asset) => asset.id === bottom.assetId)?.visible, false);
+  assert.equal(refreshed.scene.assets.find((asset) => asset.id === top.assetId)?.visible, true);
+  await assert.rejects(
+    () => setCloudSceneAssetVisibility({ store, userId: USER_ID, sceneKey: scene.sceneKey, assetId: "missing", visible: false }),
+    /Unknown asset/
+  );
+  await assert.rejects(
+    () => removeCloudSceneAsset({ store, userId: USER_ID, sceneKey: scene.sceneKey, assetId: "missing" }),
+    /Unknown asset/
+  );
 });
 
 test("MCP scene asset placement validates images, layers, and transforms", async () => {
