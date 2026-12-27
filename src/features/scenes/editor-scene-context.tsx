@@ -13,8 +13,8 @@ import { campaignExportFilename, prepareV1CampaignExport, sceneExportFilename } 
 import { createBlankV1SceneRecord, prepareV1SceneExport, prepareV1SceneImport } from "@/persistence/v1/scene-lifecycle";
 import { SceneConflictError } from "@/persistence/v1/types";
 import type { V1Campaign, V1SceneRecord } from "@/persistence/v1/types";
-import { createBrowserImageLoader } from "@/renderer/browser-image-loader";
-import type { ImageAssetLoader } from "@/renderer/image-texture";
+import { createBrowserMediaLoader } from "@/renderer/browser-image-loader";
+import type { MediaAssetLoader } from "@/renderer/image-texture";
 import { downloadBlob } from "./download-blob";
 
 export interface SceneCatalogItem {
@@ -29,7 +29,7 @@ export type ScenePersistenceStatus = "loading" | "prototype" | "saved" | "saving
 
 interface EditorSceneContextValue {
   readonly engine: SceneEngine;
-  readonly imageLoader: ImageAssetLoader;
+  readonly mediaLoader: MediaAssetLoader;
   readonly campaigns: readonly V1Campaign[];
   readonly scenes: readonly SceneCatalogItem[];
   readonly activeCampaignId: string | null;
@@ -53,7 +53,7 @@ interface EditorSceneContextValue {
   createAssetLayer(): void;
   createFogLayer(): void;
   createEffectsLayer(): string;
-  uploadImages(files: readonly File[], placement: { readonly centerGrid: GridPoint; readonly heightGrid: number; readonly layerId: string }): Promise<void>;
+  uploadAssets(files: readonly File[], placement: { readonly centerGrid: GridPoint; readonly heightGrid: number; readonly layerId: string }): Promise<void>;
 }
 
 const EditorSceneContext = createContext<EditorSceneContextValue | null>(null);
@@ -62,7 +62,7 @@ export function EditorSceneProvider({ children }: { readonly children: React.Rea
   const tableSession = useSharedTableSession();
   const [engine] = useState(createSceneEngine);
   const [repositories] = useState<V1Repositories>(createV1Repositories);
-  const [imageLoader] = useState(() => createBrowserImageLoader((id) => repositories.getAsset(id)));
+  const [mediaLoader] = useState(() => createBrowserMediaLoader((id) => repositories.getAsset(id), { audible: false }));
   const [getAssetFile] = useState(() => (id: string) => repositories.getAsset(id));
   const [campaigns, setCampaigns] = useState<readonly V1Campaign[]>([]);
   const [scenes, setScenes] = useState<readonly SceneCatalogItem[]>([]);
@@ -279,7 +279,7 @@ export function EditorSceneProvider({ children }: { readonly children: React.Rea
     await activateCreatedScene(prepared.record);
     return prepared.record.key;
   };
-  const uploadImages = async (
+  const uploadAssets = async (
     files: readonly File[],
     placement: { readonly centerGrid: GridPoint; readonly heightGrid: number; readonly layerId: string }
   ) => {
@@ -294,8 +294,9 @@ export function EditorSceneProvider({ children }: { readonly children: React.Rea
     }
     const prepared = [];
     for (const [index, file] of files.entries()) {
-      if (!file.type.startsWith("image/")) throw new Error(`Unsupported media type '${file.type || "unknown"}'`);
-      const dimensions = await readImageDimensions(file);
+      const kind = file.type.startsWith("image/") ? "image" as const : file.type.startsWith("video/") ? "video" as const : null;
+      if (!kind) throw new Error(`Unsupported media type '${file.type || "unknown"}'. Choose an image or video file.`);
+      const dimensions = kind === "image" ? await readImageDimensions(file) : await readVideoDimensions(file);
       const id = `${campaignId}/${crypto.randomUUID()}`;
       const height = Math.max(0.25, placement.heightGrid);
       const width = height * dimensions.width / dimensions.height;
@@ -305,10 +306,11 @@ export function EditorSceneProvider({ children }: { readonly children: React.Rea
           id,
           layerId,
           mediaId: id,
-          name: file.name.replace(/\.[^.]+$/, "") || "Uploaded image",
-          type: "image" as const,
+          name: file.name.replace(/\.[^.]+$/, "") || `Uploaded ${kind}`,
+          type: kind,
           visible: true,
           intrinsicSize: dimensions,
+          ...(kind === "video" ? { volume: 1 } : {}),
           transform: {
             x: placement.centerGrid.x - width / 2 + index,
             y: placement.centerGrid.y - height / 2 + index,
@@ -335,7 +337,7 @@ export function EditorSceneProvider({ children }: { readonly children: React.Rea
     }
   };
   const createAssetLayer = () => {
-    if (!activeRecord.current) throw new Error("Upload an image to create a persisted scene first");
+    if (!activeRecord.current) throw new Error("Add an asset to create a persisted scene first");
     if (status === "conflict") throw new Error("Resolve the scene conflict before adding a layer");
     const count = engine.getSnapshot().scene.layers.filter((layer) => layer.type === "assets").length;
     const id = crypto.randomUUID();
@@ -463,7 +465,7 @@ export function EditorSceneProvider({ children }: { readonly children: React.Rea
   return (
     <EditorSceneContext value={{
       engine,
-      imageLoader,
+      mediaLoader,
       campaigns,
       scenes,
       activeCampaignId,
@@ -487,7 +489,7 @@ export function EditorSceneProvider({ children }: { readonly children: React.Rea
       createAssetLayer,
       createFogLayer,
       createEffectsLayer,
-      uploadImages,
+      uploadAssets,
     }}>
       {children}
     </EditorSceneContext>
@@ -529,5 +531,45 @@ async function readImageDimensions(file: File): Promise<{ width: number; height:
     return { width: bitmap.width, height: bitmap.height };
   } finally {
     bitmap.close();
+  }
+}
+
+async function readVideoDimensions(file: File): Promise<{ width: number; height: number }> {
+  const url = URL.createObjectURL(file);
+  const video = document.createElement("video");
+  video.preload = "metadata";
+  video.muted = true;
+  video.playsInline = true;
+  try {
+    await new Promise<void>((resolve, reject) => {
+      let settled = false;
+      const timeout = window.setTimeout(() => finish(new Error(`Timed out reading video '${file.name}'`)), 15_000);
+      const cleanup = () => {
+        window.clearTimeout(timeout);
+        video.removeEventListener("loadedmetadata", handleLoaded);
+        video.removeEventListener("error", handleError);
+      };
+      const finish = (error?: Error) => {
+        if (settled) return;
+        settled = true;
+        cleanup();
+        if (error) reject(error);
+        else resolve();
+      };
+      const handleLoaded = () => finish();
+      const handleError = () => finish(new Error(`Video '${file.name}' could not be decoded`));
+      video.addEventListener("loadedmetadata", handleLoaded);
+      video.addEventListener("error", handleError);
+      video.src = url;
+      video.load();
+    });
+    if (video.videoWidth < 1 || video.videoHeight < 1) {
+      throw new Error(`Video '${file.name}' has invalid dimensions`);
+    }
+    return { width: video.videoWidth, height: video.videoHeight };
+  } finally {
+    video.removeAttribute("src");
+    video.load();
+    URL.revokeObjectURL(url);
   }
 }

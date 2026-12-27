@@ -21,7 +21,7 @@ export function projectV1Scene(scene: V1Scene): SceneDocument {
         type: "assets" as const,
         visible: layer.assetLayer.visible,
         assetIds: Object.values(layer.assetLayer.assets)
-          .filter((asset) => asset.type === 0 && asset.transform !== undefined)
+          .filter((asset) => (asset.type === 0 || asset.type === 1) && asset.transform !== undefined)
           .map((asset) => asset.id),
       };
     }
@@ -84,17 +84,19 @@ export function projectV1Scene(scene: V1Scene): SceneDocument {
     const assetLayer = layer.assetLayer;
     if (!assetLayer) return [];
     return Object.values(assetLayer.assets).flatMap((asset, index) => {
-      if (asset.type !== 0 || !asset.transform) return [];
+      if ((asset.type !== 0 && asset.type !== 1) || !asset.transform) return [];
+      const type = asset.type === 1 ? "video" as const : "image" as const;
       return [{
         id: asset.id,
         layerId: assetLayer.id,
         mediaId: asset.id,
-        name: `${assetLayer.name || "Assets"} image ${index + 1}`,
-        type: "image" as const,
+        name: `${assetLayer.name || "Assets"} ${type} ${index + 1}`,
+        type,
         visible: true,
         intrinsicSize: asset.size ?? { width: asset.transform.width, height: asset.transform.height },
         ...(asset.calibration ? { calibration: { ...asset.calibration } } : {}),
         transform: { ...asset.transform },
+        ...(type === "video" && asset.volume !== undefined ? { volume: asset.volume } : {}),
       }];
     });
   });
@@ -144,7 +146,7 @@ export function patchV1SceneTransforms(
   version: number
 ): V1Scene {
   const clone = decodeV1Scene(encodeV1Scene(source));
-  const images = new Map(document.assets.map((asset) => [asset.id, asset]));
+  const mediaAssets = new Map(document.assets.map((asset) => [asset.id, asset]));
   const sourceLayers = new Map(clone.layers.map((layer) => [
     layer.assetLayer?.id ?? layer.fogLayer?.id ?? layer.effectsLayer?.id ?? "",
     layer,
@@ -168,7 +170,7 @@ export function patchV1SceneTransforms(
             ...layer.assetLayer,
             name: domainLayer.name,
             visible: domainLayer.visible,
-            assets: synchronizeAssets(layer.assetLayer.id, layer.assetLayer.assets, images),
+            assets: synchronizeAssets(layer.assetLayer.id, layer.assetLayer.assets, mediaAssets),
           },
         };
       }
@@ -209,7 +211,7 @@ export function patchV1SceneTransforms(
             name: domainLayer.name,
             visible: domainLayer.visible,
             type: 0,
-            assets: synchronizeAssets(domainLayer.id, {}, images),
+            assets: synchronizeAssets(domainLayer.id, {}, mediaAssets),
           },
         };
       }
@@ -303,28 +305,43 @@ function persistPolygons(
 function synchronizeAssets(
   layerId: string,
   sourceAssets: Readonly<Record<string, import("./types").V1Asset>>,
-  images: ReadonlyMap<string, SceneDocument["assets"][number]>
+  mediaAssets: ReadonlyMap<string, SceneDocument["assets"][number]>
 ) {
   const entries = Object.entries(sourceAssets).flatMap(([key, asset]) => {
-    if (asset.type !== 0) return [[key, asset] as const];
-    const image = images.get(asset.id);
-    return image ? [[key, {
-      ...asset,
-      size: image.intrinsicSize,
-      transform: { ...image.transform },
-      calibration: image.calibration ? { ...image.calibration } : undefined,
-    }] as const] : [];
+    if (asset.type !== 0 && asset.type !== 1) return [[key, asset] as const];
+    const media = mediaAssets.get(asset.id);
+    if (!media) return [];
+    const source = asset.type === 1 ? withoutV1Fields(asset, ["volume", "calibration"]) : asset;
+    return [[key, {
+      ...source,
+      size: media.intrinsicSize,
+      transform: { ...media.transform },
+      ...(asset.type === 1
+        ? media.calibration ? { calibration: { ...media.calibration } } : {}
+        : { calibration: media.calibration ? { ...media.calibration } : undefined }),
+      ...(asset.type === 1 && media.volume !== undefined ? { volume: media.volume } : {}),
+    }] as const];
   });
   const existingIds = new Set(Object.values(sourceAssets).map((asset) => asset.id));
-  for (const image of images.values()) {
-    if (image.layerId !== layerId || existingIds.has(image.id)) continue;
-    entries.push([image.id, {
-      id: image.id,
-      type: 0,
-      size: { ...image.intrinsicSize },
-      transform: { ...image.transform },
-      ...(image.calibration ? { calibration: { ...image.calibration } } : {}),
+  for (const media of mediaAssets.values()) {
+    if (media.layerId !== layerId || existingIds.has(media.id)) continue;
+    entries.push([media.id, {
+      id: media.id,
+      type: media.type === "video" ? 1 : 0,
+      size: { ...media.intrinsicSize },
+      transform: { ...media.transform },
+      ...(media.calibration ? { calibration: { ...media.calibration } } : {}),
+      ...(media.type === "video" && media.volume !== undefined ? { volume: media.volume } : {}),
     }]);
   }
   return Object.fromEntries(entries);
+}
+
+function withoutV1Fields(
+  asset: import("./types").V1Asset,
+  fields: readonly (keyof import("./types").V1Asset)[]
+): import("./types").V1Asset {
+  const copy: Record<string, unknown> = { ...asset };
+  for (const field of fields) delete copy[field];
+  return copy as unknown as import("./types").V1Asset;
 }

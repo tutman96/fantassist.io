@@ -8,14 +8,14 @@ import type { RenderView } from "@/renderer/projection";
 import type { RenderProfile } from "@/renderer/scene-renderer";
 import type { SceneShaders } from "@/renderer/vgpu/scene-shaders";
 import { createBrowserSceneRenderer } from "@/renderer/vgpu/browser-renderer";
-import type { ImageAssetLoader } from "@/renderer/image-texture";
+import type { MediaAssetLoader } from "@/renderer/image-texture";
 
 export type RendererStatus = "starting" | "ready" | "unsupported";
 
 export function useSceneViewport({
   canvasRef,
   engine,
-  imageLoader,
+  mediaLoader,
   profile,
   sceneSnapshot,
   shaders,
@@ -25,7 +25,7 @@ export function useSceneViewport({
 }: {
   readonly canvasRef: React.RefObject<HTMLCanvasElement | null>;
   readonly engine: SceneEngine;
-  readonly imageLoader?: ImageAssetLoader;
+  readonly mediaLoader?: MediaAssetLoader;
   readonly profile: RenderProfile;
   readonly sceneSnapshot: SceneEngineSnapshot;
   readonly shaders: SceneShaders;
@@ -58,7 +58,7 @@ export function useSceneViewport({
     queueMicrotask(() => {
       if (disposed) return;
       const initialView = toRenderView(profile, session.getSnapshot(), engine.getSnapshot().scene.table);
-      void createBrowserSceneRenderer(canvas, profile, initialView, engine.getSnapshot(), imageLoader, shaders, () => {
+      void createBrowserSceneRenderer(canvas, profile, initialView, engine.getSnapshot(), mediaLoader, shaders, () => {
         if (!disposed) setStatus("unsupported");
       })
         .then((renderer) => {
@@ -83,7 +83,7 @@ export function useSceneViewport({
       disposed = true;
       disposeRenderer?.();
     };
-  }, [canvasRef, engine, imageLoader, profile, session, shaders]);
+  }, [canvasRef, engine, mediaLoader, profile, session, shaders]);
 
   useEffect(() => {
     rendererRef.current?.setView(toRenderView(profile, tableSnapshot, sceneSnapshot.scene.table));

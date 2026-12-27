@@ -6,7 +6,7 @@ import { hasVisibleAnimatedEffects } from "../animation-demand";
 import { effectGeometryKey } from "../effect-resource-key";
 import { SerializedExecutorScheduler } from "../executor-scheduler";
 import { createFallbackImageUpload } from "../image-texture";
-import type { ImageAssetLoader, ImageTextureUpload } from "../image-texture";
+import type { MediaAssetLoader, MediaTextureUpload } from "../image-texture";
 import { createRenderPlan } from "../render-plan";
 import type { RenderView } from "../projection";
 import type { RenderProfile } from "../scene-renderer";
@@ -28,7 +28,7 @@ export async function createBrowserSceneRenderer(
   profile: RenderProfile,
   initialView: RenderView,
   initialSnapshot: SceneEngineSnapshot,
-  imageLoader?: ImageAssetLoader,
+  mediaLoader?: MediaAssetLoader,
   shaders: SceneShaders = browserSceneShaders,
   onFatalError?: (error: unknown) => void
 ): Promise<BrowserSceneRenderer> {
@@ -58,6 +58,9 @@ export async function createBrowserSceneRenderer(
   let hasActiveAnimation = () => false;
   const animationInterval = profile === "editor" ? 1_000 / 30 : 0;
   const animationNeeded = () => pendingEffectTransition || hasVisibleAnimatedEffects(activeSnapshot.scene) || hasActiveAnimation();
+  const loadAssetUpload = async (asset: SceneEngineSnapshot["scene"]["assets"][number]) =>
+    (mediaLoader ? await mediaLoader.loadMedia(asset.mediaId, { volume: asset.volume ?? 1 }) : null)
+      ?? createFallbackImageUpload();
 
   const stopAnimationFrame = () => {
     if (animationFrame !== undefined) cancelAnimationFrame(animationFrame);
@@ -104,32 +107,32 @@ export async function createBrowserSceneRenderer(
       return;
     }
     let nextSurface: Surface | undefined;
-    let imageUploads: ImageTextureUpload[] = [];
+    let uploads: MediaTextureUpload[] = [];
+    let executor: ReturnType<typeof createSceneExecutor> | undefined;
     try {
-      imageUploads = await Promise.all(activeSnapshot.scene.assets.map(async (asset) =>
-        (imageLoader ? await imageLoader.loadImage(asset.mediaId) : null) ?? createFallbackImageUpload()
-      ));
+      uploads = await Promise.all(activeSnapshot.scene.assets.map(loadAssetUpload));
       if (disposed || ownGeneration !== generation) {
-        imageUploads.forEach((upload) => upload.dispose());
+        uploads.forEach((upload) => upload.dispose());
         nextGpu.dispose();
         return;
       }
       nextSurface = surface(nextGpu, canvas, { dpr: [1, 2], autoResize: true });
-      const executor = createSceneExecutor(
+      const nextExecutor = createSceneExecutor(
         nextGpu,
         nextSurface,
         createRenderPlan(profile),
         shaders,
         activeView,
         activeSnapshot,
-        imageUploads
+        uploads
       );
-      imageUploads.forEach((upload) => upload.dispose());
-      imageUploads = [];
-      executor.setGridVisible(activeGridVisible);
-      executor.setTableEditing(activeTableEditing);
-      await executor.prewarm();
+      executor = nextExecutor;
+      uploads = [];
+      nextExecutor.setGridVisible(activeGridVisible);
+      nextExecutor.setTableEditing(activeTableEditing);
+      await nextExecutor.prewarm();
       if (disposed || ownGeneration !== generation) {
+        nextExecutor.dispose();
         nextSurface.dispose();
         nextGpu.dispose();
         return;
@@ -152,43 +155,44 @@ export async function createBrowserSceneRenderer(
         resourcesCurrent,
         async synchronizeResources(snapshot, isCurrent) {
           const assetsChanged = assetKey(appliedAssets) !== assetKey(snapshot);
-          const uploads = assetsChanged
-            ? await Promise.all(snapshot.scene.assets.map(async (asset) =>
-                (imageLoader ? await imageLoader.loadImage(asset.mediaId) : null) ?? createFallbackImageUpload()
-              ))
-            : [];
+          let uploads: MediaTextureUpload[] = [];
+          let handedOff = false;
           try {
+            if (assetsChanged) {
+              uploads = await Promise.all(snapshot.scene.assets.map(loadAssetUpload));
+            }
             if (!isCurrent()) return false;
             if (assetsChanged) {
-              await executor.replaceAssets(snapshot, uploads);
+              await nextExecutor.replaceAssets(snapshot, uploads);
+              handedOff = true;
               appliedAssets = snapshot;
               if (!isCurrent()) return false;
             }
             if (fogKey(appliedFog) !== fogKey(snapshot)) {
-              await executor.replaceFog(snapshot);
+              await nextExecutor.replaceFog(snapshot);
               appliedFog = snapshot;
               if (!isCurrent()) return false;
             }
             if (effectGeometryKey(appliedEffects) !== effectGeometryKey(snapshot)) {
-              await executor.replaceEffects(snapshot);
+              await nextExecutor.replaceEffects(snapshot);
               appliedEffects = snapshot;
               if (!isCurrent()) return false;
             }
             return resourcesCurrent(snapshot);
           } finally {
-            uploads.forEach((upload) => upload.dispose());
+            if (!handedOff) uploads.forEach((upload) => upload.dispose());
           }
         },
-        resize: (size) => executor.resize(size),
-        setView: (view) => executor.setView(view),
-        setGridVisible: (visible) => executor.setGridVisible(visible),
-        setTableEditing: (editing) => executor.setTableEditing(editing),
+        resize: (size) => nextExecutor.resize(size),
+        setView: (view) => nextExecutor.setView(view),
+        setGridVisible: (visible) => nextExecutor.setGridVisible(visible),
+        setTableEditing: (editing) => nextExecutor.setTableEditing(editing),
         setSnapshot(snapshot) {
-          executor.setSnapshot(snapshot);
+          nextExecutor.setSnapshot(snapshot);
           pendingEffectTransition = false;
           updateAnimationDemand();
         },
-        render: (time) => executor.render(time),
+        render: (time) => nextExecutor.render(time),
       }, {
         snapshot: activeSnapshot,
         view: activeView,
@@ -200,7 +204,7 @@ export async function createBrowserSceneRenderer(
       });
       stopExecutorOperations = () => {
         executorScheduler.dispose();
-        return executorScheduler.settled();
+        return executorScheduler.settled().finally(() => nextExecutor.dispose());
       };
       stopResize = nextSurface.onResize(({ width, height }) => {
         executorScheduler.resize([width, height]);
@@ -208,8 +212,7 @@ export async function createBrowserSceneRenderer(
       });
       void nextGpu.gpu.lost.then(async () => {
         if (!disposed && ownGeneration === generation) {
-          executorScheduler.dispose();
-          await executorScheduler.settled();
+          await stopExecutorOperations?.();
           if (disposed || ownGeneration !== generation) return;
           stopExecutorOperations = undefined;
           stopResize?.();
@@ -225,7 +228,7 @@ export async function createBrowserSceneRenderer(
         }
       });
       requestActiveRender = (time) => executorScheduler.requestRender(time);
-      hasActiveAnimation = () => executor.hasAnimationDemand();
+      hasActiveAnimation = () => nextExecutor.hasAnimationDemand();
       setActiveGridVisible = (visible) => executorScheduler.setGridVisible(visible);
       setActiveTableEditing = (editing) => executorScheduler.setTableEditing(editing);
       setActiveSnapshot = (snapshot) => executorScheduler.setSnapshot(snapshot);
@@ -234,7 +237,8 @@ export async function createBrowserSceneRenderer(
       pendingTime = undefined;
       updateAnimationDemand();
     } catch (error) {
-      imageUploads.forEach((upload) => upload.dispose());
+      uploads.forEach((upload) => upload.dispose());
+      executor?.dispose();
       nextSurface?.dispose();
       nextGpu.dispose();
       throw error;

@@ -1,17 +1,28 @@
 import type { Gpu, Texture } from "vgpu";
 
-export interface ImageTextureUpload {
+export interface MediaTextureUpload {
   readonly width: number;
   readonly height: number;
   upload(gpu: Gpu, texture: Texture): void;
+  update?(gpu: Gpu, texture: Texture): boolean;
+  hasAnimationDemand?(): boolean;
+  setVisible?(visible: boolean): void;
+  setVolume?(volume: number): void;
   dispose(): void;
 }
 
-export interface ImageAssetLoader {
-  loadImage(assetId: string): Promise<ImageTextureUpload | null>;
+export interface MediaAssetLoader {
+  loadMedia(
+    assetId: string,
+    options?: { readonly volume?: number }
+  ): Promise<MediaTextureUpload | null>;
+  loadImage(assetId: string): Promise<MediaTextureUpload | null>;
 }
 
-export function createFallbackImageUpload(): ImageTextureUpload {
+export type ImageTextureUpload = MediaTextureUpload;
+export type ImageAssetLoader = MediaAssetLoader;
+
+export function createFallbackImageUpload(): MediaTextureUpload {
   const width = 40;
   const height = 20;
   const pixels = new Uint8Array(width * height * 4);
@@ -36,3 +47,5 @@ export function createFallbackImageUpload(): ImageTextureUpload {
     dispose() {},
   };
 }
+
+export const createFallbackMediaUpload = createFallbackImageUpload;

@@ -8,7 +8,7 @@ import type { SceneEffect, SceneLight } from "../../engine/scene-document";
 import { advanceEffectTransitions, createInitialEffectTransitions, effectTransitionIntensity, hasEffectAnimationDemand, reconcileEffectTransitions } from "../effect-transitions";
 import { fogHandleVertices, outlineFogPolygons, outlinePolygon, outlineWallPolygons, polygonHandleVertices, tessellateFogPolygons, tessellatePolygon, wallSegmentVertices } from "../fog-geometry";
 import { createFallbackImageUpload } from "../image-texture";
-import type { ImageTextureUpload } from "../image-texture";
+import type { MediaTextureUpload } from "../image-texture";
 import { compileSceneLayerOperations, FOG_EDGE_SPREAD_GRID } from "../render-plan";
 import type { RenderPlan, SceneLayerOperation } from "../render-plan";
 import { effectRendererDefinition, isParticleEffect } from "../effect-renderer-definitions";
@@ -27,7 +27,7 @@ export interface SceneExecutor {
   effectEmissionDiagnostics(time?: number): Promise<readonly EffectEmissionDiagnostic[]>;
   hasAnimationDemand(): boolean;
   prewarm(): Promise<void>;
-  replaceAssets(snapshot: SceneEngineSnapshot, uploads: readonly ImageTextureUpload[]): Promise<void>;
+  replaceAssets(snapshot: SceneEngineSnapshot, uploads: readonly MediaTextureUpload[]): Promise<void>;
   replaceFog(snapshot: SceneEngineSnapshot): Promise<void>;
   replaceEffects(snapshot: SceneEngineSnapshot): Promise<void>;
   render(time: number): Promise<void>;
@@ -36,6 +36,7 @@ export interface SceneExecutor {
   setTableEditing(editing: boolean): void;
   setSnapshot(snapshot: SceneEngineSnapshot): void;
   setView(view: RenderView): void;
+  dispose(): void;
 }
 
 export interface EffectEmissionDiagnostic {
@@ -65,6 +66,18 @@ export interface EffectEmissionDiagnostic {
     readonly contextPoint: readonly [number, number];
     readonly vanishingPoint: readonly [number, number];
   }[];
+}
+
+interface AssetDrawEntry {
+  readonly id: string;
+  readonly drawable: Draw;
+  readonly texture: Texture;
+  readonly source?: MediaTextureUpload;
+}
+
+function disposeAssetEntry(entry: AssetDrawEntry): void {
+  entry.texture.destroy();
+  entry.source?.dispose();
 }
 
 interface FogDrawEntry {
@@ -199,7 +212,7 @@ export function createSceneExecutor(
   shaders: SceneShaders,
   initialView: RenderView,
   initialSnapshot: SceneEngineSnapshot,
-  imageUploads: readonly ImageTextureUpload[] = initialSnapshot.scene.assets.map(() => createFallbackImageUpload())
+  initialUploads: readonly MediaTextureUpload[] = initialSnapshot.scene.assets.map(() => createFallbackImageUpload())
 ): SceneExecutor {
   const size = destination.size;
   const sceneA = target(gpu, { size, format: "rgba16float", msaa: 4, label: "scene-a" });
@@ -339,29 +352,46 @@ export function createSceneExecutor(
 
   const createAssetEntries = (
     sourceSnapshot: SceneEngineSnapshot,
-    uploads: readonly ImageTextureUpload[]
-  ): { readonly id: string; readonly drawable: Draw; readonly texture: Texture }[] =>
-    sourceSnapshot.scene.assets.map((asset, index) => {
-      const upload = uploads[index] ?? createFallbackImageUpload();
-      const texture = gpu.device.createTexture({
-        size: [upload.width, upload.height],
-        format: "rgba8unorm-srgb",
-        usage: ["copy_dst", "texture_binding", "render_attachment"],
-        label: `scene-image:${asset.id}`,
+    uploads: readonly MediaTextureUpload[]
+  ): AssetDrawEntry[] => {
+    const entries: AssetDrawEntry[] = [];
+    try {
+      sourceSnapshot.scene.assets.forEach((asset, index) => {
+        const upload = uploads[index] ?? createFallbackImageUpload();
+        const texture = gpu.device.createTexture({
+          size: [upload.width, upload.height],
+          format: "rgba8unorm-srgb",
+          usage: ["copy_dst", "texture_binding", "render_attachment"],
+          label: `scene-media:${asset.id}`,
+        });
+        try {
+          upload.upload(gpu, texture);
+          const dynamic = typeof upload.update === "function";
+          if (!dynamic) upload.dispose();
+          entries.push({
+            id: asset.id,
+            texture,
+            ...(dynamic ? { source: upload } : {}),
+            drawable: draw(gpu, {
+              shader: shaders.assets,
+              vertices: 6,
+              blend: "premultiplied",
+              label: `asset:${asset.id}`,
+              set: { map_texture: texture, texture_sampler: imageSampler, params: assetParams(asset) },
+            }),
+          });
+        } catch (error) {
+          texture.destroy();
+          upload.dispose();
+          throw error;
+        }
       });
-      upload.upload(gpu, texture);
-      return {
-        id: asset.id,
-        texture,
-        drawable: draw(gpu, {
-          shader: shaders.assets,
-          vertices: 6,
-          blend: "premultiplied",
-          label: `asset:${asset.id}`,
-          set: { map_texture: texture, texture_sampler: imageSampler, params: assetParams(asset) },
-        }),
-      };
-    });
+      return entries;
+    } catch (error) {
+      entries.forEach(disposeAssetEntry);
+      throw error;
+    }
+  };
 
   const createFogEntries = (sourceSnapshot: SceneEngineSnapshot): FogDrawEntry[] =>
     sourceSnapshot.scene.layers.flatMap((layer) => {
@@ -741,7 +771,7 @@ export function createSceneExecutor(
     };
   };
 
-  let assetEntries = createAssetEntries(initialSnapshot, imageUploads);
+  let assetEntries = createAssetEntries(initialSnapshot, initialUploads);
   let fogEntries = createFogEntries(initialSnapshot);
   let effectsSceneId = initialSnapshot.scene.id;
   let effectTransitions = createInitialEffectTransitions(initialSnapshot.scene);
@@ -901,7 +931,14 @@ export function createSceneExecutor(
     },
     hasAnimationDemand() {
       return hasEffectAnimationDemand(effectTransitions)
-        || effectEntries.some((entry) => isEmitterEntry(entry) && entry.emitter.hasAnimationDemand(lastTransitionTime ?? 0));
+        || effectEntries.some((entry) => isEmitterEntry(entry) && entry.emitter.hasAnimationDemand(lastTransitionTime ?? 0))
+        || assetEntries.some((entry) => {
+          if (!entry.source) return false;
+          const asset = snapshot.scene.assets.find((candidate) => candidate.id === entry.id);
+          if (!asset?.visible) return false;
+          const layer = snapshot.scene.layers.find((candidate) => candidate.id === asset.layerId);
+          return Boolean(layer?.visible) && (entry.source.hasAnimationDemand?.() ?? true);
+        });
     },
     async prewarm() {
       await Promise.all([
@@ -928,13 +965,19 @@ export function createSceneExecutor(
       await gpu.settled();
     },
     async replaceAssets(nextSnapshot, uploads) {
-      const nextEntries = createAssetEntries(nextSnapshot, uploads);
-      await Promise.all(nextEntries.map((entry) => entry.drawable.compile(signature(sceneA))));
-      await gpu.settled();
+      let nextEntries: AssetDrawEntry[] = [];
+      try {
+        nextEntries = createAssetEntries(nextSnapshot, uploads);
+        await Promise.all(nextEntries.map((entry) => entry.drawable.compile(signature(sceneA))));
+        await gpu.settled();
+      } catch (error) {
+        nextEntries.forEach(disposeAssetEntry);
+        throw error;
+      }
       const previousEntries = assetEntries;
       assetEntries = nextEntries;
       snapshot = nextSnapshot;
-      previousEntries.forEach((entry) => entry.texture.destroy());
+      previousEntries.forEach(disposeAssetEntry);
     },
     async replaceFog(nextSnapshot) {
       const nextEntries = createFogEntries(nextSnapshot);
@@ -1076,7 +1119,15 @@ export function createSceneExecutor(
       const nextRadianceKeys = new Map<string, string>();
       for (const entry of assetEntries) {
         const asset = snapshot.scene.assets.find((candidate) => candidate.id === entry.id);
-        if (asset) entry.drawable.set({ params: assetParams(asset) });
+        if (!asset) continue;
+        if (entry.source) {
+          const layer = snapshot.scene.layers.find((candidate) => candidate.id === asset.layerId);
+          const visible = asset.visible && Boolean(layer?.visible);
+          entry.source.setVisible?.(visible);
+          entry.source.setVolume?.(asset.volume ?? 1);
+          if (visible) entry.source.update?.(gpu, entry.texture);
+        }
+        entry.drawable.set({ params: assetParams(asset) });
       }
       for (const entry of fogEntries) {
         const layer = snapshot.scene.layers.find((candidate) => candidate.id === entry.layerId);
@@ -1341,6 +1392,12 @@ export function createSceneExecutor(
       view = nextView;
       projection = compileProjection(view, renderSize);
       updateRadianceLayout([renderSize.width, renderSize.height]);
+    },
+    dispose() {
+      assetEntries.forEach(disposeAssetEntry);
+      assetEntries = [];
+      effectEntries.forEach(disposeEffectEntry);
+      effectEntries = [];
     },
   };
 }

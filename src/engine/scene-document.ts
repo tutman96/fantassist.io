@@ -16,17 +16,22 @@ export interface AssetCalibration {
   readonly ppiY: number;
 }
 
-export interface ImageAsset {
+export type AssetMediaType = "image" | "video";
+
+export interface SceneAsset {
   readonly id: string;
   readonly layerId: string;
   readonly mediaId: string;
   readonly name: string;
-  readonly type: "image";
+  readonly type: AssetMediaType;
   readonly visible: boolean;
   readonly intrinsicSize: { readonly width: number; readonly height: number };
   readonly calibration?: AssetCalibration;
   readonly transform: AssetTransform;
+  readonly volume?: number;
 }
+
+export type ImageAsset = SceneAsset;
 
 export interface FogPolygon {
   readonly vertices: readonly { readonly x: number; readonly y: number }[];

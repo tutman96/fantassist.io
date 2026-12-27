@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
-import { BrickWall, CloudFog, Eraser, Eye, EyeOff, GripVertical, ImageIcon, Layers3, Lightbulb, MousePointer2, Pencil, Plus, Trash2, WandSparkles } from "lucide-react";
+import { BrickWall, CloudFog, Eraser, Eye, EyeOff, Film, GripVertical, ImageIcon, Layers3, Lightbulb, MousePointer2, Pencil, Plus, Trash2, Volume2, VolumeX, WandSparkles } from "lucide-react";
 
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle, DialogTrigger } from "@/components/ui/dialog";
@@ -82,8 +82,8 @@ export function WorkspacePanels({
         onOpenChange={setInspectorOpen}
         eyebrow="Inspector"
         title={assetSelected ? asset.name : selectedEffect ? selectedEffect.name : selectedLight && lightSelection ? `Light ${lightSelection.lightIndex + 1}` : selectedFogPolygon && fogSelection ? `${fogSelection.collection === "fog" ? "Fog" : fogSelection.collection === "clear" ? "Clear" : "Wall"} ${fogSelection.collection === "wall" ? "" : "polygon "}${fogSelection.polygonIndex + 1}` : sceneSnapshot.scene.name}
-        detail={assetSelected ? `Image · revision ${sceneSnapshot.revision}` : selectedEffect && selectedEffectDefinition ? `${selectedEffectDefinition.label} ${selectedEffectDefinition.geometryNoun} · ${selectedEffect.vertices.length} points · revision ${sceneSnapshot.revision}` : selectedLight ? `Colored light · revision ${sceneSnapshot.revision}` : selectedFogPolygon ? `${selectedFogPolygon.vertices.length} points · revision ${sceneSnapshot.revision}` : `${sceneSnapshot.scene.assets.length} image${sceneSnapshot.scene.assets.length === 1 ? "" : "s"} · ${sceneSnapshot.scene.layers.length} layer${sceneSnapshot.scene.layers.length === 1 ? "" : "s"}`}
-        icon={assetSelected ? <ImageIcon /> : selectedEffect ? <EffectIcon effect={selectedEffect.kind} /> : selectedLight ? <Lightbulb /> : selectedFogPolygon ? fogSelection?.collection === "wall" ? <BrickWall /> : <CloudFog /> : <MousePointer2 />}
+        detail={assetSelected ? `${asset.type === "video" ? "Video" : "Image"} · revision ${sceneSnapshot.revision}` : selectedEffect && selectedEffectDefinition ? `${selectedEffectDefinition.label} ${selectedEffectDefinition.geometryNoun} · ${selectedEffect.vertices.length} points · revision ${sceneSnapshot.revision}` : selectedLight ? `Colored light · revision ${sceneSnapshot.revision}` : selectedFogPolygon ? `${selectedFogPolygon.vertices.length} points · revision ${sceneSnapshot.revision}` : `${sceneSnapshot.scene.assets.length} asset${sceneSnapshot.scene.assets.length === 1 ? "" : "s"} · ${sceneSnapshot.scene.layers.length} layer${sceneSnapshot.scene.layers.length === 1 ? "" : "s"}`}
+        icon={assetSelected ? asset.type === "video" ? <Film /> : <ImageIcon /> : selectedEffect ? <EffectIcon effect={selectedEffect.kind} /> : selectedLight ? <Lightbulb /> : selectedFogPolygon ? fogSelection?.collection === "wall" ? <BrickWall /> : <CloudFog /> : <MousePointer2 />}
         className="top-20 right-3 left-3 max-h-[55%] sm:pointer-events-auto sm:relative sm:top-auto sm:right-auto sm:left-auto sm:flex sm:max-h-[55%] sm:w-full sm:shrink-0 sm:flex-col"
         contentClassName="max-h-[calc(55svh-5rem)] sm:h-full sm:max-h-none"
       >
@@ -199,7 +199,7 @@ export function WorkspacePanels({
                         className="group/layer min-h-10 min-w-0 flex-1 justify-start gap-2.5 rounded-none px-2 py-1.5 text-left opacity-45 hover:bg-transparent data-[visible=true]:opacity-100"
                         data-visible={layerAsset.visible && layer.visible}
                       >
-                        <AssetThumbnail assetId={layerAsset.mediaId} selected={selected} />
+                        <AssetThumbnail assetId={layerAsset.mediaId} mediaType={layerAsset.type} selected={selected} />
                         <span className="min-w-0 flex-1 truncate font-mono text-[9px] tracking-wide text-violet-100/60 uppercase" title={layerAsset.name}>{layerAsset.name}</span>
                       </Button>
                       <LayerIconButton
@@ -496,6 +496,7 @@ function AssetInspector({ engine, sceneSnapshot }: { readonly engine: SceneEngin
         <Metric label="Position" value={`${asset.transform.x.toFixed(2)}, ${asset.transform.y.toFixed(2)}`} />
         <Metric label="Size" value={`${asset.transform.width.toFixed(2)} × ${asset.transform.height.toFixed(2)}`} />
         <Metric label="Rotation" value={`${asset.transform.rotation.toFixed(1)}°`} />
+        <Metric label="Media" value={asset.type === "video" ? "Video" : "Image"} />
         <Metric label="Revision" value={String(sceneSnapshot.revision)} />
       </div>
       <Separator className="my-2 bg-violet-300/10" />
@@ -504,6 +505,12 @@ function AssetInspector({ engine, sceneSnapshot }: { readonly engine: SceneEngin
         <p><Kbd className="mr-1 h-4 min-w-4 rounded-none bg-blue-400/10 text-[9px] text-blue-200/75">Alt</Kbd> mirrors resize around the center.</p>
         <p>Rotation captures 45° increments within a 5° window.</p>
       </div>
+      {asset.type === "video" ? (
+        <>
+          <Separator className="my-2 bg-violet-300/10" />
+          <VideoAudioControl key={`${asset.id}:${asset.volume ?? 1}`} assetId={asset.id} engine={engine} volume={asset.volume ?? 1} />
+        </>
+      ) : null}
       <Separator className="my-2 bg-violet-300/10" />
       <div className="grid grid-cols-2 gap-1.5">
         <Button
@@ -519,6 +526,58 @@ function AssetInspector({ engine, sceneSnapshot }: { readonly engine: SceneEngin
         <Button variant="destructive" className="col-span-2 h-8 w-full rounded-none text-[10px]" onClick={() => engine.dispatch({ type: "asset.remove", assetId: asset.id })}><Trash2 aria-hidden="true" /> Delete selected asset</Button>
       </div>
     </div>
+  );
+}
+
+function VideoAudioControl({ assetId, engine, volume }: {
+  readonly assetId: string;
+  readonly engine: SceneEngine;
+  readonly volume: number;
+}) {
+  const [draft, setDraft] = useState(volume);
+  const commit = (next: number) => {
+    const result = engine.dispatch({ type: "asset.volume", assetId, volume: next });
+    if (!result.ok) setDraft(volume);
+  };
+  const muted = draft <= 0;
+  return (
+    <fieldset className="space-y-1.5 rounded-none border border-violet-300/12 bg-black/15 p-2">
+      <legend className="px-1 font-mono text-[9px] tracking-[0.12em] text-violet-100/55 uppercase">Video audio</legend>
+      <div className="flex items-center gap-1.5">
+        <Button
+          type="button"
+          variant="outline"
+          size="icon-sm"
+          aria-label={muted ? "Unmute video" : "Mute video"}
+          title={muted ? "Unmute video" : "Mute video"}
+          onClick={() => {
+            const next = muted ? 1 : 0;
+            setDraft(next);
+            commit(next);
+          }}
+          className="rounded-none border-violet-300/15 bg-violet-400/5 text-violet-100/75 hover:bg-violet-400/10"
+        >
+          {muted ? <VolumeX /> : <Volume2 />}
+        </Button>
+        <input
+          aria-label="Video volume"
+          type="range"
+          min="0"
+          max="100"
+          step="1"
+          value={Math.round(draft * 100)}
+          onChange={(event) => setDraft(Number(event.currentTarget.value) / 100)}
+          onPointerUp={(event) => commit(Number(event.currentTarget.value) / 100)}
+          onKeyUp={(event) => {
+            if (isRangeChangeKey(event.key)) commit(Number(event.currentTarget.value) / 100);
+          }}
+          onBlur={(event) => commit(Number(event.currentTarget.value) / 100)}
+          className="h-3 min-w-0 flex-1 cursor-ew-resize accent-sky-300"
+        />
+        <span className="w-8 text-right font-mono text-[9px] text-violet-100/55">{Math.round(draft * 100)}%</span>
+      </div>
+      <p className="text-[9px] leading-4 text-violet-100/45">Plays on the player table. Editor previews stay muted.</p>
+    </fieldset>
   );
 }
 
@@ -748,7 +807,7 @@ function SceneInspector({ engine, sceneSnapshot }: { readonly engine: SceneEngin
   return (
     <div className="p-2.5">
       <p className="text-[10px] leading-4 text-violet-100/60">
-        Select an image, light, wall, or fog polygon on the canvas or in the layer stack to inspect and edit it.
+        Select an image, video, light, wall, or fog polygon on the canvas or in the layer stack to inspect and edit it.
       </p>
       <RenameDialog
         subject="scene"

@@ -11,7 +11,7 @@
   A local-first virtual tabletop built for physical, in-person play.
 </p>
 
-Fantassist is a local-first web app for presenting tabletop maps on a television or secondary display. The game master edits campaigns and scenes privately, then selects the scene shown on the table. Scenes support image maps, fog, colored lights, effects, and obstruction walls.
+Fantassist is a local-first web app for presenting tabletop maps on a television or secondary display. The game master edits campaigns and scenes privately, then selects the scene shown on the table. Scenes support image and video maps, fog, colored lights, effects, and obstruction walls.
 
 Fantassist uses an engine-owned scene model and a GPU renderer powered by [**vgpu**](https://vgpu.sh). WebGPU composes scene pixels in the editor, player output, headless renderer, and background thumbnail worker.
 
@@ -27,8 +27,9 @@ Fantassist uses an engine-owned scene model and a GPU renderer powered by [**vgp
 
 ### Map editing
 
-- Upload and arrange image maps across ordered asset layers.
+- Upload and arrange image and video maps across ordered asset layers.
 - Drag, resize, rotate, hide, calibrate, and grid-snap assets.
+- Loop video assets in the editor and player table, with per-asset table audio controls.
 - Create, rename, reorder, hide, and delete asset, fog, and effects layers.
 - Draw and edit conceal-fog and clear-fog polygons.
 - Draw open obstruction walls with endpoint, corner, grid-intersection, and T-junction snapping.
@@ -109,7 +110,7 @@ Next.js routes and React features
 ```
 
 - `src/engine` owns immutable scene state, commands, previews, selection, snapping, and history.
-- `src/renderer` owns vgpu resources, projections, render plans, image uploads, and WGSL passes.
+- `src/renderer` owns vgpu resources, projections, render plans, media uploads, and WGSL passes.
 - `src/features` owns React workflow composition and renderer lifecycle.
 - `src/persistence` owns local storage and scene serialization.
 - `src/components` contains application-owned shadcn primitives.

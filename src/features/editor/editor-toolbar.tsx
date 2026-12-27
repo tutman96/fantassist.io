@@ -64,13 +64,14 @@ export function EditorToolbar({
 
   return (
     <aside aria-label="Editor tools" className="absolute top-3 left-3 z-10 flex items-center gap-1 border border-violet-300/15 bg-[#100d20]/92 p-1.5 shadow-[0_18px_50px_rgba(0,0,0,0.45)] backdrop-blur-xl sm:top-4 sm:left-4 sm:flex-col">
+      {/* Keep the input rendered: Safari and installed PWAs may ignore click() on display:none file inputs. */}
       <input
         ref={uploadInput}
         type="file"
-        accept="image/*"
+        accept="image/*,video/*"
         multiple
-        className="hidden"
-        aria-label="Add image assets"
+        className="fixed top-0 left-0 -z-10 h-px w-px opacity-0"
+        aria-label="Add image or video assets"
         onChange={(event) => {
           const files = [...(event.currentTarget.files ?? [])];
           event.currentTarget.value = "";
@@ -85,13 +86,13 @@ export function EditorToolbar({
               ? sceneSnapshot.scene.layers.find((layer) => layer.id === sceneSnapshot.selectedLayerId && layer.type === "assets")
               : undefined;
             const layerId = selectedAsset?.layerId ?? selectedLayer?.id ?? ensureAssetLayer(engine);
-            await editorScene.uploadImages(files, {
+            await editorScene.uploadAssets(files, {
               centerGrid: tableSnapshot.editorCamera.centerGrid,
               heightGrid: tableSnapshot.viewportCss.height / tableSnapshot.editorCamera.cssPixelsPerGrid / 2,
               layerId,
             });
           })().catch((cause: unknown) => {
-            setUploadError(cause instanceof Error ? cause.message : "Unable to upload the image");
+            setUploadError(cause instanceof Error ? cause.message : "Unable to upload the asset");
           }).finally(() => setUploading(false));
         }}
       />

@@ -113,6 +113,45 @@ test("asset calibration validates PPI and reapplies dimensions after a manual re
   assert.deepEqual(engine.getSnapshot().scene.assets[0].transform, { ...asset.transform, width: 16, height: 8 });
 });
 
+test("video volume commands validate, preserve history, and leave images untouched", () => {
+  const base = createSampleSceneDocument();
+  const video = {
+    ...base.assets[0],
+    id: "sample/video",
+    mediaId: "sample/video",
+    name: "Waterfall loop",
+    type: "video" as const,
+    volume: 0.6,
+    transform: { ...base.assets[0].transform, x: 40 },
+  };
+  const engine = createSceneEngine(freezeSceneDocument({
+    ...base,
+    layers: base.layers.map((layer) => layer.type === "assets"
+      ? { ...layer, assetIds: [...layer.assetIds, video.id] }
+      : layer),
+    assets: [...base.assets, video],
+  }));
+  assert.equal(engine.dispatch({ type: "asset.volume", assetId: video.id, volume: 1.5 }).ok, false);
+  assert.equal(engine.dispatch({ type: "asset.volume", assetId: SAMPLE_ASSET_ID, volume: 0.5 }).ok, false);
+  assert.deepEqual(engine.dispatch({ type: "asset.volume", assetId: video.id, volume: 0.6 }), {
+    ok: true,
+    changed: false,
+    revision: 0,
+  });
+  assert.deepEqual(engine.dispatch({ type: "asset.volume", assetId: video.id, volume: 0 }), {
+    ok: true,
+    changed: true,
+    revision: 1,
+  });
+  assert.equal(engine.getSnapshot().scene.assets[1].volume, 0);
+  assert.equal(Object.isFrozen(engine.getSnapshot().scene.assets[1]), true);
+  assert.deepEqual(engine.undo(), { ok: true, changed: true, revision: 2 });
+  assert.equal(engine.getSnapshot().scene.assets[1].volume, 0.6);
+  assert.deepEqual(engine.redo(), { ok: true, changed: true, revision: 3 });
+  assert.equal(engine.getSnapshot().scene.assets[1].volume, 0);
+  assert.equal(engine.getSnapshot().scene.assets[0].volume, undefined);
+});
+
 test("calibrated asset movement snaps its offset point while the grid is visible", () => {
   const engine = createSceneEngine();
   const asset = engine.getSnapshot().scene.assets[0];
