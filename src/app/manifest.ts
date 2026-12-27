@@ -1,7 +1,5 @@
 import type { MetadataRoute } from "next";
 
-import icon from "@/app/icon.png";
-
 const BACKGROUND = "#050713";
 
 export default function manifest(): MetadataRoute.Manifest {
@@ -17,9 +15,22 @@ export default function manifest(): MetadataRoute.Manifest {
     background_color: BACKGROUND,
     icons: [
       {
-        src: icon.src,
+        src: "/pwa/icon-192.png",
+        sizes: "192x192",
+        type: "image/png",
+        purpose: "any",
+      },
+      {
+        src: "/pwa/icon-512.png",
         sizes: "512x512",
         type: "image/png",
+        purpose: "any",
+      },
+      {
+        src: "/pwa/icon-maskable-512.png",
+        sizes: "512x512",
+        type: "image/png",
+        purpose: "maskable",
       },
     ],
     shortcuts: [
