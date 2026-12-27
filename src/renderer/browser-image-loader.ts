@@ -71,6 +71,8 @@ async function loadVideoFile(
   video.preload = "auto";
   video.playsInline = true;
   video.muted = true;
+  video.loop = false;
+  attachVideoSource(video);
   video.src = url;
 
   try {
@@ -83,8 +85,8 @@ async function loadVideoFile(
     disposeVideoSource(video, url);
     return null;
   }
-  video.loop = true;
-  video.setAttribute("loop", "");
+  video.loop = false;
+  video.removeAttribute("loop");
 
   const width = video.videoWidth;
   const height = video.videoHeight;
@@ -93,6 +95,8 @@ async function loadVideoFile(
   let desiredVolume = clampVolume(initialVolume);
   let audioBlocked = false;
   let removeAudioUnlock: (() => void) | undefined;
+  let lastObservedTime = 0;
+  let lastProgressAt = 0;
 
   const clearAudioUnlock = () => {
     removeAudioUnlock?.();
@@ -187,7 +191,32 @@ async function loadVideoFile(
     },
     update(gpu, texture) {
       if (disposed || !visible) return false;
-      if (video.ended || video.paused) restartPlayback();
+      const now = performance.now();
+      const duration = video.duration;
+      let restarted = false;
+      if (video.currentTime !== lastObservedTime) {
+        lastObservedTime = video.currentTime;
+        lastProgressAt = now;
+      } else if (
+        !video.paused
+        && !video.ended
+        && Number.isFinite(duration)
+        && duration > 0
+        && video.currentTime >= duration - 0.05
+        && lastProgressAt > 0
+        && now - lastProgressAt > 200
+      ) {
+        try {
+          video.currentTime = 0;
+          lastObservedTime = 0;
+          lastProgressAt = now;
+        } catch {
+          // Ignore seek failures on discontinued media sources.
+        }
+        startPlayback();
+        restarted = true;
+      }
+      if (!restarted && (video.ended || video.paused) && !video.seeking) restartPlayback();
       return copyFrame(gpu, texture);
     },
     hasAnimationDemand() {
@@ -265,9 +294,24 @@ function clampVolume(value: number): number {
   return Math.min(1, Math.max(0, value));
 }
 
+function attachVideoSource(video: HTMLVideoElement) {
+  if (!document.body) return;
+  video.setAttribute("aria-hidden", "true");
+  video.tabIndex = -1;
+  video.style.position = "fixed";
+  video.style.left = "-9999px";
+  video.style.top = "0";
+  video.style.width = "1px";
+  video.style.height = "1px";
+  video.style.opacity = "0";
+  video.style.pointerEvents = "none";
+  document.body.appendChild(video);
+}
+
 function disposeVideoSource(video: HTMLVideoElement, url: string) {
   video.pause();
   video.removeAttribute("src");
   video.load();
+  video.remove();
   URL.revokeObjectURL(url);
 }
