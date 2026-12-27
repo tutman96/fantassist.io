@@ -3,6 +3,7 @@ import { createHash } from "node:crypto";
 import test from "node:test";
 
 import { createSampleSceneDocument, freezeSceneDocument } from "../src/engine/scene-document";
+import type { MediaTextureUpload } from "../src/renderer/image-texture";
 import { FOG_EDGE_SPREAD_GRID } from "../src/renderer/render-plan";
 import { renderHeadlessScene } from "../scripts/render-scene";
 
@@ -35,6 +36,40 @@ test("headless spike renders deterministic nontrivial pixels", { timeout: 60_000
     createHash("sha256").update(editor.pixels).digest("hex"),
     createHash("sha256").update(editorSelection.pixels).digest("hex")
   );
+});
+
+test("headless rendering accepts uploaded image textures", { timeout: 60_000 }, async () => {
+  const base = createSampleSceneDocument();
+  const scene = freezeSceneDocument({
+    ...base,
+    layers: base.layers.filter((layer) => layer.type === "assets"),
+  });
+  const upload = {
+    width: 2,
+    height: 2,
+    upload(gpu: Parameters<MediaTextureUpload["upload"]>[0], texture: Parameters<MediaTextureUpload["upload"]>[1]) {
+      gpu.gpu.queue.writeTexture(
+        { texture: texture.gpu },
+        new Uint8Array([
+          255, 0, 0, 255, 255, 0, 0, 255,
+          255, 0, 0, 255, 255, 0, 0, 255,
+        ]),
+        { bytesPerRow: 8, rowsPerImage: 2 },
+        [2, 2, 1]
+      );
+    },
+    dispose() {},
+  };
+  const rendered = await renderHeadlessScene({
+    adapter: "auto",
+    profile: "output",
+    size: [96, 54],
+    time: 0,
+    scene,
+    uploads: [upload],
+  });
+  const offset = (8 * 96 + 8) * 4;
+  assert.deepEqual([...rendered.pixels.slice(offset, offset + 4)], [255, 0, 0, 255]);
 });
 
 test("the present pass preserves ordinary sRGB asset colors", { timeout: 60_000 }, async () => {

@@ -8,7 +8,7 @@ Accepted.
 
 Fantassist Cloud stores campaign snapshots in Vercel Blob. AI harnesses such as Claude, ChatGPT, and OpenCode can connect to remote Model Context Protocol (MCP) servers over Streamable HTTP. We want them to authenticate through Fantassist's existing passkey accounts rather than static API keys, and we want future scene-editing tools to build on the same authorization boundary.
 
-The first MCP capability is intentionally read-only: listing the signed-in user's cloud-synced campaigns.
+The MCP capabilities are intentionally read-only: listing the signed-in user's cloud-synced campaigns and rendering a player-table preview of a scene.
 
 ## Decision
 
@@ -16,7 +16,9 @@ The first MCP capability is intentionally read-only: listing the signed-in user'
 
 `/api/mcp` is handled with `mcp-handler` (`createMcpHandler` + `withMcpAuth`). The handler serves the current stateless MCP specification and falls back to stateless 2025-era Streamable HTTP through the same endpoint. `withMcpAuth` verifies bearer tokens and returns RFC 9728-compliant `401`/`403` challenges pointing at `/.well-known/oauth-protected-resource`, including the required `campaigns:read` scope.
 
-The single tool is `list_campaigns`, with read-only annotations. It returns campaign IDs, names, scene counts, scene names/keys/versions, and update timestamps for cloud-synced campaigns belonging to the token's user. The tool reads `ctx.http.authInfo.extra.userId`, which is populated only from a verified Fantassist OAuth access token.
+`list_campaigns` returns campaign IDs, names, scene counts, scene names/keys/versions, and update timestamps for cloud-synced campaigns belonging to the token's user.
+
+`get_scene_preview` renders a cloud-synced scene through the shared headless output renderer (the same render plan, vgpu executor, and WGSL shaders as the editor/table/headless CLI) and returns the PNG as MCP image content plus a small JSON metadata text block. It accepts `sceneKey`, an optional `resolution` (`WIDTHxHEIGHT`, default `1920x1080`, max `3840x2160`), and an optional `showGrid` boolean. When `showGrid` is omitted, the scene's table grid setting is used. Cloud scene protobuf bytes, asset-visibility metadata, and referenced image assets are fetched from the user's Blob storage; image assets are decoded to RGBA textures server-side and video/non-image assets fall back to the deterministic placeholder texture. The tool reads `ctx.http.authInfo.extra.userId`, which is populated only from a verified Fantassist OAuth access token.
 
 Requests with an `Origin` header must match the public Fantassist origin; missing `Origin` (typical for server-side MCP clients) is allowed.
 
@@ -48,5 +50,6 @@ MCP uses the same `BLOB_READ_WRITE_TOKEN`, `FANTASSIST_AUTH_SECRET`, and optiona
 - AI harnesses discover and authorize against `/api/mcp` without static credentials.
 - Passkey accounts remain the only identity; users are not asked for an email or password.
 - The MCP audience is the public HTTPS origin; `localhost` tokens do not work on preview/production.
-- Only campaign listing is exposed now. Future scene editing can add tools behind the same OAuth scope/token boundary.
+- Campaign listing and scene preview are exposed now. Future scene editing can add tools behind the same OAuth scope/token boundary.
+- Preview rendering runs the shared Node headless renderer in the API function. On Linux serverless runtimes it uses a custom Dawn loader with the vgpu Mesa lavapipe software renderer downloaded into `/tmp` on first use, plus bundled `libdrm`/`libudev`/`libvulkan` loader libraries under `vendor/lavapipe` exposed through `LD_LIBRARY_PATH`. Cold preview requests can take several seconds while that renderer initializes.
 - Token/client/code records live in Blob alongside cloud data and can be garbage-collected by TTL checks on use.

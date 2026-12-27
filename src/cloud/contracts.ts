@@ -1,6 +1,10 @@
 export const CLOUD_MANIFEST_SCHEMA = 1;
 export const MAX_CLOUD_SCENE_BYTES = 16 * 1024 * 1024;
 export const MAX_CLOUD_ASSET_BYTES = 512 * 1024 * 1024;
+export const DEFAULT_PREVIEW_RESOLUTION = "1920x1080";
+const MIN_PREVIEW_DIMENSION = 64;
+const MAX_PREVIEW_DIMENSION = 3840;
+const MAX_PREVIEW_PIXELS = 3840 * 2160;
 
 const ROOT = "fantassist";
 const SAFE_ID = /^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$/;
@@ -60,6 +64,29 @@ export interface CloudSceneSummary {
 
 export function isSafeCloudId(value: string): boolean {
   return SAFE_ID.test(value) && value !== "." && value !== "..";
+}
+
+export interface CloudPreviewResolution {
+  readonly width: number;
+  readonly height: number;
+  readonly label: string;
+}
+
+export function parseCloudPreviewResolution(value: string | undefined): CloudPreviewResolution {
+  const raw = value?.trim() || DEFAULT_PREVIEW_RESOLUTION;
+  const match = /^(\d+)x(\d+)$/i.exec(raw);
+  if (!match) throw new Error("resolution must use the format WIDTHxHEIGHT, for example 1920x1080");
+  const width = Number(match[1]);
+  const height = Number(match[2]);
+  if (!Number.isInteger(width) || !Number.isInteger(height)
+    || width < MIN_PREVIEW_DIMENSION || height < MIN_PREVIEW_DIMENSION
+    || width > MAX_PREVIEW_DIMENSION || height > MAX_PREVIEW_DIMENSION) {
+    throw new Error(`resolution must be between ${MIN_PREVIEW_DIMENSION} and ${MAX_PREVIEW_DIMENSION} pixels per side`);
+  }
+  if (width * height > MAX_PREVIEW_PIXELS) {
+    throw new Error("resolution is too large; the maximum preview size is 3840x2160 pixels");
+  }
+  return { width, height, label: `${width}x${height}` };
 }
 
 export function isCredentialFileName(value: string): boolean {

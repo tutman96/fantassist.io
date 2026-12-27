@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 
+import { parseCloudPreviewResolution } from "../src/cloud/contracts";
 import {
   authenticateOAuthClient,
   authorizationRedirectUrl,
@@ -52,6 +53,15 @@ async function authorizeRequest(store: MemoryCloudBlobStore, clientId: string, r
     state: "state-123",
   }, ORIGIN);
 }
+
+test("scene preview resolution defaults to 1080p and validates requested sizes", () => {
+  assert.deepEqual(parseCloudPreviewResolution(undefined), { width: 1920, height: 1080, label: "1920x1080" });
+  assert.deepEqual(parseCloudPreviewResolution(" 1280x720 "), { width: 1280, height: 720, label: "1280x720" });
+  assert.throws(() => parseCloudPreviewResolution("wide"), /WIDTHxHEIGHT/);
+  assert.throws(() => parseCloudPreviewResolution("32x32"), /between 64 and 3840/);
+  assert.throws(() => parseCloudPreviewResolution("4096x2160"), /between 64 and 3840/);
+  assert.throws(() => parseCloudPreviewResolution("3840x2161"), /too large/);
+});
 
 test("MCP metadata advertises the protected resource and authorization server", () => {
   const resource = protectedResourceMetadata(ORIGIN);

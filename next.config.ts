@@ -2,6 +2,10 @@ import type { NextConfig } from "next";
 
 const nextConfig: NextConfig = {
   reactCompiler: true,
+  serverExternalPackages: ["vgpu", "@vgpu/adapter-node", "@vgpu/core", "webgpu", "sharp"],
+  outputFileTracingIncludes: {
+    "/api/mcp": ["./node_modules/webgpu/dist/*.node", "./vendor/lavapipe/*"],
+  },
   turbopack: {
     root: process.cwd(),
     rules: {

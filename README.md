@@ -39,7 +39,7 @@ Fantassist uses an engine-owned scene model and a GPU renderer powered by [**vgp
 
 - Connect remote AI harnesses to `/api/mcp` using OAuth (passkey sign-in, no static API keys).
 - Supports Client ID Metadata Documents (CIMD) and Dynamic Client Registration for MCP clients.
-- Starts with a read-only `list_campaigns` tool returning your cloud-synced campaigns and their scenes.
+- Read-only tools: `list_campaigns` returns your cloud-synced campaigns and scenes; `get_scene_preview` renders a player-table PNG preview of a scene (default 1920×1080, optional resolution and grid visibility).
 - Connect OpenCode by adding the remote server and running the OAuth flow:
 
 ```json
@@ -177,6 +177,8 @@ FANTASSIST_AUTH_SECRET=<long random string>
 # Optional; defaults to private
 NEXT_PUBLIC_FANTASSIST_BLOB_ACCESS=private
 ```
+
+On Vercel, MCP scene previews also need `LD_LIBRARY_PATH=/var/task/vendor/lavapipe` in Preview and Production so Linux can load the bundled Vulkan support libraries for the software renderer. Local macOS development does not need it.
 
 See `.env.example`, `docs/adr/0012-v2-passkeys-and-cloud-blob-sync.md`, and `docs/adr/0013-v2-mcp-oauth.md`. Cloud sync is opt-in per campaign, and the UI reports when the deployment has not been configured. The MCP endpoint is `/api/mcp`; OAuth discovery is served under `/.well-known/oauth-protected-resource` and `/.well-known/oauth-authorization-server` automatically for each deployment origin.
 
