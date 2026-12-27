@@ -4,6 +4,7 @@ import type { NextRequest } from "next/server";
 import { isSafeCloudId } from "@/cloud/contracts";
 import { createVercelBlobStore } from "@/cloud/server/blob-store";
 import {
+  CloudManifestConflictError,
   deleteUserCloudCampaign,
   getUserCloudCampaignManifest,
   saveUserCloudCampaignManifest,
@@ -33,15 +34,27 @@ export async function PUT(request: NextRequest, context: { params: Promise<{ cam
     const userId = requireSessionUserId(request);
     const { campaignId } = await context.params;
     if (!isSafeCloudId(campaignId)) throw new HttpError(400, "Invalid campaign id");
-    const body = await request.json() as { readonly manifest?: unknown };
+    const body = await request.json() as {
+      readonly manifest?: unknown;
+      readonly expectedUpdatedAt?: unknown;
+    };
+    if (body.expectedUpdatedAt !== undefined && body.expectedUpdatedAt !== null && typeof body.expectedUpdatedAt !== "string") {
+      throw new HttpError(400, "expectedUpdatedAt must be a string or null");
+    }
     const manifest = await saveUserCloudCampaignManifest(
       createVercelBlobStore(),
       userId,
       campaignId,
-      body.manifest
+      body.manifest,
+      body.expectedUpdatedAt === undefined
+        ? undefined
+        : { expectedUpdatedAt: body.expectedUpdatedAt }
     );
     return NextResponse.json({ manifest });
   } catch (error) {
+    if (error instanceof CloudManifestConflictError) {
+      return NextResponse.json({ error: error.message }, { status: 409 });
+    }
     return apiError(error);
   }
 }

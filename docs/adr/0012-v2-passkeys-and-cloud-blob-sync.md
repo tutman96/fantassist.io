@@ -35,13 +35,15 @@ Challenges are not stored server-side. They are placed in a short-lived, HMAC-si
 
 Blob storage is organized under `fantassist/users/<userId>/campaigns/<campaignId>/`:
 
-- `manifest.json` records the campaign name, scene entries (key, name, version, size, optional asset-visibility metadata), and asset entries (ID, content key, media type, size).
+- `manifest.json` records the campaign name, scene entries (key, name, version, size, optional asset-visibility metadata), and asset entries (ID, content key, media type, size, optional display name).
 - `scenes/<sceneId>.bin` stores the unchanged protobuf scene bytes.
 - `assets/<encodedAssetId>` stores the original media file.
 
 The local consumer setting `cloud_sync_campaigns` in the existing `settings` store remembers which campaigns are marked for sync. Campaign IDs, scene IDs, asset IDs, protobuf versions, and metadata formats are unchanged, so pulling from the cloud restores records that remain compatible with local Fantassist and `.scene` export.
 
-Marking a campaign enables automatic snapshots after committed scene saves and campaign or scene metadata changes. Syncing uploads only scenes whose version or size changed and assets whose size or media type changed, then writes a new manifest. The manifest route validates that every referenced blob exists, writes the manifest, and deletes stale blobs under that campaign prefix. Removing a scene, asset, or campaign locally propagates to the cloud on the next sync or cleanup. Turning cloud sync off waits for an in-flight snapshot, deletes the campaign prefix, and clears the local sync marker.
+Marking a campaign enables automatic snapshots after committed scene saves and campaign or scene metadata changes. Syncing uploads only scenes whose version or size changed and assets whose size or media type changed, then writes a new manifest. The manifest route validates that every referenced blob exists, writes the manifest, and deletes stale blobs under that campaign prefix.
+
+Sync state stores the last known synchronized remote scene keys and asset IDs as a baseline. Remote-only scenes or assets that are absent locally but not part of that baseline are treated as remote additions (for example scenes created or edited through MCP): they are preserved in the manifest, downloaded into local storage, and included in the new baseline. Local deletion propagates to the cloud only when the missing local object was part of the baseline. If a remote scene has a higher version than the local record, sync reconciles by downloading the newer remote revision instead of overwriting it. Because the browser can write while MCP or another browser changes the manifest, manifest PUTs include the `expectedUpdatedAt` value they read; the route returns `409` when it no longer matches, and the client retries the merge up to three times. Turning cloud sync off waits for an in-flight snapshot, deletes the campaign prefix, and clears the local sync marker.
 
 Assets upload directly from the browser to Vercel Blob through `/api/cloud/upload`. The upload route requires a valid session and issues client tokens constrained to the signed-in user's campaign prefix and the expected asset path. Scene bytes and manifests use authenticated JSON/binary route handlers because they are small and need server-side validation.
 
@@ -49,7 +51,7 @@ Assets upload directly from the browser to Vercel Blob through `/api/cloud/uploa
 
 Signing in lists the user's cloud campaigns. Restoring a campaign downloads missing assets, creates or updates the local campaign, and restores cloud scenes that are newer than the local copy. The currently open editor scene is never overwritten during a restore; it is updated only after leaving it. Restored campaigns are marked for cloud sync so subsequent edits continue backing up.
 
-Local IndexedDB remains the source of truth for an open editor. Cloud sync is snapshot-based and last-write-wins per campaign rather than a live multi-user merge; conflicting edits on two devices can overwrite each other when both are marked for sync.
+Local IndexedDB remains the source of truth for an open editor. Cloud sync is snapshot-based with baseline-aware merge at the scene/asset level; concurrent edits to the same scene version or asset still follow last-write-safe reconciliation, while remote-only additions are preserved instead of being interpreted as local deletions.
 
 ### Private blob access
 

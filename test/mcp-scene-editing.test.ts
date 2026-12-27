@@ -1,10 +1,28 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 
+import "fake-indexeddb/auto";
+
 import sharp from "sharp";
 
-import { campaignAssetKey, CLOUD_MANIFEST_SCHEMA, type CloudCampaignManifest } from "../src/cloud/contracts";
-import { getUserCloudCampaignManifest, getUserCloudScene, saveUserCloudCampaignManifest } from "../src/cloud/server/campaigns";
+import {
+  campaignAssetKey,
+  campaignAssetPath,
+  CLOUD_MANIFEST_SCHEMA,
+  type CloudCampaignManifest,
+} from "../src/cloud/contracts";
+import {
+  pullCampaignFromCloud,
+  syncCampaignToCloud,
+  type CloudCampaignTransport,
+} from "../src/cloud/client/campaign-sync";
+import {
+  deleteUserCloudCampaign,
+  getUserCloudCampaignManifest,
+  getUserCloudScene,
+  putUserCloudScene,
+  saveUserCloudCampaignManifest,
+} from "../src/cloud/server/campaigns";
 import {
   addCloudSceneAsset,
   createCloudScene,
@@ -13,6 +31,8 @@ import {
   updateCloudSceneAssetTransform,
 } from "../src/cloud/server/scene-editing";
 import { DEFAULT_DISPLAY, getTableBounds } from "../src/engine/table-camera";
+import { createV1Repositories } from "../src/persistence/v1/repositories";
+import { createBlankV1SceneRecord } from "../src/persistence/v1/scene-lifecycle";
 import { decodeV1Scene } from "../src/persistence/v1/scene-codec";
 import { MemoryCloudBlobStore } from "./support/memory-blob-store";
 
@@ -128,6 +148,87 @@ test("MCP scene tools create scenes, add placed images, and update transforms", 
   assert.equal(state.version, 2);
   assert.equal(state.assets[0]?.name, "Mossy Clearing");
   assert.deepEqual(state.assets[0]?.transform, updated.transform);
+});
+
+test("browser sync keeps MCP-created scenes and uploaded map assets instead of deleting them", async () => {
+  const store = await seedCampaign();
+  const repositories = createV1Repositories();
+  const transport: CloudCampaignTransport = {
+    fetchManifest: (campaignId) => getUserCloudCampaignManifest(store, USER_ID, campaignId),
+    putScene: (campaignId, sceneKey, bytes) => putUserCloudScene(store, USER_ID, campaignId, sceneKey, bytes),
+    putManifest: async (campaignId, manifest, options) => {
+      await saveUserCloudCampaignManifest(store, USER_ID, campaignId, manifest, options);
+    },
+    deleteCampaign: (campaignId) => deleteUserCloudCampaign(store, USER_ID, campaignId),
+    uploadAsset: async (campaignId, assetId, file) => {
+      await store.putBytes(
+        campaignAssetPath(USER_ID, campaignId, campaignAssetKey(assetId)),
+        new Uint8Array(await file.arrayBuffer()),
+        file.type || "application/octet-stream"
+      );
+    },
+    fetchScene: async (campaignId, sceneKey) => {
+      const bytes = await getUserCloudScene(store, USER_ID, campaignId, sceneKey);
+      if (!bytes) throw new Error("Scene is not stored in the cloud");
+      return bytes;
+    },
+    fetchAsset: async (campaignId, assetKey) => {
+      const blob = await store.getBytes(campaignAssetPath(USER_ID, campaignId, assetKey));
+      if (!blob) throw new Error("Asset is not stored in the cloud");
+      return blob;
+    },
+  };
+
+  const campaign = { id: CAMPAIGN_ID, name: "Goblin Caves" };
+  await repositories.putCampaign(campaign);
+  const localRecord = createBlankV1SceneRecord(CAMPAIGN_ID, "Existing Scene");
+  await repositories.createScene(localRecord);
+  const initial = await syncCampaignToCloud({
+    repositories,
+    campaign,
+    transport,
+    knownSceneKeys: [],
+    knownAssetIds: [],
+  });
+  assert.deepEqual(initial.manifest.scenes.map((scene) => scene.key), [localRecord.key]);
+
+  // MCP creates a scene and uploads a map while the browser still has its old baseline.
+  const mcpScene = await createCloudScene({ store, userId: USER_ID, campaignId: CAMPAIGN_ID, name: "The Obsidian Spire" });
+  const mapBytes = await pngImage(512, 256);
+  const mapImage = await resolveToolImage({ imageBase64: mapBytes.toString("base64"), mediaType: "image/png" });
+  const mcpAsset = await addCloudSceneAsset({
+    store,
+    userId: USER_ID,
+    sceneKey: mcpScene.sceneKey,
+    image: mapImage,
+    name: "Obsidian Gate Map",
+  });
+
+  const reconciled = await syncCampaignToCloud({
+    repositories,
+    campaign,
+    transport,
+    knownSceneKeys: initial.manifest.scenes.map((scene) => scene.key),
+    knownAssetIds: initial.manifest.assets.map((asset) => asset.id),
+  });
+  assert.equal(reconciled.pulledRemoteChanges, true);
+  assert.deepEqual(
+    reconciled.manifest.scenes.map((scene) => scene.name).sort(),
+    ["Existing Scene", "The Obsidian Spire"]
+  );
+  assert.deepEqual(reconciled.manifest.assets.map((asset) => asset.id), [mcpAsset.assetId]);
+  const manifest = await getUserCloudCampaignManifest(store, USER_ID, CAMPAIGN_ID);
+  assert.equal(manifest?.scenes.some((scene) => scene.key === mcpScene.sceneKey), true);
+  assert.equal(manifest?.assets.some((asset) => asset.id === mcpAsset.assetId), true);
+  assert.ok(await getUserCloudScene(store, USER_ID, CAMPAIGN_ID, mcpScene.sceneKey));
+  assert.equal((await repositories.loadScene(mcpScene.sceneKey))?.scene.name, "The Obsidian Spire");
+  const localAsset = await repositories.getAsset(mcpAsset.assetId);
+  assert.equal(localAsset?.name, "Obsidian Gate Map.png");
+
+  // A clean pull still sees the same scene and map.
+  const pull = await pullCampaignFromCloud({ repositories, campaignId: CAMPAIGN_ID, transport });
+  assert.equal(pull.scenesUpdated, 0);
+  assert.equal((await repositories.loadScene(mcpScene.sceneKey))?.scene.version, mcpAsset.scene.version);
 });
 
 test("MCP scene asset placement validates images, layers, and transforms", async () => {

@@ -13,6 +13,13 @@ import {
 } from "../contracts";
 import type { CloudBlobStore } from "./blob-store";
 
+export class CloudManifestConflictError extends Error {
+  constructor() {
+    super("The campaign changed in the cloud while syncing. Retry the sync.");
+    this.name = "CloudManifestConflictError";
+  }
+}
+
 export async function listUserCloudCampaigns(
   store: CloudBlobStore,
   userId: string
@@ -47,9 +54,22 @@ export async function saveUserCloudCampaignManifest(
   store: CloudBlobStore,
   userId: string,
   campaignId: string,
-  input: unknown
+  input: unknown,
+  options?: { readonly expectedUpdatedAt?: string | null }
 ): Promise<CloudCampaignManifest> {
   const manifest = parseCloudCampaignManifest(input, campaignId);
+  if (options?.expectedUpdatedAt !== undefined) {
+    const currentRaw = await store.getJson<unknown>(campaignManifestPath(userId, campaignId));
+    let currentUpdatedAt: string | null = null;
+    if (currentRaw) {
+      try {
+        currentUpdatedAt = parseCloudCampaignManifest(currentRaw, campaignId).updatedAt;
+      } catch {
+        currentUpdatedAt = null;
+      }
+    }
+    if (currentUpdatedAt !== options.expectedUpdatedAt) throw new CloudManifestConflictError();
+  }
   const keep = manifestBlobPathnames(userId, manifest);
   const existing = await store.list(campaignPrefix(userId, campaignId));
   const existingByName = new Set(existing.map((blob) => blob.pathname));

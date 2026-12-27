@@ -21,6 +21,7 @@ import {
   syncCampaignToCloud,
   type CloudCampaignTransport,
 } from "../src/cloud/client/campaign-sync";
+import { createCloudSyncStateStore } from "../src/cloud/client/sync-state";
 import {
   beginPasskeyLogin,
   beginPasskeyRegistration,
@@ -30,6 +31,7 @@ import {
   verifySessionToken,
 } from "../src/cloud/server/auth";
 import {
+  CloudManifestConflictError as ServerManifestConflictError,
   deleteUserCloudCampaign,
   listUserCloudCampaigns,
   putUserCloudScene,
@@ -203,12 +205,14 @@ test("campaign sync uploads changes, restores into local storage, and respects a
     transport,
     now: () => new Date("2026-12-27T10:00:00.000Z"),
   });
-  assert.equal(first.updatedAt, "2026-12-27T10:00:00.000Z");
-  assert.equal(first.scenes.length, 1);
-  assert.equal(first.scenes[0]!.version, 0);
-  assert.deepEqual(first.scenes[0]!.assetVisibility, { [assetId]: false });
-  assert.equal(first.assets.length, 1);
-  assert.equal(first.assets[0]!.key, campaignAssetKey(assetId));
+  assert.equal(first.pulledRemoteChanges, false);
+  const firstManifest = first.manifest;
+  assert.equal(firstManifest.updatedAt, "2026-12-27T10:00:00.000Z");
+  assert.equal(firstManifest.scenes.length, 1);
+  assert.equal(firstManifest.scenes[0]!.version, 0);
+  assert.deepEqual(firstManifest.scenes[0]!.assetVisibility, { [assetId]: false });
+  assert.equal(firstManifest.assets.length, 1);
+  assert.equal(firstManifest.assets[0]!.key, campaignAssetKey(assetId));
   assert.deepEqual(transport.uploadedAssetIds, [assetId]);
   assert.equal(transport.scenePuts, 1);
   const uploadedBytes = await transport.fetchScene(campaignId, sceneKey);
@@ -228,8 +232,8 @@ test("campaign sync uploads changes, restores into local storage, and respects a
   const second = await syncCampaignToCloud({ repositories, campaign, transport });
   assert.equal(transport.scenePuts, 2);
   assert.equal(transport.uploadedAssetIds.length, 1);
-  assert.equal(second.scenes[0]!.name, "The Broken Gate");
-  assert.equal(second.scenes[0]!.version, renamed.scene.version);
+  assert.equal(second.manifest.scenes[0]!.name, "The Broken Gate");
+  assert.equal(second.manifest.scenes[0]!.version, renamed.scene.version);
 
   await repositories.deleteScene(sceneKey);
   await repositories.removeAsset(assetId);
@@ -261,10 +265,6 @@ test("campaign sync uploads changes, restores into local storage, and respects a
   };
   await transport.putScene(campaignId, sceneKey, encodeV1Scene(cloudNewer));
   await transport.putManifest(campaignId, newerManifest);
-  await assert.rejects(
-    () => syncCampaignToCloud({ repositories, campaign, transport }),
-    /newer cloud changes/
-  );
   const skippedActive = await pullCampaignFromCloud({
     repositories,
     campaignId,
@@ -280,6 +280,290 @@ test("campaign sync uploads changes, restores into local storage, and respects a
 
   await deleteCampaignFromCloud(transport, campaignId);
   assert.equal(transport.manifests.has(campaignId), false);
+});
+
+test("campaign sync preserves remote-created scenes and only propagates known local deletions", async () => {
+  const repositories = createV1Repositories();
+  const transport = new MemoryTransport();
+  const campaignId = crypto.randomUUID();
+  const localSceneKey = `${campaignId}/${crypto.randomUUID()}`;
+  const remoteSceneKey = `${campaignId}/${crypto.randomUUID()}`;
+  const remoteAssetId = `${campaignId}/${crypto.randomUUID()}`;
+  const campaign = { id: campaignId, name: "Obsidian Campaign" };
+
+  const makeScene = (key: string, name: string, assetId?: string): V1Scene => ({
+    id: key,
+    name,
+    version: 0,
+    table: { displayGrid: true, offset: { x: 0, y: 0 }, rotation: 0, scale: 1 },
+    layers: [{
+      assetLayer: {
+        id: `${key}/assets`,
+        name: "Assets",
+        visible: true,
+        type: 0,
+        assets: assetId ? {
+          [assetId]: {
+            id: assetId,
+            type: 0,
+            size: { width: 64, height: 32 },
+            transform: { x: 1, y: 2, rotation: 0, width: 4, height: 2 },
+          },
+        } : {},
+      },
+    }],
+  });
+
+  await repositories.putCampaign(campaign);
+  await repositories.createScene({
+    key: localSceneKey,
+    campaignId,
+    scene: makeScene(localSceneKey, "Local Scene"),
+  });
+  const initial = await syncCampaignToCloud({
+    repositories,
+    campaign,
+    transport,
+    knownSceneKeys: [],
+    knownAssetIds: [],
+  });
+  assert.equal(initial.pulledRemoteChanges, false);
+
+  // Simulate an MCP create_scene + add_scene_asset writing directly to the cloud while the
+  // browser still holds only its previous local snapshot.
+  const remoteAssetBytes = new Uint8Array([7, 8, 9, 10]);
+  const remoteScene = makeScene(remoteSceneKey, "The Obsidian Spire", remoteAssetId);
+  const remoteSceneBytes = encodeV1Scene(remoteScene);
+  await transport.putScene(campaignId, remoteSceneKey, remoteSceneBytes);
+  await transport.uploadAsset(
+    campaignId,
+    remoteAssetId,
+    new File([remoteAssetBytes], "Obsidian Map.png", { type: "image/png" })
+  );
+  const remoteManifest: CloudCampaignManifest = {
+    schema: CLOUD_MANIFEST_SCHEMA,
+    campaign: { id: campaignId, name: campaign.name },
+    updatedAt: "2026-12-27T13:00:00.000Z",
+    scenes: [
+      ...initial.manifest.scenes,
+      {
+        key: remoteSceneKey,
+        name: "The Obsidian Spire",
+        version: 0,
+        size: remoteSceneBytes.byteLength,
+      },
+    ],
+    assets: [
+      ...initial.manifest.assets,
+      {
+        id: remoteAssetId,
+        key: campaignAssetKey(remoteAssetId),
+        contentType: "image/png",
+        size: remoteAssetBytes.byteLength,
+        name: "Obsidian Map",
+      },
+    ],
+  };
+  await transport.putManifest(campaignId, remoteManifest);
+
+  const reconciled = await syncCampaignToCloud({
+    repositories,
+    campaign,
+    transport,
+    knownSceneKeys: initial.manifest.scenes.map((scene) => scene.key),
+    knownAssetIds: initial.manifest.assets.map((asset) => asset.id),
+  });
+  assert.equal(reconciled.pulledRemoteChanges, true);
+  assert.deepEqual(
+    reconciled.manifest.scenes.map((scene) => scene.name).sort(),
+    ["Local Scene", "The Obsidian Spire"]
+  );
+  assert.deepEqual(reconciled.manifest.assets.map((asset) => asset.id), [remoteAssetId]);
+  assert.equal((await repositories.loadScene(remoteSceneKey))?.scene.name, "The Obsidian Spire");
+  const pulledAsset = await repositories.getAsset(remoteAssetId);
+  assert.ok(pulledAsset);
+  assert.equal(pulledAsset.name, "Obsidian Map.png");
+  assert.deepEqual(new Uint8Array(await pulledAsset.arrayBuffer()), remoteAssetBytes);
+  assert.ok(transport.scenes.has(`${campaignId}/${remoteSceneKey}`));
+  assert.ok(transport.scenes.has(`${campaignId}/${localSceneKey}`));
+
+  // Now that the remote scene is part of the synchronized baseline, deleting it locally must
+  // remove it from the cloud.
+  await repositories.deleteScene(remoteSceneKey);
+  await repositories.removeAsset(remoteAssetId);
+  const deleted = await syncCampaignToCloud({
+    repositories,
+    campaign,
+    transport,
+    knownSceneKeys: reconciled.manifest.scenes.map((scene) => scene.key),
+    knownAssetIds: reconciled.manifest.assets.map((asset) => asset.id),
+  });
+  assert.equal(deleted.pulledRemoteChanges, false);
+  assert.deepEqual(deleted.manifest.scenes.map((scene) => scene.key), [localSceneKey]);
+  assert.deepEqual(deleted.manifest.assets, []);
+  assert.equal(transport.scenes.has(`${campaignId}/${remoteSceneKey}`), false);
+  assert.equal(transport.assets.has(`${campaignId}/${campaignAssetKey(remoteAssetId)}`), false);
+  assert.ok(transport.scenes.has(`${campaignId}/${localSceneKey}`));
+});
+
+test("campaign sync reconciles a newer remote revision instead of overwriting it", async () => {
+  const repositories = createV1Repositories();
+  const transport = new MemoryTransport();
+  const campaignId = crypto.randomUUID();
+  const sceneKey = `${campaignId}/${crypto.randomUUID()}`;
+  const campaign = { id: campaignId, name: "Reconcile Campaign" };
+  const localScene: V1Scene = {
+    id: sceneKey,
+    name: "Local Revision",
+    version: 1,
+    table: { displayGrid: true, offset: { x: 0, y: 0 }, rotation: 0, scale: 1 },
+    layers: [],
+  };
+  await repositories.putCampaign(campaign);
+  const record: V1SceneRecord = { key: sceneKey, campaignId, scene: localScene };
+  await repositories.createScene(record);
+  const initial = await syncCampaignToCloud({
+    repositories,
+    campaign,
+    transport,
+    knownSceneKeys: [],
+    knownAssetIds: [],
+  });
+
+  const cloudScene: V1Scene = { ...localScene, name: "Cloud Revision", version: 2 };
+  const cloudBytes = encodeV1Scene(cloudScene);
+  await transport.putScene(campaignId, sceneKey, cloudBytes);
+  const cloudManifest: CloudCampaignManifest = {
+    ...initial.manifest,
+    updatedAt: "2026-12-27T14:00:00.000Z",
+    scenes: [{
+      key: sceneKey,
+      name: "Cloud Revision",
+      version: 2,
+      size: cloudBytes.byteLength,
+    }],
+  };
+  await transport.putManifest(campaignId, cloudManifest);
+  const putsBefore = transport.scenePuts;
+
+  const result = await syncCampaignToCloud({
+    repositories,
+    campaign,
+    transport,
+    knownSceneKeys: initial.manifest.scenes.map((scene) => scene.key),
+    knownAssetIds: initial.manifest.assets.map((asset) => asset.id),
+  });
+  assert.equal(result.pulledRemoteChanges, true);
+  assert.equal(transport.scenePuts, putsBefore);
+  assert.equal(result.manifest.scenes[0]?.name, "Cloud Revision");
+  assert.equal(result.manifest.scenes[0]?.version, 2);
+  assert.equal((await repositories.loadScene(sceneKey))?.scene.name, "Cloud Revision");
+  assert.equal((await repositories.loadScene(sceneKey))?.scene.version, 2);
+});
+
+test("campaign sync retries when the manifest changes between fetch and write", async () => {
+  const repositories = createV1Repositories();
+  const campaignId = crypto.randomUUID();
+  const localSceneKey = `${campaignId}/${crypto.randomUUID()}`;
+  const remoteSceneKey = `${campaignId}/${crypto.randomUUID()}`;
+  const campaign = { id: campaignId, name: "Retry Campaign" };
+  await repositories.putCampaign(campaign);
+  await repositories.createScene({
+    key: localSceneKey,
+    campaignId,
+    scene: { id: localSceneKey, name: "Local Scene", version: 0, layers: [] },
+  });
+
+  class ConflictingTransport extends MemoryTransport {
+    conflicts = 1;
+    override async putManifest(campaignId: string, manifest: CloudCampaignManifest): Promise<void> {
+      if (this.conflicts > 0) {
+        this.conflicts -= 1;
+        // A remote writer creates a scene after our fetch but before our write.
+        const remoteScene: V1Scene = { id: remoteSceneKey, name: "Remote Race Scene", version: 0, layers: [] };
+        const remoteBytes = encodeV1Scene(remoteScene);
+        await super.putScene(campaignId, remoteSceneKey, remoteBytes);
+        await super.putManifest(campaignId, {
+          schema: CLOUD_MANIFEST_SCHEMA,
+          campaign: { id: campaignId, name: campaign.name },
+          updatedAt: "2026-12-27T16:00:00.000Z",
+          scenes: [
+            ...manifest.scenes,
+            { key: remoteSceneKey, name: "Remote Race Scene", version: 0, size: remoteBytes.byteLength },
+          ],
+          assets: manifest.assets,
+        });
+        const conflict = new Error("The campaign changed in the cloud while syncing. Retry the sync.");
+        conflict.name = "CloudManifestConflictError";
+        throw conflict;
+      }
+      await super.putManifest(campaignId, manifest);
+    }
+  }
+
+  const transport = new ConflictingTransport();
+  const result = await syncCampaignToCloud({
+    repositories,
+    campaign,
+    transport,
+    knownSceneKeys: [],
+    knownAssetIds: [],
+  });
+  assert.equal(transport.conflicts, 0);
+  assert.deepEqual(
+    result.manifest.scenes.map((scene) => scene.key).sort(),
+    [localSceneKey, remoteSceneKey].sort()
+  );
+  assert.equal((await repositories.loadScene(remoteSceneKey))?.scene.name, "Remote Race Scene");
+  assert.ok(transport.scenes.has(`${campaignId}/${remoteSceneKey}`));
+});
+
+test("cloud sync state persists the known remote baseline", async () => {
+  const store = createCloudSyncStateStore(`sync-state-test-${crypto.randomUUID()}`);
+  const state = {
+    "campaign-1": {
+      enabled: true,
+      lastSyncedAt: "2026-12-27T12:00:00.000Z",
+      syncedSceneKeys: ["campaign-1/scene-1"],
+      syncedAssetIds: ["campaign-1/asset-1"],
+    },
+  };
+  await store.save(state);
+  assert.deepEqual(await store.load(), state);
+});
+
+test("campaign sync without a baseline preserves remote-only scenes", async () => {
+  const repositories = createV1Repositories();
+  const transport = new MemoryTransport();
+  const campaignId = crypto.randomUUID();
+  const remoteSceneKey = `${campaignId}/${crypto.randomUUID()}`;
+  const campaign = { id: campaignId, name: "Legacy Campaign" };
+  await repositories.putCampaign(campaign);
+  const remoteScene: V1Scene = {
+    id: remoteSceneKey,
+    name: "Remote Scene",
+    version: 0,
+    layers: [],
+  };
+  const remoteBytes = encodeV1Scene(remoteScene);
+  await transport.putScene(campaignId, remoteSceneKey, remoteBytes);
+  await transport.putManifest(campaignId, {
+    schema: CLOUD_MANIFEST_SCHEMA,
+    campaign: { id: campaignId, name: campaign.name },
+    updatedAt: "2026-12-27T15:00:00.000Z",
+    scenes: [{
+      key: remoteSceneKey,
+      name: "Remote Scene",
+      version: 0,
+      size: remoteBytes.byteLength,
+    }],
+    assets: [],
+  });
+
+  const result = await syncCampaignToCloud({ repositories, campaign, transport });
+  assert.equal(result.manifest.scenes.some((scene) => scene.key === remoteSceneKey), true);
+  assert.equal(transport.scenes.has(`${campaignId}/${remoteSceneKey}`), true);
+  assert.equal((await repositories.loadScene(remoteSceneKey))?.scene.name, "Remote Scene");
 });
 
 test("single-scene cloud pull downloads only the selected scene and its assets", async () => {
@@ -381,6 +665,18 @@ test("server campaign storage validates uploads, lists summaries, and removes st
   );
   const saved = await saveUserCloudCampaignManifest(store, userId, campaignId, manifest);
   assert.equal(saved.campaign.name, "Ashen Reach");
+  await assert.rejects(
+    () => saveUserCloudCampaignManifest(store, userId, campaignId, {
+      ...manifest,
+      updatedAt: "2026-12-27T10:05:00.000Z",
+    }, { expectedUpdatedAt: "2026-12-27T09:00:00.000Z" }),
+    (error: unknown) => error instanceof ServerManifestConflictError
+  );
+  const conditional = await saveUserCloudCampaignManifest(store, userId, campaignId, {
+    ...manifest,
+    updatedAt: "2026-12-27T10:05:00.000Z",
+  }, { expectedUpdatedAt: manifest.updatedAt });
+  assert.equal(conditional.updatedAt, "2026-12-27T10:05:00.000Z");
   assert.equal(
     store.names().some((name) => name.includes("/scenes/stale.bin")),
     false

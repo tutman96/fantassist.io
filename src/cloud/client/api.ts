@@ -58,11 +58,25 @@ export async function fetchCloudManifest(campaignId: string): Promise<CloudCampa
   return (body as { readonly manifest: CloudCampaignManifest }).manifest;
 }
 
-export async function putCloudManifest(campaignId: string, manifest: CloudCampaignManifest): Promise<CloudCampaignManifest> {
+export class CloudManifestConflictError extends Error {
+  constructor(message = "The campaign changed in the cloud while syncing. Retry the sync.") {
+    super(message);
+    this.name = "CloudManifestConflictError";
+  }
+}
+
+export async function putCloudManifest(
+  campaignId: string,
+  manifest: CloudCampaignManifest,
+  expectedUpdatedAt?: string | null
+): Promise<CloudCampaignManifest> {
   const result = await requestJson<{ readonly manifest: CloudCampaignManifest }>(cloudCampaignUrl(campaignId), {
     method: "PUT",
     headers: { "content-type": "application/json" },
-    body: JSON.stringify({ manifest }),
+    body: JSON.stringify({
+      manifest,
+      ...(expectedUpdatedAt !== undefined ? { expectedUpdatedAt } : {}),
+    }),
   });
   return result.manifest;
 }
@@ -132,6 +146,7 @@ async function readJson(response: Response): Promise<unknown> {
     const message = typeof body === "object" && body !== null && "error" in body && typeof body.error === "string"
       ? body.error
       : `Cloud request failed (${response.status})`;
+    if (response.status === 409) throw new CloudManifestConflictError(message);
     throw new Error(message);
   }
   return body;

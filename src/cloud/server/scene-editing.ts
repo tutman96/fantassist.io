@@ -211,7 +211,7 @@ export async function createCloudScene(input: {
       ...manifest,
       updatedAt: new Date().toISOString(),
       scenes: [...manifest.scenes, sceneEntry],
-    });
+    }, { expectedUpdatedAt: manifest.updatedAt });
   } catch (error) {
     await store.delete([campaignScenePath(userId, campaignId, sceneId)]);
     throw error;
@@ -370,7 +370,7 @@ async function persistSceneMutation(
     updatedAt: new Date().toISOString(),
     scenes: manifest.scenes.map((entry) => entry.key === scene.id ? nextEntry : entry),
     assets: [...manifest.assets, ...newAssets],
-  });
+  }, { expectedUpdatedAt: manifest.updatedAt });
 }
 
 function insertAsset(scene: V1Scene, asset: V1Asset, requestedLayerId: string | undefined): { readonly scene: V1Scene; readonly layerId: string } {

@@ -34,6 +34,7 @@ Fantassist uses an engine-owned scene model and a GPU renderer powered by [**vgp
 - Cloud sync settings are managed from a details dialog with explicit enable/disable controls and a warning before removing the cloud copy.
 - Restore cloud campaigns into another browser with the same IDs, scene versions, and media.
 - Unmark a campaign to remove its cloud copy; local data and existing `.scene` export remain unchanged.
+- Browser sync preserves remote-created scenes/assets (for example from MCP), merges newer remote scene revisions instead of overwriting them, and only propagates local deletions for scenes/assets known from the last synchronized baseline.
 
 ### MCP integration
 

@@ -1,6 +1,6 @@
 import { decodeV1Scene, encodeV1Scene } from "@/persistence/v1/scene-codec";
 import type { V1Repositories } from "@/persistence/v1/repositories";
-import type { V1Campaign, V1SceneRecord } from "@/persistence/v1/types";
+import type { V1Campaign, V1Scene, V1SceneRecord } from "@/persistence/v1/types";
 
 import {
   CLOUD_MANIFEST_SCHEMA,
@@ -13,7 +13,11 @@ import {
 export interface CloudCampaignTransport {
   fetchManifest(campaignId: string): Promise<CloudCampaignManifest | null>;
   putScene(campaignId: string, sceneKey: string, bytes: Uint8Array): Promise<void>;
-  putManifest(campaignId: string, manifest: CloudCampaignManifest): Promise<void>;
+  putManifest(
+    campaignId: string,
+    manifest: CloudCampaignManifest,
+    options?: { readonly expectedUpdatedAt?: string | null }
+  ): Promise<void>;
   deleteCampaign(campaignId: string): Promise<void>;
   uploadAsset(campaignId: string, assetId: string, file: File): Promise<void>;
   fetchScene(campaignId: string, sceneKey: string): Promise<Uint8Array>;
@@ -26,6 +30,8 @@ export interface PullCampaignResult {
   readonly scenesUpdated: number;
   readonly assetsDownloaded: number;
   readonly updatedAt: string;
+  readonly sceneKeys: readonly string[];
+  readonly assetIds: readonly string[];
 }
 
 export interface PullSceneResult {
@@ -36,80 +42,184 @@ export interface PullSceneResult {
   readonly updatedAt: string;
 }
 
+export interface SyncCampaignToCloudResult {
+  readonly manifest: CloudCampaignManifest;
+  readonly pulledRemoteChanges: boolean;
+}
+
 export async function syncCampaignToCloud(input: {
   readonly repositories: V1Repositories;
   readonly campaign: V1Campaign;
   readonly transport: CloudCampaignTransport;
   readonly now?: () => Date;
-}): Promise<CloudCampaignManifest> {
+  readonly knownSceneKeys?: readonly string[];
+  readonly knownAssetIds?: readonly string[];
+}): Promise<SyncCampaignToCloudResult> {
+  for (let attempt = 0; attempt < 3; attempt += 1) {
+    try {
+      return await syncCampaignToCloudAttempt(input);
+    } catch (error) {
+      if (!isManifestConflictError(error) || attempt === 2) throw error;
+    }
+  }
+  throw new Error("Unable to sync the campaign because it kept changing in the cloud");
+}
+
+function isManifestConflictError(error: unknown): boolean {
+  return error instanceof Error && error.name === "CloudManifestConflictError";
+}
+
+async function syncCampaignToCloudAttempt(input: {
+  readonly repositories: V1Repositories;
+  readonly campaign: V1Campaign;
+  readonly transport: CloudCampaignTransport;
+  readonly now?: () => Date;
+  readonly knownSceneKeys?: readonly string[];
+  readonly knownAssetIds?: readonly string[];
+}): Promise<SyncCampaignToCloudResult> {
   const { repositories, campaign, transport } = input;
   const existing = await transport.fetchManifest(campaign.id);
   const existingScenes = new Map((existing?.scenes ?? []).map((scene) => [scene.key, scene]));
   const existingAssets = new Map((existing?.assets ?? []).map((asset) => [asset.id, asset]));
+  const knownSceneKeys = input.knownSceneKeys ? new Set(input.knownSceneKeys) : null;
+  const knownAssetIds = input.knownAssetIds ? new Set(input.knownAssetIds) : null;
   const records = await repositories.listScenes(campaign.id);
-  const assetIds = collectAssetIds(records);
-  const assetFiles = new Map<string, File>();
-  await Promise.all(assetIds.map(async (assetId) => {
-    const file = await repositories.getAsset(assetId);
-    if (!file) throw new Error(`Campaign '${campaign.name}' is missing referenced asset '${assetId}'`);
-    assetFiles.set(assetId, file);
-  }));
+  const sceneDocuments = new Map<string, V1Scene>();
+  const manifestScenes: CloudSceneEntry[] = [];
+  const scenesToPush = new Map<string, Uint8Array>();
+  let pulledRemoteChanges = false;
 
-  const scenes: CloudSceneEntry[] = [];
   for (const record of records) {
-    const bytes = encodeV1Scene(record.scene);
     const existingScene = existingScenes.get(record.key);
     if (existingScene && existingScene.version > record.scene.version) {
-      throw new Error(
-        `Scene '${existingScene.name}' has newer cloud changes (version ${existingScene.version}) than local version ${record.scene.version}. Pull the cloud changes before syncing.`
-      );
+      const remoteBytes = await transport.fetchScene(campaign.id, record.key);
+      const remoteScene = decodeV1Scene(remoteBytes);
+      if (remoteScene.id !== record.key) throw new Error(`Cloud scene '${record.key}' is internally inconsistent`);
+      if (remoteScene.version > record.scene.version) {
+        const saved = await repositories.putRestoredScene({ key: record.key, campaignId: campaign.id, scene: remoteScene });
+        if (saved) pulledRemoteChanges = true;
+        if (existingScene.assetVisibility) {
+          await repositories.putSceneMetadata(record.key, { assetVisibility: existingScene.assetVisibility });
+        }
+        sceneDocuments.set(record.key, remoteScene);
+        manifestScenes.push(sceneEntryFor(remoteScene, remoteBytes.byteLength, existingScene.assetVisibility));
+        continue;
+      }
     }
+    const bytes = encodeV1Scene(record.scene);
+    sceneDocuments.set(record.key, record.scene);
     if (!existingScene || existingScene.version !== record.scene.version || existingScene.size !== bytes.byteLength) {
-      await transport.putScene(campaign.id, record.key, bytes);
+      scenesToPush.set(record.key, bytes);
     }
     const metadata = await repositories.getSceneMetadata(record.key);
-    scenes.push(metadata?.assetVisibility && Object.keys(metadata.assetVisibility).length > 0
-      ? {
-          key: record.key,
-          name: record.scene.name,
-          version: record.scene.version,
-          size: bytes.byteLength,
-          assetVisibility: metadata.assetVisibility,
-        }
-      : {
-          key: record.key,
-          name: record.scene.name,
-          version: record.scene.version,
-          size: bytes.byteLength,
-        });
+    const assetVisibility = metadata?.assetVisibility && Object.keys(metadata.assetVisibility).length > 0
+      ? metadata.assetVisibility
+      : undefined;
+    manifestScenes.push(sceneEntryFor(record.scene, bytes.byteLength, assetVisibility));
   }
 
-  const assets: CloudAssetEntry[] = [];
-  for (const assetId of assetIds) {
-    const file = assetFiles.get(assetId)!;
-    const contentType = file.type || "application/octet-stream";
-    const existingAsset = existingAssets.get(assetId);
-    if (!existingAsset || existingAsset.size !== file.size || existingAsset.contentType !== contentType) {
-      await transport.uploadAsset(campaign.id, assetId, file);
+  for (const existingScene of existing?.scenes ?? []) {
+    if (sceneDocuments.has(existingScene.key)) continue;
+    // A remote scene missing locally is a local deletion only when it was part of the last
+    // known synced baseline. Otherwise it was created remotely (for example by MCP) and
+    // must be preserved and downloaded instead of deleted.
+    if (knownSceneKeys?.has(existingScene.key)) continue;
+    const remoteBytes = await transport.fetchScene(campaign.id, existingScene.key);
+    const remoteScene = decodeV1Scene(remoteBytes);
+    if (remoteScene.id !== existingScene.key) throw new Error(`Cloud scene '${existingScene.key}' is internally inconsistent`);
+    const saved = await repositories.putRestoredScene({ key: existingScene.key, campaignId: campaign.id, scene: remoteScene });
+    if (saved) pulledRemoteChanges = true;
+    if (existingScene.assetVisibility) {
+      await repositories.putSceneMetadata(existingScene.key, { assetVisibility: existingScene.assetVisibility });
     }
-    assets.push({
-      id: assetId,
-      key: campaignAssetKey(assetId),
-      contentType,
-      size: file.size,
-      ...(file.name.trim() ? { name: file.name.trim() } : {}),
-    });
+    sceneDocuments.set(existingScene.key, remoteScene);
+    manifestScenes.push(sceneEntryFor(remoteScene, remoteBytes.byteLength, existingScene.assetVisibility));
+  }
+
+  const assetIds = new Set<string>();
+  for (const scene of sceneDocuments.values()) {
+    for (const assetId of collectSceneAssetIds(scene)) assetIds.add(assetId);
+  }
+  for (const existingAsset of existing?.assets ?? []) {
+    if (assetIds.has(existingAsset.id)) continue;
+    if (knownAssetIds?.has(existingAsset.id)) continue;
+    assetIds.add(existingAsset.id);
+  }
+
+  const manifestAssets: CloudAssetEntry[] = [];
+  const assetFiles = new Map<string, File>();
+  const assetIdsToUpload: string[] = [];
+  for (const assetId of assetIds) {
+    const localFile = await repositories.getAsset(assetId);
+    const existingAsset = existingAssets.get(assetId);
+    if (localFile) {
+      const contentType = localFile.type || "application/octet-stream";
+      assetFiles.set(assetId, localFile);
+      if (!existingAsset || existingAsset.size !== localFile.size || existingAsset.contentType !== contentType) {
+        assetIdsToUpload.push(assetId);
+      }
+      manifestAssets.push({
+        id: assetId,
+        key: campaignAssetKey(assetId),
+        contentType,
+        size: localFile.size,
+        ...(localFile.name.trim() ? { name: localFile.name.trim() } : {}),
+      });
+      continue;
+    }
+    if (!existingAsset) {
+      throw new Error(`Campaign '${campaign.name}' is missing referenced asset '${assetId}'`);
+    }
+    const downloaded = await transport.fetchAsset(campaign.id, existingAsset.key);
+    const file = new File(
+      [Uint8Array.from(downloaded.bytes)],
+      cloudAssetFileName(assetId, downloaded.contentType, existingAsset.name),
+      { type: downloaded.contentType }
+    );
+    await repositories.putAsset(assetId, file);
+    pulledRemoteChanges = true;
+    manifestAssets.push(existingAsset);
+  }
+
+  for (const [sceneKey, bytes] of scenesToPush) {
+    await transport.putScene(campaign.id, sceneKey, bytes);
+  }
+  for (const assetId of assetIdsToUpload) {
+    await transport.uploadAsset(campaign.id, assetId, assetFiles.get(assetId)!);
   }
 
   const manifest: CloudCampaignManifest = {
     schema: CLOUD_MANIFEST_SCHEMA,
     campaign: { id: campaign.id, name: campaign.name },
     updatedAt: (input.now ?? (() => new Date()))().toISOString(),
-    scenes,
-    assets,
+    scenes: manifestScenes,
+    assets: manifestAssets,
   };
-  await transport.putManifest(campaign.id, manifest);
-  return manifest;
+  await transport.putManifest(campaign.id, manifest, {
+    expectedUpdatedAt: existing?.updatedAt ?? null,
+  });
+  return { manifest, pulledRemoteChanges };
+}
+
+function sceneEntryFor(
+  scene: V1Scene,
+  size: number,
+  assetVisibility: Readonly<Record<string, boolean>> | undefined
+): CloudSceneEntry {
+  return assetVisibility && Object.keys(assetVisibility).length > 0
+    ? {
+        key: scene.id,
+        name: scene.name,
+        version: scene.version,
+        size,
+        assetVisibility,
+      }
+    : {
+        key: scene.id,
+        name: scene.name,
+        version: scene.version,
+        size,
+      };
 }
 
 export async function deleteCampaignFromCloud(
@@ -175,6 +285,8 @@ export async function pullCampaignFromCloud(input: {
     scenesUpdated,
     assetsDownloaded,
     updatedAt: manifest.updatedAt,
+    sceneKeys: manifest.scenes.map((scene) => scene.key),
+    assetIds: manifest.assets.map((asset) => asset.id),
   };
 }
 
@@ -247,21 +359,6 @@ function collectSceneAssetIds(scene: V1SceneRecord["scene"]): string[] {
       if (seen.has(assetId)) continue;
       seen.add(assetId);
       ids.push(assetId);
-    }
-  }
-  return ids;
-}
-
-function collectAssetIds(records: readonly V1SceneRecord[]): string[] {
-  const ids: string[] = [];
-  const seen = new Set<string>();
-  for (const record of records) {
-    for (const layer of record.scene.layers) {
-      for (const assetId of Object.keys(layer.assetLayer?.assets ?? {})) {
-        if (seen.has(assetId)) continue;
-        seen.add(assetId);
-        ids.push(assetId);
-      }
     }
   }
   return ids;

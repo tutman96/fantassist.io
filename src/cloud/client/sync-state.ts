@@ -3,6 +3,8 @@ import localforage from "localforage";
 export interface CampaignCloudSyncEntry {
   readonly enabled: boolean;
   readonly lastSyncedAt?: string;
+  readonly syncedSceneKeys?: readonly string[];
+  readonly syncedAssetIds?: readonly string[];
 }
 
 export type CampaignCloudSyncState = Readonly<Record<string, CampaignCloudSyncEntry>>;
@@ -34,11 +36,26 @@ function sanitizeSyncState(value: unknown): CampaignCloudSyncState {
   const output: Record<string, CampaignCloudSyncEntry> = {};
   for (const [campaignId, entry] of Object.entries(value)) {
     if (typeof entry !== "object" || entry === null || Array.isArray(entry)) continue;
-    const candidate = entry as { readonly enabled?: unknown; readonly lastSyncedAt?: unknown };
+    const candidate = entry as {
+      readonly enabled?: unknown;
+      readonly lastSyncedAt?: unknown;
+      readonly syncedSceneKeys?: unknown;
+      readonly syncedAssetIds?: unknown;
+    };
     if (typeof candidate.enabled !== "boolean") continue;
-    output[campaignId] = typeof candidate.lastSyncedAt === "string"
-      ? { enabled: candidate.enabled, lastSyncedAt: candidate.lastSyncedAt }
-      : { enabled: candidate.enabled };
+    const syncedSceneKeys = sanitizeIdList(candidate.syncedSceneKeys);
+    const syncedAssetIds = sanitizeIdList(candidate.syncedAssetIds);
+    output[campaignId] = {
+      enabled: candidate.enabled,
+      ...(typeof candidate.lastSyncedAt === "string" ? { lastSyncedAt: candidate.lastSyncedAt } : {}),
+      ...(syncedSceneKeys ? { syncedSceneKeys } : {}),
+      ...(syncedAssetIds ? { syncedAssetIds } : {}),
+    };
   }
   return output;
+}
+
+function sanitizeIdList(value: unknown): readonly string[] | undefined {
+  if (!Array.isArray(value)) return undefined;
+  return value.filter((item): item is string => typeof item === "string");
 }
