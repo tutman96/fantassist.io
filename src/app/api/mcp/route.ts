@@ -1,4 +1,4 @@
-import type { AuthInfo } from "@modelcontextprotocol/server";
+import type { AuthInfo, McpServer } from "@modelcontextprotocol/server";
 import { createMcpHandler, getPublicOrigin, withMcpAuth } from "mcp-handler";
 import { z } from "zod";
 
@@ -14,15 +14,30 @@ import {
   resolveToolImage,
   updateCloudSceneAssetTransform,
 } from "@/cloud/server/scene-editing";
+import {
+  addCloudSceneEffect,
+  addCloudSceneFogPolygon,
+  addCloudSceneLight,
+  addCloudSceneWall,
+  removeCloudSceneEffect,
+  removeCloudSceneFogPolygon,
+  removeCloudSceneLight,
+  removeCloudSceneWall,
+  updateCloudSceneEffect,
+  updateCloudSceneFogPolygon,
+  updateCloudSceneLight,
+  updateCloudSceneWall,
+} from "@/cloud/server/scene-overlays";
 import { renderCloudScenePreview } from "@/cloud/server/scene-preview";
 
 export const runtime = "nodejs";
 export const maxDuration = 60;
 
 const SERVER_INSTRUCTIONS = [
-  "Fantassist is a virtual tabletop. Campaigns contain scenes rendered onto a physical player table. Scene positions and sizes are measured in table grid units (normally 1 unit = 1 grid square).",
-  "Asset transforms: x and y are the top-left corner of the image's unrotated bounding box in grid units (x increases right, y increases down); width and height are in grid units; rotation is clockwise degrees around the image center. Keep the width:height ratio equal to the image's pixel aspect ratio to avoid stretching.",
-  "Typical workflow: list_campaigns -> get_scene -> optionally generate an image -> add_scene_asset or create_scene -> update_scene_asset to fine-tune placement -> get_scene_preview to inspect the result. Use sceneKey values exactly as returned by list_campaigns, get_scene, or create_scene.",
+  "Fantassist is a virtual tabletop. Campaigns contain scenes rendered onto a physical player table. All scene geometry uses normal scene grid coordinates — NOT preview pixel coordinates: x increases right, y increases down, and 1 grid unit = one 5 ft × 5 ft square at table scale 1. Asset transforms and fog/wall/light/effect vertices all share this same scene coordinate space. Use `get_scene` to read `table.bounds` (the default visible table area in grid units), existing asset transforms, and existing overlay indexes before placing geometry; align fog, walls, lights, and effects to the placed map's coordinates.",
+  "Asset transforms: x and y are the top-left corner of the image's unrotated bounding box in grid units; width and height are in grid units; rotation is clockwise degrees around the image center. Keep the width:height ratio equal to the image's pixel aspect ratio to avoid stretching.",
+  "Typical workflow: list_campaigns -> get_scene -> optionally generate an image -> add_scene_asset or create_scene -> update_scene_asset to fine-tune placement -> add_fog_polygon/add_wall/add_light/add_effect to build lighting and atmosphere -> get_scene_preview to inspect the result. Use sceneKey values exactly as returned by list_campaigns, get_scene, or create_scene. Geometry tools return updated indexes, and get_scene_preview reflects the changes (use showGrid:false to see atmosphere clearly).",
+  "Scene geometry conventions: a rectangle from (x1,y1) to (x2,y2) uses vertices [{x:x1,y:y1},{x:x2,y:y1},{x:x2,y:y2},{x:x1,y:y2}]. `fog` polygons conceal/hide the map on the player table; `clear` polygons punch revealed holes through fog. Walls are open polylines that block light (at least 2 vertices; repeat the first point at the end to close a wall loop). Lights have a position in grid units and bright/dim radii in grid units (brightLightDistance <= dimLightDistance; one grid unit = 5 ft, so 20 ft = 4 units), with RGBA 0-255 color. Rain, embers, and cloud effects use polygon areas; wall-of-fire uses an open polyline path. Colors are integer RGB/RGBA channels 0-255. `visibleOnTable:false` keeps a fog/clear polygon or wall editor-only instead of showing it on the player table; default is true.",
   "Generating images for scene assets: do NOT rely on the phrase 'top-down' alone — image generators often interpret it as a 3/4 or high-angle view. Always include explicit orthographic overhead wording, for example: 'strict 100% orthographic top-down plan view, camera directly overhead pointing straight down along the vertical axis, flat 2D tactical battle map / architectural floor plan, only floors and the tops of objects are visible, walls shown only as thin top-down footprint lines with no vertical wall faces or inner wall surfaces.' Add explicit negative prompts: 'no perspective, no vanishing point, no isometric, no three-quarter or 3/4 view, no high-angle or tilted camera, no diorama, no 3D cutaway, no visible wall elevations or sides of objects, no room depth.' For battle maps, request a full-bleed flat overhead tactical map with even lighting and terrain filling the frame. Battle maps must be designed on a 5 ft x 5 ft square grid scale: make the composition width and height an exact whole number of 5-ft squares (for example 12 x 8 squares), align rooms, corridors, doors, columns, and terrain features to that 5-ft grid (standard doors about one 5-ft square wide, standard corridors about two squares wide), and keep walls and floor seams on 5-ft increments. Do NOT render any grid lines, squares, coordinates, rulers, labels, or text — Fantassist overlays its own grid. For placement in Fantassist, set the asset width and height in grid units so one 5-ft square equals one grid unit (a 12 x 8 square map uses width 12, height 8), preserving the image aspect ratio. For creatures or object tokens, request a single centered subject seen directly from above (only the top of the head and shoulders for creatures), flat 2D sprite on a plain transparent or solid background, no side profile or body; size tokens for the 5-ft grid (a Medium 1x1 creature fills one 5-ft square, a Large 2x2 creature spans two squares per side) and mention that grid occupancy in the prompt so the subject silhouette aligns to square cells. Always specify the target aspect ratio (for example 16:9 for a table-filling battle map or 1:1 for a token). Before uploading, check that walls, furniture, and creatures show only their tops, parallel lines do not converge, no vertical faces are visible, and the map scale reads as 5 ft per grid square; if not, regenerate using the explicit overhead wording, 5-ft grid scale, and negative constraints.",
   "Adding an image: provide exactly one of imageBase64 (raw base64 or a data: URL, 3 MB limit) or imageUrl (a public HTTPS URL, 20 MB limit).",
   "Deep links: tool results include a `url` field linking directly to the relevant Fantassist scene or campaign, plus an MCP resource_link when a specific scene is involved. After creating or editing a scene, image, or transform, always give the user the returned scene `url` as a clickable 'Open in Fantassist' link so they can review and navigate to the change directly. Use the exact URL returned by the tool.",
@@ -71,7 +86,7 @@ const handler = createMcpHandler((server) => {
     "get_scene",
     {
       title: "Get scene",
-      description: "Get a cloud-synced scene's current state: version, table settings, layers, and asset layers' images with their asset ids, names, intrinsic pixel sizes, transforms (x, y, width, height, rotation), and visibility. Use this before editing a scene to discover layer ids and asset ids.",
+      description: "Get a cloud-synced scene's current state: version, table settings and default table bounds (all coordinates in normal scene grid units, 1 unit = 5 ft, never preview pixels), every layer, asset-layer images, fog/clear polygons, walls, lights, and effects with their ids/indexes, transforms, vertices, and parameters. Use this before editing to discover layer ids, asset ids, and overlay indexes.",
       inputSchema: z.object({
         sceneKey: z.string().describe("Scene key from list_campaigns or create_scene, in campaignId/sceneId format."),
       }),
@@ -314,6 +329,7 @@ const handler = createMcpHandler((server) => {
       }
     }
   );
+  registerOverlayTools(server);
 }, {
   serverInfo: {
     name: "Fantassist",
@@ -321,6 +337,465 @@ const handler = createMcpHandler((server) => {
   },
   instructions: SERVER_INSTRUCTIONS,
 });
+
+const scenePointSchema = z.object({
+  x: z.number().describe("Scene grid x coordinate in grid units (1 unit = 5 ft). Not preview pixels."),
+  y: z.number().describe("Scene grid y coordinate in grid units (1 unit = 5 ft). Not preview pixels."),
+});
+
+const sceneVerticesSchema = z.array(scenePointSchema).describe(
+  "Vertices in normal scene grid coordinates (x right, y down; 1 unit = 5 ft). Use the same coordinate space as asset transforms, not preview pixels. A rectangle from (x1,y1) to (x2,y2) is [{x:x1,y:y1},{x:x2,y:y1},{x:x2,y:y2},{x:x1,y:y2}]."
+);
+
+const rgbColorSchema = z.object({
+  r: z.number().int().min(0).max(255),
+  g: z.number().int().min(0).max(255),
+  b: z.number().int().min(0).max(255),
+});
+
+const rgbaColorSchema = rgbColorSchema.extend({
+  a: z.number().int().min(0).max(255).optional().describe("Alpha/energy from 0 to 255. Defaults to 255."),
+});
+
+const effectParamSchemas = {
+  density: z.number().optional().describe("Particle emission density per grid² per second. Ranges: rain 0.1-8, embers 0.1-6."),
+  speed: z.number().optional().describe("Animation speed. Ranges: rain 0.5-24, embers 0.25-4, cloud 0.02-2.5, wall-of-fire 0.5-6."),
+  dropSize: z.number().optional().describe("Rain drop size in grid units, 0.05-2. Default 0.3."),
+  particleSize: z.number().optional().describe("Embers spark size in grid units, 0.03-0.5. Default 0.12."),
+  coverage: z.number().optional().describe("Cloud coverage fraction 0-1. Default 0.58."),
+  scale: z.number().optional().describe("Cloud turbulence scale in grid units, 0.25-12. Default 3."),
+  turbulence: z.number().optional().describe("Turbulence fraction 0-1. Defaults: cloud 0.65, wall-of-fire 0.78."),
+  width: z.number().optional().describe("Wall of Fire thickness in grid units, 0.1-6. Default 1.2."),
+  intensity: z.number().optional().describe("Wall of Fire intensity 0-1. Default 0.86."),
+};
+
+const writeLayerIdSchema = z.string().optional();
+
+function registerOverlayTools(server: McpServer): void {
+  const writeAnnotations = {
+    readOnlyHint: false,
+    destructiveHint: false,
+    idempotentHint: false,
+    openWorldHint: false,
+  } as const;
+  const removeAnnotations = {
+    readOnlyHint: false,
+    destructiveHint: true,
+    idempotentHint: true,
+    openWorldHint: false,
+  } as const;
+
+  server.registerTool(
+    "add_fog_polygon",
+    {
+      title: "Add fog or clear-fog polygon",
+      description: "Add a polygon to a scene's fog layer using normal scene grid coordinates (same coordinate space as asset transforms, NOT preview pixels; 1 unit = 5 ft). collection 'fog' conceals/hides the map with fog; collection 'clear' punches a revealed hole through fog. Creates a Fog layer automatically if none exists. Requires the campaigns:write scope.",
+      inputSchema: z.object({
+        sceneKey: z.string().describe("Scene key from list_campaigns, get_scene, or create_scene."),
+        collection: z.enum(["fog", "clear"]).describe("'fog' hides/conceals the area; 'clear' reveals a hole through fog."),
+        vertices: sceneVerticesSchema,
+        visibleOnTable: z.boolean().optional().describe("Whether this polygon renders on the player table. Defaults to true."),
+        layerId: writeLayerIdSchema.describe("Optional fog layer id from get_scene; defaults to the first fog layer."),
+        index: z.number().int().optional().describe("Optional insertion index within the collection."),
+      }),
+      annotations: writeAnnotations,
+    },
+    async (args, ctx) => {
+      const auth = overlayWriteAuth(ctx);
+      if ("isError" in auth) return auth;
+      try {
+        const result = await addCloudSceneFogPolygon({
+          store: createVercelBlobStore(),
+          userId: auth.userId,
+          sceneKey: args.sceneKey,
+          collection: args.collection,
+          vertices: args.vertices,
+          visibleOnTable: args.visibleOnTable,
+          layerId: args.layerId,
+          index: args.index,
+        });
+        return sceneActionResult(ctx, result);
+      } catch (error) {
+        return toolError(error);
+      }
+    }
+  );
+
+  server.registerTool(
+    "update_fog_polygon",
+    {
+      title: "Update fog or clear-fog polygon",
+      description: "Update the vertices and/or player-table visibility of an existing fog or clear-fog polygon. Coordinates are normal scene grid units (1 unit = 5 ft), not preview pixels. Only provided fields change. Requires the campaigns:write scope.",
+      inputSchema: z.object({
+        sceneKey: z.string(),
+        collection: z.enum(["fog", "clear"]),
+        polygonIndex: z.number().int().describe("Polygon index from get_scene."),
+        layerId: writeLayerIdSchema.describe("Optional fog layer id; defaults to the first fog layer."),
+        vertices: sceneVerticesSchema.optional(),
+        visibleOnTable: z.boolean().optional(),
+      }),
+      annotations: { ...writeAnnotations, idempotentHint: true },
+    },
+    async (args, ctx) => {
+      const auth = overlayWriteAuth(ctx);
+      if ("isError" in auth) return auth;
+      try {
+        const result = await updateCloudSceneFogPolygon({
+          store: createVercelBlobStore(),
+          userId: auth.userId,
+          ...args,
+        });
+        return sceneActionResult(ctx, result);
+      } catch (error) {
+        return toolError(error);
+      }
+    }
+  );
+
+  server.registerTool(
+    "remove_fog_polygon",
+    {
+      title: "Remove fog or clear-fog polygon",
+      description: "Remove a fog or clear-fog polygon by index from a fog layer. Requires the campaigns:write scope.",
+      inputSchema: z.object({
+        sceneKey: z.string(),
+        collection: z.enum(["fog", "clear"]),
+        polygonIndex: z.number().int(),
+        layerId: writeLayerIdSchema.describe("Optional fog layer id; defaults to the first fog layer."),
+      }),
+      annotations: removeAnnotations,
+    },
+    async (args, ctx) => {
+      const auth = overlayWriteAuth(ctx);
+      if ("isError" in auth) return auth;
+      try {
+        const result = await removeCloudSceneFogPolygon({
+          store: createVercelBlobStore(),
+          userId: auth.userId,
+          ...args,
+        });
+        return sceneActionResult(ctx, result);
+      } catch (error) {
+        return toolError(error);
+      }
+    }
+  );
+
+  server.registerTool(
+    "add_wall",
+    {
+      title: "Add light-blocking wall",
+      description: "Add a light-blocking wall to a scene's fog layer using normal scene grid coordinates (1 unit = 5 ft, same as asset transforms, NOT preview pixels). Walls are open polylines: consecutive vertices form wall segments, and repeating the first point at the end closes a wall loop. Walls block light rays from nearby lights. Creates a Fog layer automatically if none exists. Requires the campaigns:write scope.",
+      inputSchema: z.object({
+        sceneKey: z.string(),
+        vertices: sceneVerticesSchema.describe("Wall polyline vertices in scene grid units. At least two points; repeat the first point at the end to close a loop."),
+        visibleOnTable: z.boolean().optional().describe("Whether this wall is visible on the player table. Defaults to true."),
+        layerId: writeLayerIdSchema.describe("Optional fog layer id; defaults to the first fog layer."),
+        index: z.number().int().optional().describe("Optional insertion index."),
+      }),
+      annotations: writeAnnotations,
+    },
+    async (args, ctx) => {
+      const auth = overlayWriteAuth(ctx);
+      if ("isError" in auth) return auth;
+      try {
+        const result = await addCloudSceneWall({
+          store: createVercelBlobStore(),
+          userId: auth.userId,
+          sceneKey: args.sceneKey,
+          vertices: args.vertices,
+          visibleOnTable: args.visibleOnTable,
+          layerId: args.layerId,
+          index: args.index,
+        });
+        return sceneActionResult(ctx, result);
+      } catch (error) {
+        return toolError(error);
+      }
+    }
+  );
+
+  server.registerTool(
+    "update_wall",
+    {
+      title: "Update wall",
+      description: "Update an existing wall polyline's vertices and/or visibility. Coordinates are normal scene grid units (1 unit = 5 ft), not preview pixels. Repeat the first vertex at the end to close a loop. Requires the campaigns:write scope.",
+      inputSchema: z.object({
+        sceneKey: z.string(),
+        wallIndex: z.number().int().describe("Wall index from get_scene."),
+        layerId: writeLayerIdSchema.describe("Optional fog layer id; defaults to the first fog layer."),
+        vertices: sceneVerticesSchema.optional(),
+        visibleOnTable: z.boolean().optional(),
+      }),
+      annotations: { ...writeAnnotations, idempotentHint: true },
+    },
+    async (args, ctx) => {
+      const auth = overlayWriteAuth(ctx);
+      if ("isError" in auth) return auth;
+      try {
+        const result = await updateCloudSceneWall({
+          store: createVercelBlobStore(),
+          userId: auth.userId,
+          ...args,
+        });
+        return sceneActionResult(ctx, result);
+      } catch (error) {
+        return toolError(error);
+      }
+    }
+  );
+
+  server.registerTool(
+    "remove_wall",
+    {
+      title: "Remove wall",
+      description: "Remove a wall by index from a fog layer. Requires the campaigns:write scope.",
+      inputSchema: z.object({
+        sceneKey: z.string(),
+        wallIndex: z.number().int(),
+        layerId: writeLayerIdSchema.describe("Optional fog layer id; defaults to the first fog layer."),
+      }),
+      annotations: removeAnnotations,
+    },
+    async (args, ctx) => {
+      const auth = overlayWriteAuth(ctx);
+      if ("isError" in auth) return auth;
+      try {
+        const result = await removeCloudSceneWall({
+          store: createVercelBlobStore(),
+          userId: auth.userId,
+          ...args,
+        });
+        return sceneActionResult(ctx, result);
+      } catch (error) {
+        return toolError(error);
+      }
+    }
+  );
+
+  server.registerTool(
+    "add_light",
+    {
+      title: "Add light",
+      description: "Add a colored light source to a scene's fog layer. Position and light radii use normal scene grid units (1 unit = 5 ft, same as asset transforms, NOT preview pixels). brightLightDistance and dimLightDistance are in grid units and brightLightDistance must not exceed dimLightDistance; defaults are 4 and 8 units (20 ft and 40 ft). Color channels are integers 0-255; defaults to white. Creates a Fog layer automatically if none exists. Requires the campaigns:write scope.",
+      inputSchema: z.object({
+        sceneKey: z.string(),
+        position: scenePointSchema,
+        brightLightDistance: z.number().optional().describe("Bright light radius in grid units (1 unit = 5 ft). Default 4 (20 ft). Must be <= dimLightDistance."),
+        dimLightDistance: z.number().optional().describe("Dim light radius in grid units (1 unit = 5 ft). Default 8 (40 ft)."),
+        color: rgbaColorSchema.optional().describe("Light color/energy RGBA 0-255. Defaults to opaque white {r:255,g:255,b:255,a:255}."),
+        layerId: writeLayerIdSchema.describe("Optional fog layer id; defaults to the first fog layer."),
+        index: z.number().int().optional().describe("Optional insertion index."),
+      }),
+      annotations: writeAnnotations,
+    },
+    async (args, ctx) => {
+      const auth = overlayWriteAuth(ctx);
+      if ("isError" in auth) return auth;
+      try {
+        const result = await addCloudSceneLight({
+          store: createVercelBlobStore(),
+          userId: auth.userId,
+          sceneKey: args.sceneKey,
+          light: {
+            position: args.position,
+            brightLightDistance: args.brightLightDistance,
+            dimLightDistance: args.dimLightDistance,
+            color: args.color,
+          },
+          layerId: args.layerId,
+          index: args.index,
+        });
+        return sceneActionResult(ctx, result);
+      } catch (error) {
+        return toolError(error);
+      }
+    }
+  );
+
+  server.registerTool(
+    "update_light",
+    {
+      title: "Update light",
+      description: "Update an existing light's position, bright/dim radii, and/or color. Coordinates and radii are normal scene grid units (1 unit = 5 ft); brightLightDistance must not exceed dimLightDistance. Only provided fields change. Requires the campaigns:write scope.",
+      inputSchema: z.object({
+        sceneKey: z.string(),
+        lightIndex: z.number().int().describe("Light index from get_scene."),
+        layerId: writeLayerIdSchema.describe("Optional fog layer id; defaults to the first fog layer."),
+        position: scenePointSchema.optional(),
+        brightLightDistance: z.number().optional(),
+        dimLightDistance: z.number().optional(),
+        color: rgbaColorSchema.optional(),
+      }),
+      annotations: { ...writeAnnotations, idempotentHint: true },
+    },
+    async (args, ctx) => {
+      const auth = overlayWriteAuth(ctx);
+      if ("isError" in auth) return auth;
+      try {
+        const result = await updateCloudSceneLight({
+          store: createVercelBlobStore(),
+          userId: auth.userId,
+          ...args,
+        });
+        return sceneActionResult(ctx, result);
+      } catch (error) {
+        return toolError(error);
+      }
+    }
+  );
+
+  server.registerTool(
+    "remove_light",
+    {
+      title: "Remove light",
+      description: "Remove a light by index from a fog layer. Requires the campaigns:write scope.",
+      inputSchema: z.object({
+        sceneKey: z.string(),
+        lightIndex: z.number().int(),
+        layerId: writeLayerIdSchema.describe("Optional fog layer id; defaults to the first fog layer."),
+      }),
+      annotations: removeAnnotations,
+    },
+    async (args, ctx) => {
+      const auth = overlayWriteAuth(ctx);
+      if ("isError" in auth) return auth;
+      try {
+        const result = await removeCloudSceneLight({
+          store: createVercelBlobStore(),
+          userId: auth.userId,
+          ...args,
+        });
+        return sceneActionResult(ctx, result);
+      } catch (error) {
+        return toolError(error);
+      }
+    }
+  );
+
+  server.registerTool(
+    "add_effect",
+    {
+      title: "Add atmospheric effect",
+      description: "Add a procedural atmospheric effect to a scene's effects layer using normal scene grid coordinates (1 unit = 5 ft, same as asset transforms, NOT preview pixels). rain, embers, and cloud use a closed polygon area (at least 3 vertices); wall-of-fire uses an open polyline path (at least 2 vertices). Optional colors are integer RGB 0-255; opacity 0-1; seed is a uint32. Defaults: rain {color:166,211,255; opacity:0.2; density:3.5; speed:9; dropSize:0.3}; embers {color:255,113,42; opacity:0.78; density:1.6; speed:1.2; particleSize:0.12}; cloud {color:96,101,110; opacity:0.64; coverage:0.58; speed:0.18; scale:3; turbulence:0.65}; wall-of-fire {color:255,91,24; opacity:0.9; width:1.2; intensity:0.86; speed:1.3; turbulence:0.78}. Creates an Effects layer automatically if none exists. Requires the campaigns:write scope.",
+      inputSchema: z.object({
+        sceneKey: z.string(),
+        kind: z.enum(["rain", "embers", "cloud", "wall-of-fire"]).describe("Effect kind. rain/embers/cloud use polygon areas; wall-of-fire uses an open path."),
+        vertices: sceneVerticesSchema,
+        name: z.string().optional().describe("Effect display name. Defaults to the kind label."),
+        visible: z.boolean().optional().describe("Whether the effect is active/visible. Defaults to true."),
+        color: rgbColorSchema.optional().describe("RGB 0-255. Defaults depend on kind."),
+        opacity: z.number().optional().describe("Opacity 0-1."),
+        seed: z.number().int().min(0).max(4294967295).optional().describe("Deterministic animation seed (uint32). Random when omitted."),
+        ...effectParamSchemas,
+        layerId: writeLayerIdSchema.describe("Optional effects layer id; defaults to the first effects layer."),
+        index: z.number().int().optional().describe("Optional insertion index."),
+      }),
+      annotations: writeAnnotations,
+    },
+    async (args, ctx) => {
+      const auth = overlayWriteAuth(ctx);
+      if ("isError" in auth) return auth;
+      const { sceneKey, layerId, index, ...effect } = args;
+      try {
+        const result = await addCloudSceneEffect({
+          store: createVercelBlobStore(),
+          userId: auth.userId,
+          sceneKey,
+          effect,
+          layerId,
+          index,
+        });
+        return sceneActionResult(ctx, result);
+      } catch (error) {
+        return toolError(error);
+      }
+    }
+  );
+
+  server.registerTool(
+    "update_effect",
+    {
+      title: "Update atmospheric effect",
+      description: "Update an existing effect by effectId. The effect kind cannot change; remove and recreate to change kinds. Vertices/coordinates are normal scene grid units (1 unit = 5 ft), not preview pixels. Only provided fields change; cloud presets can be applied with smoke {color:96,101,110; opacity:0.64; coverage:0.58; speed:0.18; scale:3; turbulence:0.65}, poison {color:91,166,82; opacity:0.58; coverage:0.55; speed:0.12; scale:2.5; turbulence:0.8}, mist {color:190,207,218; opacity:0.34; coverage:0.72; speed:0.08; scale:5; turbulence:0.35}, or dust {color:171,128,84; opacity:0.5; coverage:0.5; speed:0.3; scale:3.5; turbulence:0.55}. Requires the campaigns:write scope.",
+      inputSchema: z.object({
+        sceneKey: z.string(),
+        effectId: z.string().describe("Effect id from get_scene."),
+        layerId: writeLayerIdSchema.describe("Optional effects layer id; searches effects layers when omitted."),
+        name: z.string().optional(),
+        visible: z.boolean().optional(),
+        vertices: sceneVerticesSchema.optional(),
+        color: rgbColorSchema.optional(),
+        opacity: z.number().optional(),
+        seed: z.number().int().min(0).max(4294967295).optional(),
+        ...effectParamSchemas,
+      }),
+      annotations: { ...writeAnnotations, idempotentHint: true },
+    },
+    async (args, ctx) => {
+      const auth = overlayWriteAuth(ctx);
+      if ("isError" in auth) return auth;
+      const { sceneKey, effectId, layerId, ...update } = args;
+      try {
+        const result = await updateCloudSceneEffect({
+          store: createVercelBlobStore(),
+          userId: auth.userId,
+          sceneKey,
+          effectId,
+          layerId,
+          update,
+        });
+        return sceneActionResult(ctx, result);
+      } catch (error) {
+        return toolError(error);
+      }
+    }
+  );
+
+  server.registerTool(
+    "remove_effect",
+    {
+      title: "Remove atmospheric effect",
+      description: "Remove an effect by effectId from an effects layer. Requires the campaigns:write scope.",
+      inputSchema: z.object({
+        sceneKey: z.string(),
+        effectId: z.string(),
+        layerId: writeLayerIdSchema.describe("Optional effects layer id; searches effects layers when omitted."),
+      }),
+      annotations: removeAnnotations,
+    },
+    async (args, ctx) => {
+      const auth = overlayWriteAuth(ctx);
+      if ("isError" in auth) return auth;
+      try {
+        const result = await removeCloudSceneEffect({
+          store: createVercelBlobStore(),
+          userId: auth.userId,
+          ...args,
+        });
+        return sceneActionResult(ctx, result);
+      } catch (error) {
+        return toolError(error);
+      }
+    }
+  );
+}
+
+function overlayWriteAuth(ctx: { readonly http?: { readonly authInfo?: AuthInfo } }): { readonly userId: string } | ReturnType<typeof toolError> {
+  const userId = readUserId(ctx);
+  if (!userId) return toolError("Cloud sync authentication is required.");
+  const scopeError = requireWriteScope(ctx);
+  if (scopeError) return scopeError;
+  return { userId };
+}
+
+function sceneActionResult<T extends { readonly scene: { readonly campaignId: string; readonly sceneKey: string; readonly sceneName: string } }>(
+  ctx: { readonly http?: { readonly req?: Request } },
+  result: T
+) {
+  const links = sceneLinks(ctx, result.scene);
+  return jsonResult({ ...result, scene: links.scene, ...links.fields }, links.resourceLinks);
+}
 
 function readUserId(ctx: { readonly http?: { readonly authInfo?: AuthInfo } }): string | null {
   const userId = ctx.http?.authInfo?.extra?.userId;

@@ -8,25 +8,38 @@ Accepted.
 
 Fantassist Cloud stores campaign snapshots in Vercel Blob. AI harnesses such as Claude, ChatGPT, and OpenCode can connect to remote Model Context Protocol (MCP) servers over Streamable HTTP. We want them to authenticate through Fantassist's existing passkey accounts rather than static API keys, and we want scene-editing tools to build on the same authorization boundary.
 
-The current MCP capabilities cover campaign listing, scene previews, scene creation, and image edits in asset layers. Walls, lights, effects, visibility, and other layer operations are planned on top of the same authorization and storage boundary.
+The current MCP capabilities cover campaign listing, scene previews, scene creation, image edits in asset layers, and fog/clear-fog polygons, light-blocking walls, lights, and atmospheric effects. Layer visibility/name management and other layer operations remain planned on top of the same authorization and storage boundary.
 
 ## Decision
 
 ### MCP endpoint
 
-`/api/mcp` is handled with `mcp-handler` (`createMcpHandler` + `withMcpAuth`). The handler serves the current stateless MCP specification and falls back to stateless 2025-era Streamable HTTP through the same endpoint. `withMcpAuth` verifies bearer tokens and returns RFC 9728-compliant `401`/`403` challenges pointing at `/.well-known/oauth-protected-resource`. The endpoint requires `campaigns:read`; write tools additionally require `campaigns:write` and return a clear scope error when the token lacks it. The server advertises two scopes: `campaigns:read` (list, inspect, preview) and `campaigns:write` (create scenes, upload scene images, edit asset transforms). Requesting `campaigns:write` implies `campaigns:read`.
+`/api/mcp` is handled with `mcp-handler` (`createMcpHandler` + `withMcpAuth`). The handler serves the current stateless MCP specification and falls back to stateless 2025-era Streamable HTTP through the same endpoint. `withMcpAuth` verifies bearer tokens and returns RFC 9728-compliant `401`/`403` challenges pointing at `/.well-known/oauth-protected-resource`. The endpoint requires `campaigns:read`; write tools additionally require `campaigns:write` and return a clear scope error when the token lacks it. The server advertises two scopes: `campaigns:read` (list, inspect, preview) and `campaigns:write` (create scenes, upload scene images, edit asset transforms, and edit fog, walls, lights, and effects). Requesting `campaigns:write` implies `campaigns:read`. The geometry tools intentionally reuse `campaigns:write` rather than introducing a new scope.
 
 `list_campaigns` returns campaign IDs, names, scene counts, scene names/keys/versions, and update timestamps for cloud-synced campaigns belonging to the token's user.
 
 `get_scene_preview` renders a cloud-synced scene through the shared headless output renderer (the same render plan, vgpu executor, and WGSL shaders as the editor/table/headless CLI) and returns the PNG as MCP image content plus a small JSON metadata text block. It accepts `sceneKey`, an optional `resolution` (`WIDTHxHEIGHT`, default `1920x1080`, max `3840x2160`), and an optional `showGrid` boolean. When `showGrid` is omitted, the scene's table grid setting is used. Cloud scene protobuf bytes, asset-visibility metadata, and referenced image assets are fetched from the user's Blob storage; image assets are decoded to RGBA textures server-side and video/non-image assets fall back to the deterministic placeholder texture. The tool reads `ctx.http.authInfo.extra.userId`, which is populated only from a verified Fantassist OAuth access token.
 
-`get_scene` returns the scene version, table settings, layers, and asset details including ids, names, intrinsic pixel sizes, transforms, and visibility.
+`get_scene` returns the scene version, table settings (including `gridUnitFeet: 5` and the default visible `table.bounds`), layers, asset details, fog/clear-fog polygons, walls, lights (grid distances plus derived feet radii), and effects with their ids/indexes, vertices, and parameters.
 
 `create_scene` creates a blank V1 scene (version 0) in a cloud-synced campaign using the same blank-scene shape as the editor and appends it to the campaign manifest.
 
 `add_scene_asset` accepts exactly one of `imageBase64` (raw base64 or data URL, capped at 3 MB to stay within serverless request limits) or `imageUrl` (public HTTPS URL, SSRF-checked by DNS resolution, capped at 20 MB). Images are decoded/validated with sharp to determine real dimensions and format, uploaded to the campaign asset prefix, and inserted into an asset layer (the scene's first asset layer or a newly created one). Transforms use table grid units: `x`/`y` are the top-left corner of the unrotated image, `width`/`height` are grid-unit dimensions, and `rotation` is clockwise degrees around the image center. Omitted position centers the image on the visible table; omitted size fits about half the table height and at most 60% of table width while preserving pixel aspect ratio. Asset names are stored on the cloud manifest's asset entry and restored as local file names during pull.
 
 `update_scene_asset` changes any provided subset of `x`, `y`, `width`, `height`, and `rotation` for an existing asset, preserving the other values and the scene's asset-visibility metadata.
+
+#### Scene geometry coordinate system
+
+All overlay geometry uses the same **normal scene grid coordinate space** as asset transforms, never preview pixel coordinates: `x` increases right, `y` increases down, and one grid unit is one 5 ft × 5 ft square at table scale 1 (the preview renderer's resolution only changes pixel density and never defines geometry coordinates). `get_scene` exposes `table.bounds` in grid units for the default visible table area and existing asset transforms so the model can align fog/walls/lights/effects to the placed map. A rectangle from `(x1,y1)` to `(x2,y2)` is documented as four vertices in order.
+
+Geometry write tools (all behind `campaigns:write`):
+
+- Fog: `add_fog_polygon`, `update_fog_polygon`, `remove_fog_polygon` operate on the fog layer's `fogPolygons` (`collection: "fog"`, conceal/hide map) or `fogClearPolygons` (`collection: "clear"`, reveal a hole through fog), with closed polygons of at least three grid points, optional `visibleOnTable`, and optional layer id/index.
+- Walls: `add_wall`, `update_wall`, `remove_wall` manipulate `obstructionPolygons` as open polylines of at least two distinct grid points (repeat the first point to close a loop), with optional `visibleOnTable`.
+- Lights: `add_light`, `update_light`, `remove_light` manipulate `lightSources` with position in grid units, `brightLightDistance <= dimLightDistance` in grid units (defaults 4/8 = 20/40 ft), and RGBA 0-255 color (white default). Results include derived feet radii.
+- Effects: `add_effect`, `update_effect`, `remove_effect` manipulate an effects layer (auto-created if absent). `rain`, `embers`, and `cloud` use closed polygon areas; `wall-of-fire` uses an open polyline path. Defaults and parameter ranges match the editor (`rain` 0.1-8 density / 0.5-24 speed / 0.05-2 drop size; `embers` 0.1-6 density / 0.25-4 speed / 0.03-0.5 particle size; `cloud` coverage 0-1 / speed 0.02-2.5 / scale 0.25-12 / turbulence 0-1; `wall-of-fire` width 0.1-6 / intensity 0-1 / speed 0.5-6 / turbulence 0-1). Effect kind is immutable on update.
+
+Each geometry mutation increments the V1 scene version, writes the protobuf scene, updates the manifest, and returns full scene state, affected indexes/ids, and scene deep links. Fog layers are auto-created when adding fog/walls/lights if absent; effects layers are auto-created when adding effects.
 
 Write tools increment the scene version, write the new scene blob, and save the campaign manifest. Because manifest saves delete stale blobs under the campaign prefix, preview caches are invalidated automatically by edits. Asset mutations currently use last-write semantics without an `expectedVersion` precondition; the editor surfaces versions changed underneath unsaved local edits as conflicts rather than silently merging.
 
@@ -68,6 +81,6 @@ MCP uses the same `BLOB_READ_WRITE_TOKEN`, `FANTASSIST_AUTH_SECRET`, and optiona
 - AI harnesses discover and authorize against `/api/mcp` without static credentials.
 - Passkey accounts remain the only identity; users are not asked for an email or password.
 - The MCP audience is the public HTTPS origin; `localhost` tokens do not work on preview/production.
-- Campaign listing, scene previews, scene creation, and asset-layer image editing are exposed. Wall, light, effect, and layer operations can add tools behind the same OAuth scope/token boundary.
+- Campaign listing, scene previews, scene creation, asset-layer image editing, and fog/wall/light/effect geometry editing are exposed behind `campaigns:read` / `campaigns:write`. Layer visibility/name management can still add tools on the same token boundary.
 - Preview rendering runs the shared Node headless renderer in the API function. On Linux serverless runtimes it uses a custom Dawn loader with the bundled vgpu Mesa lavapipe software renderer archive under `vendor/lavapipe`, extracted into `/tmp` on first use, plus bundled `libdrm`/`libudev`/`libvulkan` loader libraries exposed through `LD_LIBRARY_PATH`. Cold preview requests can take several seconds while that renderer initializes; the project uses Vercel's Performance function CPU tier to reduce render time. Rendered previews are cached in the campaign's Blob prefix keyed by scene version, asset manifest, resolution, and grid visibility, so repeated requests return the stored PNG immediately and cache entries are cleared as part of the normal stale-blob cleanup when the campaign syncs.
 - Token/client/code records live in Blob alongside cloud data and can be garbage-collected by TTL checks on use.

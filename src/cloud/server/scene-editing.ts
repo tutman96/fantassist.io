@@ -17,7 +17,14 @@ import {
 import { DEFAULT_DISPLAY, getTableBounds } from "../../engine/table-camera";
 import { createBlankV1SceneRecord } from "../../persistence/v1/scene-lifecycle";
 import { decodeV1Scene, encodeV1Scene } from "../../persistence/v1/scene-codec";
-import type { V1Asset, V1AssetLayer, V1Scene } from "../../persistence/v1/types";
+import type {
+  V1Asset,
+  V1AssetLayer,
+  V1Effect,
+  V1FogLayer,
+  V1Polygon,
+  V1Scene,
+} from "../../persistence/v1/types";
 import type { CloudBlobStore } from "./blob-store";
 import {
   getUserCloudCampaignManifest,
@@ -53,15 +60,17 @@ export interface CloudSceneState {
     readonly offset: { readonly x: number; readonly y: number };
     readonly scale: number;
     readonly displayGrid: boolean;
+    readonly gridUnitFeet: 5;
+    readonly bounds: {
+      readonly left: number;
+      readonly top: number;
+      readonly right: number;
+      readonly bottom: number;
+      readonly width: number;
+      readonly height: number;
+    };
   };
-  readonly layers: readonly {
-    readonly index: number;
-    readonly id: string;
-    readonly name: string;
-    readonly type: "assets" | "fog" | "effects";
-    readonly visible: boolean;
-    readonly assetIds?: readonly string[];
-  }[];
+  readonly layers: readonly CloudSceneLayerState[];
   readonly assets: readonly {
     readonly id: string;
     readonly name: string;
@@ -75,6 +84,70 @@ export interface CloudSceneState {
     readonly volume: V1Asset["volume"] | null;
   }[];
 }
+
+export interface CloudPolygonState {
+  readonly index: number;
+  readonly layerId: string;
+  readonly vertices: readonly { readonly x: number; readonly y: number }[];
+  readonly visibleOnTable: boolean;
+}
+
+export interface CloudLightState {
+  readonly index: number;
+  readonly layerId: string;
+  readonly position: { readonly x: number; readonly y: number };
+  readonly brightLightDistance: number;
+  readonly dimLightDistance: number;
+  readonly brightRadiusFeet: number;
+  readonly dimRadiusFeet: number;
+  readonly color: { readonly r: number; readonly g: number; readonly b: number; readonly a: number };
+}
+
+interface CloudEffectStateBase {
+  readonly layerId: string;
+  readonly id: string;
+  readonly name: string;
+  readonly visible: boolean;
+  readonly vertices: readonly { readonly x: number; readonly y: number }[];
+  readonly seed: number;
+  readonly color: { readonly r: number; readonly g: number; readonly b: number };
+  readonly opacity: number;
+}
+
+export type CloudEffectState =
+  | (CloudEffectStateBase & { readonly kind: "rain"; readonly density: number; readonly speed: number; readonly dropSize: number })
+  | (CloudEffectStateBase & { readonly kind: "embers"; readonly density: number; readonly speed: number; readonly particleSize: number })
+  | (CloudEffectStateBase & { readonly kind: "cloud"; readonly coverage: number; readonly speed: number; readonly scale: number; readonly turbulence: number })
+  | (CloudEffectStateBase & { readonly kind: "wall-of-fire"; readonly width: number; readonly intensity: number; readonly speed: number; readonly turbulence: number });
+
+export type CloudSceneLayerState =
+  | {
+      readonly index: number;
+      readonly id: string;
+      readonly name: string;
+      readonly type: "assets";
+      readonly visible: boolean;
+      readonly assetIds: readonly string[];
+    }
+  | {
+      readonly index: number;
+      readonly id: string;
+      readonly name: string;
+      readonly type: "fog";
+      readonly visible: boolean;
+      readonly fogPolygons: readonly CloudPolygonState[];
+      readonly fogClearPolygons: readonly CloudPolygonState[];
+      readonly walls: readonly CloudPolygonState[];
+      readonly lights: readonly CloudLightState[];
+    }
+  | {
+      readonly index: number;
+      readonly id: string;
+      readonly name: string;
+      readonly type: "effects";
+      readonly visible: boolean;
+      readonly effects: readonly CloudEffectState[];
+    };
 
 export async function resolveToolImage(input: {
   readonly imageBase64?: string;
@@ -126,11 +199,16 @@ export async function getCloudSceneState(
   userId: string,
   sceneKey: string
 ): Promise<CloudSceneState> {
-  const { manifest, sceneEntry, scene } = await loadScene(store, userId, sceneKey);
+  const { manifest, sceneEntry, scene } = await loadCloudScene(store, userId, sceneKey);
   const visibility = sceneEntry.assetVisibility ?? {};
   const manifestAssets = new Map(manifest.assets.map((asset) => [asset.id, asset]));
   const table = scene.table;
-  const layers = scene.layers.map((layer, index) => {
+  const tableBounds = getTableBounds({
+    originGrid: table?.offset,
+    scale: table?.scale,
+    displayGrid: table?.displayGrid ?? false,
+  }, DEFAULT_DISPLAY);
+  const layers: CloudSceneLayerState[] = scene.layers.map((layer, index) => {
     if (layer.assetLayer) {
       return {
         index,
@@ -142,7 +220,7 @@ export async function getCloudSceneState(
       };
     }
     if (layer.fogLayer) {
-      return { index, id: layer.fogLayer.id, name: layer.fogLayer.name, type: "fog" as const, visible: layer.fogLayer.visible };
+      return fogLayerState(layer.fogLayer, index);
     }
     return {
       index,
@@ -150,6 +228,10 @@ export async function getCloudSceneState(
       name: layer.effectsLayer?.name ?? "Effects",
       type: "effects" as const,
       visible: layer.effectsLayer?.visible ?? true,
+      effects: (layer.effectsLayer?.effects ?? []).flatMap((effect) => {
+        const projected = effectState(effect, layer.effectsLayer?.id ?? `layer-${index}`);
+        return projected ? [projected] : [];
+      }),
     };
   });
   const assets = scene.layers.flatMap((layer) => {
@@ -178,10 +260,108 @@ export async function getCloudSceneState(
       offset: { x: table?.offset?.x ?? 0, y: table?.offset?.y ?? 0 },
       scale: table?.scale ?? 1,
       displayGrid: table?.displayGrid ?? false,
+      gridUnitFeet: 5,
+      bounds: {
+        left: tableBounds.left,
+        top: tableBounds.top,
+        right: tableBounds.right,
+        bottom: tableBounds.bottom,
+        width: tableBounds.width,
+        height: tableBounds.height,
+      },
     },
     layers,
     assets,
   };
+}
+
+function fogLayerState(layer: V1FogLayer, index: number): CloudSceneLayerState {
+  const polygonState = (polygons: readonly V1Polygon[]): CloudPolygonState[] =>
+    polygons.map((polygon, polygonIndex) => ({
+      index: polygonIndex,
+      layerId: layer.id,
+      vertices: polygon.verticies.map((vertex) => ({ x: vertex.x, y: vertex.y })),
+      visibleOnTable: polygon.visibleOnTable,
+    }));
+  return {
+    index,
+    id: layer.id,
+    name: layer.name,
+    type: "fog",
+    visible: layer.visible,
+    fogPolygons: polygonState(layer.fogPolygons),
+    fogClearPolygons: polygonState(layer.fogClearPolygons),
+    walls: polygonState(layer.obstructionPolygons),
+    lights: layer.lightSources.map((light, lightIndex) => {
+      const bright = light.brightLightDistance;
+      const dim = light.dimLightDistance;
+      return {
+        index: lightIndex,
+        layerId: layer.id,
+        position: { x: light.position?.x ?? 0, y: light.position?.y ?? 0 },
+        brightLightDistance: bright,
+        dimLightDistance: dim,
+        brightRadiusFeet: roundFeet(bright),
+        dimRadiusFeet: roundFeet(dim),
+        color: {
+          r: light.color?.r ?? 255,
+          g: light.color?.g ?? 255,
+          b: light.color?.b ?? 255,
+          a: light.color?.a ?? 255,
+        },
+      };
+    }),
+  };
+}
+
+function effectState(effect: V1Effect, layerId: string): CloudEffectState | null {
+  const base = effect.rain ?? effect.embers ?? effect.cloud ?? effect.wallOfFire;
+  if (!base) return null;
+  const common = {
+    layerId,
+    id: base.id,
+    name: base.name,
+    visible: base.visible,
+    vertices: base.vertices.map((vertex) => ({ x: vertex.x, y: vertex.y })),
+    seed: base.seed,
+    color: {
+      r: base.color?.r ?? 255,
+      g: base.color?.g ?? 255,
+      b: base.color?.b ?? 255,
+    },
+    opacity: base.opacity,
+  };
+  if (effect.rain) {
+    return { ...common, kind: "rain", density: effect.rain.density, speed: effect.rain.speed, dropSize: effect.rain.dropSize };
+  }
+  if (effect.embers) {
+    return { ...common, kind: "embers", density: effect.embers.density, speed: effect.embers.speed, particleSize: effect.embers.particleSize };
+  }
+  if (effect.cloud) {
+    return {
+      ...common,
+      kind: "cloud",
+      coverage: effect.cloud.coverage,
+      speed: effect.cloud.speed,
+      scale: effect.cloud.scale,
+      turbulence: effect.cloud.turbulence,
+    };
+  }
+  if (effect.wallOfFire) {
+    return {
+      ...common,
+      kind: "wall-of-fire",
+      width: effect.wallOfFire.width,
+      intensity: effect.wallOfFire.intensity,
+      speed: effect.wallOfFire.speed,
+      turbulence: effect.wallOfFire.turbulence,
+    };
+  }
+  return null;
+}
+
+function roundFeet(gridDistance: number): number {
+  return Math.round(gridDistance * 5 * 10) / 10;
 }
 
 export async function createCloudScene(input: {
@@ -233,7 +413,7 @@ export async function addCloudSceneAsset(input: {
   readonly rotation?: number;
 }): Promise<{ readonly scene: CloudSceneState; readonly assetId: string; readonly layerId: string; readonly transform: NonNullable<V1Asset["transform"]> }> {
   const { store, userId, sceneKey, image } = input;
-  const { manifest, sceneEntry, scene } = await loadScene(store, userId, sceneKey);
+  const { manifest, sceneEntry, scene } = await loadCloudScene(store, userId, sceneKey);
   const campaignId = manifest.campaign.id;
   const assetId = `${campaignId}/${randomUUID()}`;
   const assetName = normalizeName(input.name ?? "Image asset", "Asset");
@@ -260,7 +440,7 @@ export async function addCloudSceneAsset(input: {
     ? { ...sceneEntry.assetVisibility, [assetId]: true }
     : undefined;
   try {
-    await persistSceneMutation(store, userId, manifest, nextScene, nextVisibility, [assetEntry]);
+    await persistCloudSceneMutation(store, userId, manifest, nextScene, nextVisibility, [assetEntry]);
   } catch (error) {
     await store.delete([assetPath]);
     throw error;
@@ -285,7 +465,7 @@ export async function updateCloudSceneAssetTransform(input: {
   readonly rotation?: number;
 }): Promise<{ readonly scene: CloudSceneState; readonly assetId: string; readonly transform: NonNullable<V1Asset["transform"]> }> {
   const { store, userId, sceneKey, assetId } = input;
-  const { manifest, sceneEntry, scene } = await loadScene(store, userId, sceneKey);
+  const { manifest, sceneEntry, scene } = await loadCloudScene(store, userId, sceneKey);
   const found = findAsset(scene, assetId);
   if (!found) throw new Error(`Unknown asset '${assetId}' in this scene`);
   if (found.asset.type !== 0 && found.asset.type !== 1) throw new Error("This asset cannot be transformed");
@@ -318,7 +498,7 @@ export async function updateCloudSceneAssetTransform(input: {
       };
     }),
   };
-  await persistSceneMutation(store, userId, manifest, nextScene, sceneEntry.assetVisibility, []);
+  await persistCloudSceneMutation(store, userId, manifest, nextScene, sceneEntry.assetVisibility, []);
   return {
     scene: await getCloudSceneState(store, userId, sceneKey),
     assetId,
@@ -326,11 +506,13 @@ export async function updateCloudSceneAssetTransform(input: {
   };
 }
 
-async function loadScene(store: CloudBlobStore, userId: string, sceneKey: string): Promise<{
+export interface LoadedCloudScene {
   readonly manifest: CloudCampaignManifest;
   readonly sceneEntry: CloudSceneEntry;
   readonly scene: V1Scene;
-}> {
+}
+
+export async function loadCloudScene(store: CloudBlobStore, userId: string, sceneKey: string): Promise<LoadedCloudScene> {
   const slash = sceneKey.indexOf("/");
   if (slash <= 0) throw new Error("sceneKey must use the campaignId/sceneId format");
   const campaignId = sceneKey.slice(0, slash);
@@ -347,7 +529,7 @@ async function loadScene(store: CloudBlobStore, userId: string, sceneKey: string
   return { manifest, sceneEntry, scene };
 }
 
-async function persistSceneMutation(
+export async function persistCloudSceneMutation(
   store: CloudBlobStore,
   userId: string,
   manifest: CloudCampaignManifest,
