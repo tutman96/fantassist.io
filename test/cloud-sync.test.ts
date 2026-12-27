@@ -17,6 +17,7 @@ import {
 import {
   deleteCampaignFromCloud,
   pullCampaignFromCloud,
+  pullSceneFromCloud,
   syncCampaignToCloud,
   type CloudCampaignTransport,
 } from "../src/cloud/client/campaign-sync";
@@ -274,6 +275,75 @@ test("campaign sync uploads changes, restores into local storage, and respects a
 
   await deleteCampaignFromCloud(transport, campaignId);
   assert.equal(transport.manifests.has(campaignId), false);
+});
+
+test("single-scene cloud pull downloads only the selected scene and its assets", async () => {
+  const repositories = createV1Repositories();
+  const transport = new MemoryTransport();
+  const campaignId = crypto.randomUUID();
+  const sceneAKey = `${campaignId}/${crypto.randomUUID()}`;
+  const sceneBKey = `${campaignId}/${crypto.randomUUID()}`;
+  const assetA = `${campaignId}/${crypto.randomUUID()}`;
+  const assetB = `${campaignId}/${crypto.randomUUID()}`;
+
+  const makeScene = (key: string, name: string, assetId: string): V1Scene => ({
+    id: key,
+    name,
+    version: 3,
+    table: { displayGrid: true, offset: { x: 0, y: 0 }, rotation: 0, scale: 1 },
+    layers: [{
+      assetLayer: {
+        id: `${key}/assets`,
+        name: "Assets",
+        visible: true,
+        type: 0,
+        assets: {
+          [assetId]: {
+            id: assetId,
+            type: 0,
+            size: { width: 10, height: 10 },
+            transform: { x: 0, y: 0, rotation: 0, width: 10, height: 10 },
+          },
+        },
+      },
+    }],
+  });
+  await transport.putScene(campaignId, sceneAKey, encodeV1Scene(makeScene(sceneAKey, "Scene A", assetA)));
+  await transport.putScene(campaignId, sceneBKey, encodeV1Scene(makeScene(sceneBKey, "Scene B", assetB)));
+  await transport.uploadAsset(campaignId, assetA, new File([new Uint8Array([1, 2, 3])], "a.png", { type: "image/png" }));
+  await transport.uploadAsset(campaignId, assetB, new File([new Uint8Array([4, 5, 6])], "b.png", { type: "image/png" }));
+  await transport.putManifest(campaignId, {
+    schema: CLOUD_MANIFEST_SCHEMA,
+    campaign: { id: campaignId, name: "Cloud Library" },
+    updatedAt: "2026-12-27T12:00:00.000Z",
+    scenes: [
+      { key: sceneAKey, name: "Scene A", version: 3, size: 10 },
+      { key: sceneBKey, name: "Scene B", version: 3, size: 10 },
+    ],
+    assets: [
+      { id: assetA, key: campaignAssetKey(assetA), contentType: "image/png", size: 3 },
+      { id: assetB, key: campaignAssetKey(assetB), contentType: "image/png", size: 3 },
+    ],
+  });
+
+  const first = await pullSceneFromCloud({ repositories, campaignId, sceneKey: sceneAKey, transport });
+  assert.equal(first.sceneDownloaded, true);
+  assert.equal(first.assetsDownloaded, 1);
+  assert.ok((await repositories.listCampaigns()).some((campaign) => campaign.id === campaignId));
+  assert.equal((await repositories.loadScene(sceneAKey))?.scene.name, "Scene A");
+  assert.equal((await repositories.loadScene(sceneBKey)), null);
+  assert.ok(await repositories.getAsset(assetA));
+  assert.equal(await repositories.getAsset(assetB), null);
+
+  const repeat = await pullSceneFromCloud({ repositories, campaignId, sceneKey: sceneAKey, transport });
+  assert.equal(repeat.sceneDownloaded, false);
+  assert.equal(repeat.assetsDownloaded, 0);
+
+  const second = await pullSceneFromCloud({ repositories, campaignId, sceneKey: sceneBKey, transport });
+  assert.equal(second.sceneDownloaded, true);
+  assert.equal(second.assetsDownloaded, 1);
+  assert.equal((await repositories.loadScene(sceneBKey))?.scene.name, "Scene B");
+  assert.ok(await repositories.getAsset(assetB));
 });
 
 test("server campaign storage validates uploads, lists summaries, and removes stale blobs", async () => {

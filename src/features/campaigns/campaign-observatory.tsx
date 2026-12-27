@@ -4,7 +4,7 @@ import Image from "next/image";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useEffect, useMemo, useRef, useState } from "react";
-import { ArrowLeft, ArrowRight, BookOpen, ChevronDown, Cloud, Download, FilePlus2, FolderOpen, GitFork, HardDriveDownload, Pencil, Plus, RefreshCw, Search, Sparkles, Trash2, Upload } from "lucide-react";
+import { ArrowLeft, ArrowRight, BookOpen, ChevronDown, Cloud, CloudCheck, CloudDownload, CloudOff, Download, FilePlus2, FolderOpen, GitFork, HardDriveDownload, Pencil, Plus, RefreshCw, Search, Sparkles, Trash2, Upload } from "lucide-react";
 
 import appIcon from "@/app/icon-full-dark.png";
 import { Button } from "@/components/ui/button";
@@ -25,6 +25,13 @@ interface CampaignListItem {
   readonly id: string;
   readonly name: string;
   readonly cloudOnly: boolean;
+}
+interface SceneListItem {
+  readonly key: string;
+  readonly name: string;
+  readonly version: number;
+  readonly local: boolean;
+  readonly cloud: boolean;
 }
 
 export function CampaignObservatory({ campaignId, initialCreationMode = null, landing = false, justCreated = false }: {
@@ -71,7 +78,31 @@ export function CampaignObservatory({ campaignId, initialCreationMode = null, la
     ?? (campaignId ? null : campaigns[0] ?? null);
   const activeCloudCampaign = cloud.cloudCampaigns.find((campaign) => campaign.id === activeCampaign?.id) ?? null;
   const campaignScenes = (editorScene?.scenes ?? []).filter((scene) => scene.campaignId === activeCampaign?.id);
-  const visibleScenes = campaignScenes.filter((scene) => scene.name.toLocaleLowerCase().includes(sceneQuery.trim().toLocaleLowerCase()));
+  const localScenesByKey = new Map(campaignScenes.map((scene) => [scene.key, scene]));
+  const mergedScenes: SceneListItem[] = [];
+  for (const cloudScene of activeCloudCampaign?.scenes ?? []) {
+    const localScene = localScenesByKey.get(cloudScene.key);
+    mergedScenes.push({
+      key: cloudScene.key,
+      name: localScene?.name ?? cloudScene.name,
+      version: localScene?.version ?? cloudScene.version,
+      local: Boolean(localScene),
+      cloud: true,
+    });
+  }
+  for (const localScene of campaignScenes) {
+    if (mergedScenes.some((scene) => scene.key === localScene.key)) continue;
+    mergedScenes.push({
+      key: localScene.key,
+      name: localScene.name,
+      version: localScene.version,
+      local: true,
+      cloud: false,
+    });
+  }
+  mergedScenes.sort((a, b) => a.name.localeCompare(b.name));
+  const visibleScenes = mergedScenes.filter((scene) => scene.name.toLocaleLowerCase().includes(sceneQuery.trim().toLocaleLowerCase()));
+  const hasCloudOnlyScenes = mergedScenes.some((scene) => !scene.local);
   const isEmptyArchive = campaigns.length === 0;
   const inlineOnboarding = isEmptyArchive && initialCreationMode === "campaign";
   const showLandingHero = landing || isEmptyArchive;
@@ -315,9 +346,11 @@ export function CampaignObservatory({ campaignId, initialCreationMode = null, la
               <div className="mt-7 grid gap-2 lg:min-h-0 lg:flex-1 lg:content-start lg:overflow-y-auto lg:pr-2 [scrollbar-color:rgba(167,139,250,0.28)_transparent] [scrollbar-width:thin] [&::-webkit-scrollbar]:w-1 [&::-webkit-scrollbar-track]:bg-transparent [&::-webkit-scrollbar-thumb]:bg-violet-300/25" aria-label="Campaigns">
                 {campaigns.map((campaign, index) => {
                   const selected = campaign.id === activeCampaign?.id;
-                  const sceneCount = campaign.cloudOnly
-                    ? cloud.cloudCampaigns.find((item) => item.id === campaign.id)?.sceneCount ?? 0
-                    : editorScene?.scenes.filter((scene) => scene.campaignId === campaign.id).length ?? 0;
+                  const cloudSummary = cloud.cloudCampaigns.find((item) => item.id === campaign.id);
+                  const sceneCount = new Set([
+                    ...(editorScene?.scenes ?? []).filter((scene) => scene.campaignId === campaign.id).map((scene) => scene.key),
+                    ...(cloudSummary?.scenes ?? []).map((scene) => scene.key),
+                  ]).size;
                   return (
                     <Button
                       key={campaign.id}
@@ -385,7 +418,14 @@ export function CampaignObservatory({ campaignId, initialCreationMode = null, la
                     </div>
                   </div>
 
-                  {campaignScenes.length > 0 ? (
+                  {hasCloudOnlyScenes ? (
+                    <div className="relative mt-5 flex items-center gap-2 border border-blue-200/15 bg-blue-400/5 px-3 py-2 text-xs leading-5 text-violet-100/60">
+                      <CloudDownload className="size-4 shrink-0 text-blue-200/70" strokeWidth={1.4} aria-hidden="true" />
+                      Scenes in the cloud are listed below. Open a scene to download just that scene to this computer.
+                    </div>
+                  ) : null}
+
+                  {mergedScenes.length > 0 ? (
                     <div className="relative mt-5 w-full shrink-0">
                       <Search className="pointer-events-none absolute left-3 top-1/2 size-4 -translate-y-1/2 text-violet-200/35" aria-hidden="true" />
                       <Input
@@ -399,7 +439,8 @@ export function CampaignObservatory({ campaignId, initialCreationMode = null, la
                     </div>
                   ) : null}
 
-                  {activeCampaign.cloudOnly ? (
+                  {mergedScenes.length === 0 ? (
+                    activeCampaign.cloudOnly ? (
                     <div className="relative grid min-h-[23rem] flex-1 place-items-center overflow-y-auto text-center">
                       <div className="max-w-lg">
                         <div className="mx-auto grid size-16 place-items-center border border-dashed border-blue-200/25 bg-blue-200/5">
@@ -435,7 +476,7 @@ export function CampaignObservatory({ campaignId, initialCreationMode = null, la
                         </div>
                       </div>
                     </div>
-                  ) : campaignScenes.length === 0 ? (
+                    ) : (
                     <div className="relative grid min-h-[23rem] flex-1 place-items-center overflow-y-auto text-center">
                       <div>
                         <div className="mx-auto grid size-16 place-items-center border border-dashed border-violet-200/20 bg-violet-200/5">
@@ -449,35 +490,69 @@ export function CampaignObservatory({ campaignId, initialCreationMode = null, la
                         </div>
                       </div>
                     </div>
+                    )
                   ) : (
                     <div className="relative mt-6 lg:min-h-0 lg:flex-1">
                       <div ref={sceneGrid} onScroll={() => {
                         const element = sceneGrid.current;
                         if (element) setHasMoreScenes(element.scrollTop + element.clientHeight < element.scrollHeight - 2);
                       }} className="grid h-full content-start gap-4 lg:overflow-y-auto lg:pr-2 lg:pb-8 [scrollbar-color:rgba(167,139,250,0.28)_transparent] [scrollbar-width:thin] [&::-webkit-scrollbar]:w-1 [&::-webkit-scrollbar-track]:bg-transparent [&::-webkit-scrollbar-thumb]:bg-violet-300/25 sm:grid-cols-2 xl:grid-cols-3">
-                        {visibleScenes.map((scene, index) => (
-                        <div key={scene.key} className="group relative h-44 min-w-0 overflow-hidden border border-violet-200/12 bg-black/20 shadow-[0_14px_38px_rgba(0,0,0,0.22)] transition duration-300 hover:-translate-y-0.5 hover:border-blue-200/35 hover:shadow-[0_20px_48px_rgba(2,6,23,0.48),0_0_28px_rgba(59,130,246,0.08)] focus-within:border-blue-200/35">
-                          <SceneCardThumbnail sceneKey={scene.key} version={scene.version} />
-                          <div className="pointer-events-none absolute inset-0 bg-gradient-to-t from-[#08091b]/90 via-[#08091b]/15 via-45% to-transparent" aria-hidden="true" />
-                          <div className="pointer-events-none absolute inset-2 border border-white/[0.045] transition-colors duration-300 group-hover:border-blue-100/10" aria-hidden="true" />
-                          <div className="pointer-events-none absolute inset-x-2 top-2 h-px origin-left scale-x-0 bg-gradient-to-r from-blue-300/70 via-violet-300/35 to-transparent transition-transform duration-500 group-hover:scale-x-100" aria-hidden="true" />
-                          <Link href={sceneHref(scene.key)} className="relative z-10 block h-full p-4 text-left">
-                            <span className="absolute right-3 top-3 border border-white/[0.06] bg-black/20 px-1.5 py-1 font-mono text-[8px] tracking-widest text-violet-100/35 backdrop-blur-sm">{String(index + 1).padStart(2, "0")}</span>
-                            <span className="grid size-8 place-items-center border border-blue-100/10 bg-[#08091b]/35 text-blue-100/55 backdrop-blur-sm transition duration-300 group-hover:border-blue-100/20 group-hover:text-blue-100">
-                              <BookOpen className="size-4" strokeWidth={1.35} aria-hidden="true" />
-                            </span>
-                            <span className="absolute inset-x-4 bottom-3 min-w-0 translate-y-4 transition-transform duration-300 ease-out group-hover:translate-y-0 group-focus-within:translate-y-0">
-                              <span className="line-clamp-2 text-balance font-heading text-xl leading-tight text-amber-50 drop-shadow-[0_2px_8px_rgba(0,0,0,0.8)]">{scene.name}</span>
-                              <span className="mt-1 flex items-center justify-start gap-2 pr-24 font-mono text-[8px] tracking-[0.12em] text-violet-100/55 uppercase opacity-0 transition-opacity delay-75 duration-200 group-hover:opacity-100 group-focus-within:opacity-100"><span>Version {scene.version}</span><ArrowRight className="size-3 transition-transform group-hover:translate-x-1" aria-hidden="true" /></span>
-                            </span>
-                          </Link>
-                          <div className="pointer-events-none absolute bottom-3 right-3 z-20 flex gap-1 opacity-0 transition-opacity duration-200 group-hover:pointer-events-auto group-hover:opacity-100 group-focus-within:pointer-events-auto group-focus-within:opacity-100">
-                            <Button size="icon-sm" variant="ghost" className="rounded-none text-violet-100/60" aria-label={`Export ${scene.name}`} disabled={busy} onClick={() => void runAction(() => editorScene!.exportScene(scene.key))}><Download aria-hidden="true" /></Button>
-                            <Button size="icon-sm" variant="ghost" className="rounded-none text-violet-100/60" aria-label={`Rename ${scene.name}`} disabled={busy} onClick={() => beginRename({ type: "scene", key: scene.key, name: scene.name })}><Pencil aria-hidden="true" /></Button>
-                            <Button size="icon-sm" variant="ghost" className="rounded-none text-red-300/70 hover:text-red-200" aria-label={`Delete ${scene.name}`} disabled={busy} onClick={() => setDeleteTarget({ type: "scene", key: scene.key, name: scene.name })}><Trash2 aria-hidden="true" /></Button>
+                        {visibleScenes.map((scene, index) => {
+                          const localScene = localScenesByKey.get(scene.key);
+                          const cloudLabel = scene.local
+                            ? scene.cloud ? "Synced to cloud" : "Not synced to cloud"
+                            : "In cloud — download on open";
+                          if (!localScene) {
+                            return (
+                              <div key={scene.key} className="group relative h-44 min-w-0 overflow-hidden border border-blue-200/20 bg-[#0b0d20] shadow-[0_14px_38px_rgba(0,0,0,0.22)] transition duration-300 hover:-translate-y-0.5 hover:border-blue-200/40 hover:shadow-[0_20px_48px_rgba(2,6,23,0.48),0_0_28px_rgba(59,130,246,0.12)] focus-within:border-blue-200/40">
+                                <div className="pointer-events-none absolute inset-0 bg-[radial-gradient(circle_at_25%_15%,rgba(59,130,246,0.16),transparent_45%),linear-gradient(155deg,rgba(15,17,42,0.95),rgba(8,9,28,0.98))]" aria-hidden="true" />
+                                <div className="pointer-events-none absolute inset-2 border border-white/[0.045]" aria-hidden="true" />
+                                <Link href={sceneHref(scene.key)} className="relative z-10 block h-full p-4 text-left">
+                                  <span className="absolute right-3 top-3 border border-white/[0.06] bg-black/20 px-1.5 py-1 font-mono text-[8px] tracking-widest text-violet-100/35 backdrop-blur-sm">{String(index + 1).padStart(2, "0")}</span>
+                                  <span role="img" aria-label={cloudLabel} title={cloudLabel} className="grid size-8 place-items-center border border-blue-100/15 bg-blue-400/10 text-blue-100/70 backdrop-blur-sm transition duration-300 group-hover:border-blue-100/30 group-hover:text-blue-50">
+                                    <CloudDownload className="size-4" strokeWidth={1.35} aria-hidden="true" />
+                                  </span>
+                                  <span className="absolute inset-x-4 bottom-3 min-w-0">
+                                    <span className="line-clamp-2 text-balance font-heading text-xl leading-tight text-amber-50 drop-shadow-[0_2px_8px_rgba(0,0,0,0.8)]">{scene.name}</span>
+                                    <span className="mt-1 flex items-center gap-1.5 font-mono text-[8px] tracking-[0.12em] text-blue-100/50 uppercase">
+                                      <CloudDownload className="size-3 shrink-0" aria-hidden="true" /> Cloud · Version {scene.version} · Download on open
+                                    </span>
+                                  </span>
+                                </Link>
+                              </div>
+                            );
+                          }
+                          return (
+                          <div key={scene.key} className="group relative h-44 min-w-0 overflow-hidden border border-violet-200/12 bg-black/20 shadow-[0_14px_38px_rgba(0,0,0,0.22)] transition duration-300 hover:-translate-y-0.5 hover:border-blue-200/35 hover:shadow-[0_20px_48px_rgba(2,6,23,0.48),0_0_28px_rgba(59,130,246,0.08)] focus-within:border-blue-200/35">
+                            <SceneCardThumbnail sceneKey={scene.key} version={localScene.version} />
+                            <div className="pointer-events-none absolute inset-0 bg-gradient-to-t from-[#08091b]/90 via-[#08091b]/15 via-45% to-transparent" aria-hidden="true" />
+                            <div className="pointer-events-none absolute inset-2 border border-white/[0.045] transition-colors duration-300 group-hover:border-blue-100/10" aria-hidden="true" />
+                            <div className="pointer-events-none absolute inset-x-2 top-2 h-px origin-left scale-x-0 bg-gradient-to-r from-blue-300/70 via-violet-300/35 to-transparent transition-transform duration-500 group-hover:scale-x-100" aria-hidden="true" />
+                            <Link href={sceneHref(scene.key)} className="relative z-10 block h-full p-4 text-left">
+                              <span className="absolute right-3 top-3 border border-white/[0.06] bg-black/20 px-1.5 py-1 font-mono text-[8px] tracking-widest text-violet-100/35 backdrop-blur-sm">{String(index + 1).padStart(2, "0")}</span>
+                              <span className="flex items-center gap-1.5">
+                                <span className="grid size-8 place-items-center border border-blue-100/10 bg-[#08091b]/35 text-blue-100/55 backdrop-blur-sm transition duration-300 group-hover:border-blue-100/20 group-hover:text-blue-100">
+                                  <BookOpen className="size-4" strokeWidth={1.35} aria-hidden="true" />
+                                </span>
+                                <span role="img" aria-label={cloudLabel} title={cloudLabel} className="grid size-6 place-items-center border border-white/[0.07] bg-[#08091b]/40 backdrop-blur-sm">
+                                  {scene.cloud
+                                    ? <CloudCheck className="size-3.5 text-emerald-300/85" strokeWidth={1.6} aria-hidden="true" />
+                                    : <CloudOff className="size-3.5 text-violet-200/40" strokeWidth={1.6} aria-hidden="true" />}
+                                </span>
+                              </span>
+                              <span className="absolute inset-x-4 bottom-3 min-w-0 translate-y-4 transition-transform duration-300 ease-out group-hover:translate-y-0 group-focus-within:translate-y-0">
+                                <span className="line-clamp-2 text-balance font-heading text-xl leading-tight text-amber-50 drop-shadow-[0_2px_8px_rgba(0,0,0,0.8)]">{localScene.name}</span>
+                                <span className="mt-1 flex items-center justify-start gap-2 pr-24 font-mono text-[8px] tracking-[0.12em] text-violet-100/55 uppercase opacity-0 transition-opacity delay-75 duration-200 group-hover:opacity-100 group-focus-within:opacity-100"><span>Version {localScene.version}</span><ArrowRight className="size-3 transition-transform group-hover:translate-x-1" aria-hidden="true" /></span>
+                              </span>
+                            </Link>
+                            <div className="pointer-events-none absolute bottom-3 right-3 z-20 flex gap-1 opacity-0 transition-opacity duration-200 group-hover:pointer-events-auto group-hover:opacity-100 group-focus-within:pointer-events-auto group-focus-within:opacity-100">
+                              <Button size="icon-sm" variant="ghost" className="rounded-none text-violet-100/60" aria-label={`Export ${localScene.name}`} disabled={busy} onClick={() => void runAction(() => editorScene!.exportScene(localScene.key))}><Download aria-hidden="true" /></Button>
+                              <Button size="icon-sm" variant="ghost" className="rounded-none text-violet-100/60" aria-label={`Rename ${localScene.name}`} disabled={busy} onClick={() => beginRename({ type: "scene", key: localScene.key, name: localScene.name })}><Pencil aria-hidden="true" /></Button>
+                              <Button size="icon-sm" variant="ghost" className="rounded-none text-red-300/70 hover:text-red-200" aria-label={`Delete ${localScene.name}`} disabled={busy} onClick={() => setDeleteTarget({ type: "scene", key: localScene.key, name: localScene.name })}><Trash2 aria-hidden="true" /></Button>
+                            </div>
                           </div>
-                        </div>
-                        ))}
+                          );
+                        })}
                         {visibleScenes.length === 0 ? (
                           <p className="col-span-full border border-dashed border-violet-200/12 px-4 py-10 text-center text-sm text-violet-100/45">No scenes match “{sceneQuery.trim()}”.</p>
                         ) : null}

@@ -28,6 +28,14 @@ export interface PullCampaignResult {
   readonly updatedAt: string;
 }
 
+export interface PullSceneResult {
+  readonly campaignId: string;
+  readonly sceneKey: string;
+  readonly sceneDownloaded: boolean;
+  readonly assetsDownloaded: number;
+  readonly updatedAt: string;
+}
+
 export async function syncCampaignToCloud(input: {
   readonly repositories: V1Repositories;
   readonly campaign: V1Campaign;
@@ -162,6 +170,80 @@ export async function pullCampaignFromCloud(input: {
     assetsDownloaded,
     updatedAt: manifest.updatedAt,
   };
+}
+
+export async function pullSceneFromCloud(input: {
+  readonly repositories: V1Repositories;
+  readonly campaignId: string;
+  readonly sceneKey: string;
+  readonly transport: CloudCampaignTransport;
+}): Promise<PullSceneResult> {
+  const { repositories, campaignId, sceneKey, transport } = input;
+  const manifest = await transport.fetchManifest(campaignId);
+  if (!manifest) throw new Error("This campaign is not stored in the cloud yet");
+  const sceneEntry = manifest.scenes.find((scene) => scene.key === sceneKey);
+  if (!sceneEntry) throw new Error("This scene is not stored in the cloud");
+
+  const existingCampaign = (await repositories.listCampaigns()).find((campaign) => campaign.id === campaignId);
+  if (!existingCampaign || existingCampaign.name !== manifest.campaign.name) {
+    await repositories.putCampaign({ id: campaignId, name: manifest.campaign.name });
+  }
+
+  const localRecord = await repositories.loadScene(sceneKey);
+  let scene = localRecord?.scene ?? null;
+  let sceneDownloaded = false;
+  if (!localRecord || localRecord.scene.version < sceneEntry.version) {
+    const bytes = await transport.fetchScene(campaignId, sceneKey);
+    const decoded = decodeV1Scene(bytes);
+    if (decoded.id !== sceneKey) throw new Error(`Cloud scene '${sceneKey}' is internally inconsistent`);
+    const saved = await repositories.putRestoredScene({ key: sceneKey, campaignId, scene: decoded });
+    if (saved) sceneDownloaded = true;
+    scene = decoded;
+    if (sceneEntry.assetVisibility) {
+      await repositories.putSceneMetadata(sceneKey, { assetVisibility: sceneEntry.assetVisibility });
+    }
+  } else if (sceneEntry.assetVisibility) {
+    const metadata = await repositories.getSceneMetadata(sceneKey);
+    if (!metadata) await repositories.putSceneMetadata(sceneKey, { assetVisibility: sceneEntry.assetVisibility });
+  }
+
+  let assetsDownloaded = 0;
+  const assetsToRestore = scene ? collectSceneAssetIds(scene) : [];
+  const manifestAssets = new Map(manifest.assets.map((asset) => [asset.id, asset]));
+  for (const assetId of assetsToRestore) {
+    if (await repositories.getAsset(assetId)) continue;
+    const assetEntry = manifestAssets.get(assetId);
+    if (!assetEntry) throw new Error(`Cloud scene '${sceneEntry.name}' is missing referenced asset '${assetId}'`);
+    const downloaded = await transport.fetchAsset(campaignId, assetEntry.key);
+    const file = new File(
+      [Uint8Array.from(downloaded.bytes)],
+      cloudAssetFileName(assetId, downloaded.contentType),
+      { type: downloaded.contentType }
+    );
+    await repositories.putAsset(assetId, file);
+    assetsDownloaded += 1;
+  }
+
+  return {
+    campaignId,
+    sceneKey,
+    sceneDownloaded,
+    assetsDownloaded,
+    updatedAt: manifest.updatedAt,
+  };
+}
+
+function collectSceneAssetIds(scene: V1SceneRecord["scene"]): string[] {
+  const ids: string[] = [];
+  const seen = new Set<string>();
+  for (const layer of scene.layers) {
+    for (const assetId of Object.keys(layer.assetLayer?.assets ?? {})) {
+      if (seen.has(assetId)) continue;
+      seen.add(assetId);
+      ids.push(assetId);
+    }
+  }
+  return ids;
 }
 
 function collectAssetIds(records: readonly V1SceneRecord[]): string[] {

@@ -29,8 +29,9 @@ Fantassist uses an engine-owned scene model and a GPU renderer powered by [**vgp
 
 - Sign in with passkeys (Face ID, Touch ID, Windows Hello, or a security key) — no passwords or account names.
 - New campaigns offer an opt-in cloud sync prompt; marked campaigns back up scenes and referenced media automatically to private cloud storage.
-- The campaign list merges local and cloud campaigns, and cloud-only campaigns can be restored directly from their campaign page.
+- The campaign list merges local and cloud campaigns; scenes show whether they are synced, local-only, or cloud-only, and opening a cloud-only scene downloads just that scene and its media.
 - A sync status indicator appears next to the scene name in the editor while the active campaign is synced.
+- Cloud sync settings are managed from a details dialog with explicit enable/disable controls and a warning before removing the cloud copy.
 - Restore cloud campaigns into another browser with the same IDs, scene versions, and media.
 - Unmark a campaign to remove its cloud copy; local data and existing `.scene` export remain unchanged.
 

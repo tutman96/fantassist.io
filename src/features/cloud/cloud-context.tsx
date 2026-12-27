@@ -22,12 +22,14 @@ import { uploadCloudAsset } from "@/cloud/client/asset-upload";
 import {
   deleteCampaignFromCloud,
   pullCampaignFromCloud,
+  pullSceneFromCloud,
   syncCampaignToCloud,
   type CloudCampaignTransport,
   type PullCampaignResult,
+  type PullSceneResult,
 } from "@/cloud/client/campaign-sync";
 import { createCloudSyncStateStore, type CampaignCloudSyncState } from "@/cloud/client/sync-state";
-import type { CloudCampaignSummary, CloudUser } from "@/cloud/contracts";
+import { summarizeCloudManifest, type CloudCampaignSummary, type CloudUser } from "@/cloud/contracts";
 import { useEditorScene } from "@/features/scenes/editor-scene-context";
 
 interface CloudSyncContextValue {
@@ -49,6 +51,7 @@ interface CloudSyncContextValue {
   toggleCampaignSync(campaignId: string): Promise<void>;
   syncCampaign(campaignId: string): Promise<void>;
   pullCampaign(campaignId: string): Promise<PullCampaignResult>;
+  pullScene(campaignId: string, sceneKey: string): Promise<PullSceneResult>;
 }
 
 const CloudSyncContext = createContext<CloudSyncContextValue | null>(null);
@@ -175,6 +178,11 @@ export function CloudSyncProvider({ children }: { readonly children: React.React
             campaign,
             transport,
           });
+          const summary = summarizeCloudManifest(manifest);
+          setCloudCampaigns((current) => [
+            summary,
+            ...current.filter((candidate) => candidate.id !== campaignId),
+          ].sort((a, b) => b.updatedAt.localeCompare(a.updatedAt)));
           await updateSyncState((current) => {
             const entry = current[campaignId];
             if (!entry?.enabled) return current;
@@ -290,6 +298,23 @@ export function CloudSyncProvider({ children }: { readonly children: React.React
     if (!campaign) throw new Error("Campaign no longer exists");
     const enabled = syncStateRef.current[campaignId]?.enabled ?? false;
     if (!enabled) {
+      const context = latest.current.editorScene;
+      if (!context) throw new Error("Fantassist storage is not ready");
+      const transport = createCloudTransport(user.id);
+      const manifest = await transport.fetchManifest(campaignId);
+      if (manifest) {
+        const localKeys = new Set((await context.repositories.listScenes(campaignId)).map((record) => record.key));
+        const hasCloudOnlyScenes = manifest.scenes.some((scene) => !localKeys.has(scene.key));
+        if (hasCloudOnlyScenes) {
+          await pullCampaignFromCloud({
+            repositories: context.repositories,
+            campaignId,
+            transport,
+            activeSceneKey: context.activeSceneKey || null,
+          });
+          await context.reloadCatalog();
+        }
+      }
       await updateSyncState((current) => ({
         ...current,
         [campaignId]: { enabled: true, lastSyncedAt: current[campaignId]?.lastSyncedAt },
@@ -352,6 +377,21 @@ export function CloudSyncProvider({ children }: { readonly children: React.React
     return result;
   };
 
+  const pullScene = async (campaignId: string, sceneKey: string) => {
+    const user = sessionRef.current;
+    if (!user) throw new Error("Sign in with a passkey to download cloud scenes");
+    const context = latest.current.editorScene;
+    if (!context) throw new Error("Fantassist storage is not ready");
+    const result = await pullSceneFromCloud({
+      repositories: context.repositories,
+      campaignId,
+      sceneKey,
+      transport: createCloudTransport(user.id),
+    });
+    await context.reloadCatalog();
+    return result;
+  };
+
   return (
     <CloudSyncContext value={{
       session,
@@ -372,6 +412,7 @@ export function CloudSyncProvider({ children }: { readonly children: React.React
       toggleCampaignSync,
       syncCampaign,
       pullCampaign,
+      pullScene,
     }}>
       {children}
     </CloudSyncContext>
