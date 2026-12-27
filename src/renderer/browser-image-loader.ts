@@ -220,7 +220,9 @@ async function loadVideoFile(
       return copyFrame(gpu, texture);
     },
     hasAnimationDemand() {
-      return !disposed && !video.error && video.readyState >= HTMLMediaElement.HAVE_CURRENT_DATA;
+      // Keep the render loop alive across loop seeks and buffering; readyState can
+      // briefly dip below HAVE_CURRENT_DATA while the media element restarts.
+      return !disposed && !video.error;
     },
     setVisible(nextVisible) {
       if (disposed || visible === nextVisible) return;
