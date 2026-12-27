@@ -55,14 +55,14 @@ export function CloudSyncDetailsDialog({ open, onOpenChange, campaignId, onRequi
       }
       onOpenChange(next);
     }}>
-      <DialogContent className="max-h-[85svh] overflow-y-auto rounded-none border border-violet-200/15 bg-[#0c0b1d]/98 text-white shadow-[0_30px_100px_rgba(0,0,0,0.7)] sm:max-w-lg" showCloseButton={!busy}>
+      <DialogContent className="max-h-[85svh] overflow-y-auto sm:max-w-lg" showCloseButton={!busy}>
         <DialogHeader>
-          <p className="font-mono text-[8px] tracking-[0.24em] text-blue-200/60 uppercase">Cloud sync</p>
-          <DialogTitle className="flex items-center gap-2 font-heading text-3xl text-amber-50">
-            <Cloud className="size-6 text-blue-200/75" strokeWidth={1.4} aria-hidden="true" />
+          <p className="font-mono text-[8px] tracking-[0.24em] text-violet-200/60 uppercase">Cloud sync</p>
+          <DialogTitle className="flex items-center gap-2">
+            <Cloud className="size-6 text-violet-200/75" strokeWidth={1.4} aria-hidden="true" />
             {campaign?.name ?? "Campaign sync"}
           </DialogTitle>
-          <DialogDescription className="text-violet-100/50">
+          <DialogDescription>
             Control how this campaign is backed up and moved between devices.
           </DialogDescription>
         </DialogHeader>
@@ -104,7 +104,6 @@ export function CloudSyncDetailsDialog({ open, onOpenChange, campaignId, onRequi
                     <Button
                       type="button"
                       variant="outline"
-                      className="rounded-none border-violet-200/15 bg-violet-200/5 text-violet-50 hover:bg-violet-200/10"
                       disabled={Boolean(busy) || syncing}
                       onClick={() => void run("sync", () => cloud.syncCampaign(campaignId))}
                     >
@@ -115,7 +114,6 @@ export function CloudSyncDetailsDialog({ open, onOpenChange, campaignId, onRequi
                 ) : (
                   <Button
                     type="button"
-                    className="rounded-none border border-blue-200/20 bg-blue-500/75 text-blue-50 hover:bg-blue-400/80"
                     disabled={Boolean(busy)}
                     onClick={() => void run("enable", () => cloud.toggleCampaignSync(campaignId))}
                   >
@@ -128,7 +126,6 @@ export function CloudSyncDetailsDialog({ open, onOpenChange, campaignId, onRequi
                 <p className="mb-3 text-xs leading-5 text-violet-100/50">Sign in to manage cloud sync for this campaign.</p>
                 <Button
                   type="button"
-                  className="rounded-none border border-blue-200/20 bg-blue-500/75 text-blue-50 hover:bg-blue-400/80"
                   onClick={() => {
                     onOpenChange(false);
                     onRequireSignIn();
@@ -158,7 +155,6 @@ export function CloudSyncDetailsDialog({ open, onOpenChange, campaignId, onRequi
                 <Button
                   type="button"
                   variant="destructive"
-                  className="rounded-none"
                   disabled={Boolean(busy)}
                   onClick={() => void run("disable", () => cloud.toggleCampaignSync(campaignId))}
                 >
@@ -169,8 +165,8 @@ export function CloudSyncDetailsDialog({ open, onOpenChange, campaignId, onRequi
           ) : null}
         </div>
 
-        <DialogFooter className="-mx-4 -mb-4 rounded-none border-violet-200/10 bg-violet-200/4">
-          <Button type="button" variant="ghost" className="rounded-none" disabled={Boolean(busy)} onClick={() => onOpenChange(false)}>Close</Button>
+        <DialogFooter>
+          <Button type="button" variant="ghost" disabled={Boolean(busy)} onClick={() => onOpenChange(false)}>Close</Button>
         </DialogFooter>
       </DialogContent>
     </Dialog>

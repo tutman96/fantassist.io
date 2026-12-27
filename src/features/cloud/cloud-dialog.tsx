@@ -39,14 +39,14 @@ export function CloudDialog({ open, onOpenChange, onAuthenticated }: {
 
   return (
     <Dialog open={open} onOpenChange={(next) => { if (!busy) onOpenChange(next); }}>
-      <DialogContent className="max-h-[85svh] overflow-y-auto rounded-none border border-violet-200/15 bg-[#0c0b1d]/98 text-white shadow-[0_30px_100px_rgba(0,0,0,0.7)] sm:max-w-lg" showCloseButton={!busy}>
+      <DialogContent className="max-h-[85svh] overflow-y-auto sm:max-w-lg" showCloseButton={!busy}>
         <DialogHeader>
-          <p className="font-mono text-[8px] tracking-[0.24em] text-blue-200/60 uppercase">Fantassist cloud</p>
-          <DialogTitle className="flex items-center gap-2 font-heading text-3xl text-amber-50">
-            <Cloud className="size-6 text-blue-200/75" strokeWidth={1.4} aria-hidden="true" />
+          <p className="font-mono text-[8px] tracking-[0.24em] text-violet-200/60 uppercase">Fantassist cloud</p>
+          <DialogTitle className="flex items-center gap-2">
+            <Cloud className="size-6 text-violet-200/75" strokeWidth={1.4} aria-hidden="true" />
             Cloud sync
           </DialogTitle>
-          <DialogDescription className="text-violet-100/50">
+          <DialogDescription>
             Scenes stay in this browser until you mark a campaign for cloud sync. Sign in to keep marked campaigns backed up.
           </DialogDescription>
         </DialogHeader>
@@ -69,7 +69,6 @@ export function CloudDialog({ open, onOpenChange, onAuthenticated }: {
               <Button
                 type="button"
                 variant="outline"
-                className="rounded-none border-violet-200/15 bg-violet-200/5 text-violet-50 hover:bg-violet-200/10"
                 disabled={Boolean(busy)}
                 onClick={() => void run("signout", async () => {
                   await cloud.signOut();
@@ -89,7 +88,6 @@ export function CloudDialog({ open, onOpenChange, onAuthenticated }: {
                   type="button"
                   size="sm"
                   variant="ghost"
-                  className="rounded-none text-violet-100/60"
                   disabled={Boolean(busy) || cloud.cloudListLoading}
                   onClick={() => void run("refresh", async () => { await cloud.refreshCloudCampaigns(); })}
                 >
@@ -115,7 +113,7 @@ export function CloudDialog({ open, onOpenChange, onAuthenticated }: {
                         type="button"
                         size="sm"
                         variant="outline"
-                        className="shrink-0 rounded-none border-violet-200/15 bg-violet-200/5 text-violet-50 hover:bg-violet-200/10"
+                        className="shrink-0"
                         disabled={Boolean(busy)}
                         onClick={() => void run(`pull:${campaign.id}`, async () => {
                           const result = await cloud.pullCampaign(campaign.id);
@@ -141,7 +139,6 @@ export function CloudDialog({ open, onOpenChange, onAuthenticated }: {
               <p className="text-xs leading-5 text-violet-100/50">Use Face ID, Touch ID, Windows Hello, or a security key. No password is stored.</p>
               <Button
                 type="button"
-                className="rounded-none border border-blue-200/20 bg-blue-500/75 text-blue-50 hover:bg-blue-400/80"
                 disabled={Boolean(busy)}
                 onClick={() => void run("register", async () => {
                   await cloud.register();
@@ -160,7 +157,6 @@ export function CloudDialog({ open, onOpenChange, onAuthenticated }: {
             <Button
               type="button"
               variant="outline"
-              className="rounded-none border-violet-200/15 bg-violet-200/5 text-violet-50 hover:bg-violet-200/10"
               disabled={Boolean(busy)}
               onClick={() => void run("signin", async () => {
                 await cloud.signIn();
@@ -174,10 +170,10 @@ export function CloudDialog({ open, onOpenChange, onAuthenticated }: {
         )}
 
         {error ? <p role="alert" className="border border-red-300/20 bg-red-500/8 px-3 py-2 text-xs text-red-200">{error}</p> : null}
-        {notice ? <p role="status" className="border border-blue-200/20 bg-blue-400/8 px-3 py-2 text-xs text-blue-100/80">{notice}</p> : null}
+        {notice ? <p role="status" className="border border-violet-200/20 bg-violet-400/8 px-3 py-2 text-xs text-violet-100/80">{notice}</p> : null}
 
-        <DialogFooter className="-mx-4 -mb-4 rounded-none border-violet-200/10 bg-violet-200/4">
-          <Button type="button" variant="ghost" className="rounded-none" disabled={Boolean(busy)} onClick={() => onOpenChange(false)}>Close</Button>
+        <DialogFooter>
+          <Button type="button" variant="ghost" disabled={Boolean(busy)} onClick={() => onOpenChange(false)}>Close</Button>
         </DialogFooter>
       </DialogContent>
     </Dialog>

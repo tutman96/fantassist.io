@@ -35,7 +35,7 @@ export function NumberSettingField({ label, suffix, value, min, max, step, onCha
       >
         {label}
       </FieldLabel>
-      <InputGroup className="h-9 rounded-none border-violet-300/12 bg-black/25 shadow-none focus-within:border-blue-300/35">
+      <InputGroup className="h-9 rounded-none border-violet-300/12 bg-black/25 shadow-none focus-within:border-violet-300/35">
         <Input
           key={value}
           id={inputId}
@@ -49,7 +49,7 @@ export function NumberSettingField({ label, suffix, value, min, max, step, onCha
           onKeyDown={(event) => {
             if (event.key === "Enter") event.currentTarget.blur();
           }}
-          className="h-full flex-1 rounded-none border-0 bg-transparent px-2.5 font-mono text-[11px] tracking-normal text-violet-50 shadow-none ring-0 focus-visible:border-0 focus-visible:ring-0 dark:bg-transparent"
+          className="h-full flex-1 border-0 bg-transparent px-2.5 font-mono text-[11px] tracking-normal shadow-none ring-0 focus-visible:border-0 focus-visible:ring-0"
         />
         <InputGroupAddon align="inline-end" className="pr-2">
           <InputGroupText className="font-mono text-[9px] text-violet-200/50 lowercase">{suffix}</InputGroupText>

@@ -35,12 +35,12 @@ export function EditorPanel({
       <Button
         variant="ghost"
         className={cn(
-          "relative h-auto w-full justify-between gap-4 overflow-hidden rounded-none px-3 py-2 text-left hover:bg-violet-400/5 hover:text-white",
+          "relative h-auto w-full justify-between gap-4 overflow-hidden px-3 py-2 text-left hover:bg-violet-400/5 hover:text-white",
           triggerPosition === "top" ? "border-b border-violet-300/10" : "border-t border-violet-300/10"
         )}
       >
         <span className={cn(
-          "absolute inset-x-0 h-px bg-gradient-to-r from-blue-400 via-violet-400 to-amber-300",
+          "absolute inset-x-0 h-px bg-gradient-to-r from-violet-400 via-fuchsia-400 to-amber-300",
           triggerPosition === "top" ? "top-0" : "bottom-0"
         )} />
         <span className="absolute -top-8 -right-5 size-24 rotate-12 bg-violet-500/10 blur-2xl" />

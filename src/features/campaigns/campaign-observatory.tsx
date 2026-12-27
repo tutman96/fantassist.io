@@ -268,7 +268,7 @@ export function CampaignObservatory({ campaignId, initialCreationMode = null, la
           </Link>
           <div className="ml-auto flex items-center gap-2">
             {editorScene?.activeSceneKey ? (
-              <Button asChild variant="ghost" className="rounded-none px-1.5 text-violet-100/70 hover:bg-violet-300/10 sm:px-2.5">
+              <Button asChild variant="ghost" className="px-1.5 sm:px-2.5">
                 <Link href={sceneHref(editorScene.activeSceneKey)}><ArrowLeft className="size-3.5" aria-hidden="true" /> Back<span className="hidden sm:inline"> to scene</span></Link>
               </Button>
             ) : null}
@@ -276,17 +276,17 @@ export function CampaignObservatory({ campaignId, initialCreationMode = null, la
               type="button"
               variant="ghost"
               size="sm"
-              className="rounded-none px-2 text-violet-100/65 hover:bg-violet-300/10 hover:text-violet-50"
+              className="px-2"
               aria-label="Cloud sync settings"
               onClick={() => setCloudOpen(true)}
             >
               <Cloud aria-hidden="true" />
               <span className="hidden sm:inline">Cloud</span>
             </Button>
-            <Button asChild variant={landing ? "ghost" : "outline"} className={`rounded-none text-violet-50 hover:bg-violet-300/10 ${landing ? "text-violet-100/55 hover:text-violet-50" : "border-violet-200/15 bg-black/15"}`}>
+            <Button asChild variant={landing ? "ghost" : "outline"}>
               <Link href="/campaigns/new"><Plus aria-hidden="true" /> New<span className="hidden sm:inline"> campaign</span></Link>
             </Button>
-            <Button asChild variant="ghost" size="sm" className="rounded-none px-2 text-violet-200/55 hover:bg-violet-300/10 hover:text-violet-50">
+            <Button asChild variant="ghost" size="sm" className="px-2">
               <a href="https://github.com/tutman96/fantassist.io" target="_blank" rel="noreferrer"><GitFork aria-hidden="true" /><span className="hidden sm:inline">GitHub</span><span className="sr-only"> (opens in a new tab)</span></a>
             </Button>
           </div>
@@ -309,12 +309,12 @@ export function CampaignObservatory({ campaignId, initialCreationMode = null, la
                   <p className="mx-auto mt-5 max-w-lg text-sm leading-6 text-violet-100/60">This campaign will become the atlas for its scenes, maps, and encounters. You can change its name later.</p>
                   <div className="mx-auto mt-7 grid max-w-md gap-2 text-left">
                     <Label htmlFor="onboarding-campaign-name" className="font-mono text-[9px] tracking-[0.18em] text-violet-100/55 uppercase">Campaign name</Label>
-                    <Input id="onboarding-campaign-name" autoFocus value={name} onChange={(event) => setName(event.target.value)} maxLength={120} placeholder="The Shattered Meridian" className="h-12 rounded-none border-blue-200/25 bg-[#070817]/75 px-4 font-heading text-xl text-amber-50 shadow-[0_0_35px_rgba(59,130,246,0.09)] placeholder:text-violet-100/25" />
+                    <Input id="onboarding-campaign-name" autoFocus value={name} onChange={(event) => setName(event.target.value)} maxLength={120} placeholder="The Shattered Meridian" className="h-12 px-4 font-heading text-xl" />
                   </div>
                   {localError ? <p role="alert" className="mt-3 text-xs text-red-300">{localError}</p> : null}
                   <div className="mt-5 flex items-center justify-center gap-2">
-                    <Button asChild variant="ghost" className="rounded-none text-violet-100/60"><Link href="/campaigns"><ArrowLeft aria-hidden="true" /> Back</Link></Button>
-                    <Button type="submit" size="lg" disabled={busy || !name.trim()} className="h-11 rounded-none border border-blue-200/20 bg-blue-500/75 px-5 text-blue-50 shadow-[0_0_30px_rgba(59,130,246,0.24)] hover:bg-blue-400/80">
+                    <Button asChild variant="ghost"><Link href="/campaigns"><ArrowLeft aria-hidden="true" /> Back</Link></Button>
+                    <Button type="submit" size="lg" disabled={busy || !name.trim()} className="h-11 px-5">
                       {busy ? "Charting..." : "Create campaign"} <ArrowRight aria-hidden="true" />
                     </Button>
                   </div>
@@ -326,7 +326,7 @@ export function CampaignObservatory({ campaignId, initialCreationMode = null, la
                     {isEmptyArchive ? <>Your table is waiting<br />for its first universe.</> : <>Your next story is waiting<br />beyond the stars.</>}
                   </h1>
                   <p className="mx-auto mt-6 max-w-xl text-sm leading-6 text-violet-100/60 sm:text-base">{isEmptyArchive ? "Campaigns hold your maps, encounters, and every scene your party has yet to discover. Name the first one and we will open the way." : "Your worlds, maps, and encounters are waiting in the campaign observatory. Choose an atlas and continue the story."}</p>
-                  <Button asChild size="lg" variant="outline" className="group relative mt-8 h-12 overflow-hidden rounded-none border-amber-100/20 bg-[linear-gradient(110deg,rgba(8,9,27,0.82),rgba(62,41,20,0.34),rgba(8,9,27,0.82))] px-6 text-amber-50 shadow-[0_0_28px_rgba(245,190,70,0.09),inset_0_0_18px_rgba(255,220,130,0.025)] backdrop-blur-sm hover:border-amber-100/35 hover:bg-amber-100/8 hover:text-amber-50">
+                  <Button asChild size="lg" className="group relative mt-8 h-12 px-6">
                     <Link href={isEmptyArchive ? "/campaigns/new" : "/campaigns"}>
                       <span className="size-1.5 rotate-45 bg-amber-200/75 shadow-[0_0_10px_rgba(253,230,138,0.7)]" aria-hidden="true" />
                       {isEmptyArchive ? "Create your first campaign" : "Choose a campaign"}
@@ -357,7 +357,7 @@ export function CampaignObservatory({ campaignId, initialCreationMode = null, la
                       asChild
                       variant="ghost"
                       aria-pressed={selected}
-                      className={`group h-auto min-w-0 justify-start rounded-none border px-3 py-3 text-left ${selected ? "border-blue-300/35 bg-blue-400/12 text-white shadow-[inset_3px_0_0_rgba(147,197,253,0.75)]" : "border-violet-200/8 bg-black/10 text-violet-100/65 hover:border-violet-200/20 hover:bg-violet-300/8"}`}
+                      className={`group h-auto min-w-0 justify-start rounded-none border px-3 py-3 text-left ${selected ? "border-violet-300/35 bg-violet-400/12 text-white shadow-[inset_3px_0_0_rgba(196,181,253,0.75)]" : "border-violet-200/8 bg-black/10 text-violet-100/65 hover:border-violet-200/20 hover:bg-violet-300/8"}`}
                     >
                       <Link href={`/campaigns/${encodeURIComponent(campaign.id)}`}>
                       <span className="w-7 shrink-0 font-mono text-[9px] text-violet-200/35">{String(index + 1).padStart(2, "0")}</span>
@@ -368,7 +368,7 @@ export function CampaignObservatory({ campaignId, initialCreationMode = null, la
                           {cloud.syncState[campaign.id]?.enabled ? " · Cloud" : campaign.cloudOnly ? " · Cloud only" : ""}
                         </span>
                       </span>
-                      <ArrowRight className={`size-3.5 transition ${selected ? "text-blue-200" : "-translate-x-1 text-violet-200/20 group-hover:translate-x-0"}`} aria-hidden="true" />
+                      <ArrowRight className={`size-3.5 transition ${selected ? "text-violet-200" : "-translate-x-1 text-violet-200/20 group-hover:translate-x-0"}`} aria-hidden="true" />
                       </Link>
                     </Button>
                   );
@@ -388,7 +388,6 @@ export function CampaignObservatory({ campaignId, initialCreationMode = null, la
                     <div className="flex min-w-0 flex-wrap justify-end gap-2">
                       {activeCampaign.cloudOnly ? (
                         <Button
-                          className="rounded-none border border-blue-200/20 bg-blue-500/75 text-blue-50 hover:bg-blue-400/80"
                           disabled={restoringCampaignId === activeCampaign.id}
                           onClick={() => void restoreCloudCampaign(activeCampaign.id)}
                         >
@@ -397,20 +396,20 @@ export function CampaignObservatory({ campaignId, initialCreationMode = null, la
                         </Button>
                       ) : (
                         <>
-                          <Button variant="ghost" size="icon" className="rounded-none text-violet-100/60" aria-label={`Rename ${activeCampaign.name}`} onClick={() => beginRename({ type: "campaign", id: activeCampaign.id, name: activeCampaign.name })} disabled={busy}>
+                          <Button variant="ghost" size="icon" aria-label={`Rename ${activeCampaign.name}`} onClick={() => beginRename({ type: "campaign", id: activeCampaign.id, name: activeCampaign.name })} disabled={busy}>
                             <Pencil aria-hidden="true" />
                           </Button>
                           <CloudSyncButton campaignId={activeCampaign.id} onRequireSignIn={() => setCloudOpen(true)} />
-                          <Button variant="outline" className="rounded-none border-violet-200/15 bg-violet-200/5 text-violet-50 hover:bg-violet-200/10" onClick={() => void runAction(() => editorScene!.exportCampaign(activeCampaign.id))} disabled={busy || campaignScenes.length === 0}>
+                          <Button variant="outline" onClick={() => void runAction(() => editorScene!.exportCampaign(activeCampaign.id))} disabled={busy || campaignScenes.length === 0}>
                             <Download aria-hidden="true" /> Export campaign
                           </Button>
-                          <Button variant="outline" className="rounded-none border-violet-200/15 bg-violet-200/5 text-violet-50 hover:bg-violet-200/10" onClick={() => importInput.current?.click()} disabled={busy}>
+                          <Button variant="outline" onClick={() => importInput.current?.click()} disabled={busy}>
                             <Upload aria-hidden="true" /> Import .scene
                           </Button>
-                          <Button className="rounded-none border border-blue-200/20 bg-blue-500/70 text-blue-50 hover:bg-blue-400/80" onClick={() => startCreation("scene")} disabled={busy}>
+                          <Button onClick={() => startCreation("scene")} disabled={busy}>
                             <FilePlus2 aria-hidden="true" /> New scene
                           </Button>
-                          <Button variant="destructive" size="icon" className="rounded-none" aria-label={`Delete ${activeCampaign.name}`} onClick={() => setDeleteTarget({ type: "campaign", id: activeCampaign.id, name: activeCampaign.name })} disabled={busy}>
+                          <Button variant="destructive" size="icon" aria-label={`Delete ${activeCampaign.name}`} onClick={() => setDeleteTarget({ type: "campaign", id: activeCampaign.id, name: activeCampaign.name })} disabled={busy}>
                             <Trash2 aria-hidden="true" />
                           </Button>
                         </>
@@ -419,8 +418,8 @@ export function CampaignObservatory({ campaignId, initialCreationMode = null, la
                   </div>
 
                   {hasCloudOnlyScenes ? (
-                    <div className="relative mt-5 flex items-center gap-2 border border-blue-200/15 bg-blue-400/5 px-3 py-2 text-xs leading-5 text-violet-100/60">
-                      <CloudDownload className="size-4 shrink-0 text-blue-200/70" strokeWidth={1.4} aria-hidden="true" />
+                    <div className="relative mt-5 flex items-center gap-2 border border-violet-300/15 bg-violet-400/5 px-3 py-2 text-xs leading-5 text-violet-100/60">
+                      <CloudDownload className="size-4 shrink-0 text-violet-200/70" strokeWidth={1.4} aria-hidden="true" />
                       Scenes in the cloud are listed below. Open a scene to download just that scene to this computer.
                     </div>
                   ) : null}
@@ -443,8 +442,8 @@ export function CampaignObservatory({ campaignId, initialCreationMode = null, la
                     activeCampaign.cloudOnly ? (
                     <div className="relative grid min-h-[23rem] flex-1 place-items-center overflow-y-auto text-center">
                       <div className="max-w-lg">
-                        <div className="mx-auto grid size-16 place-items-center border border-dashed border-blue-200/25 bg-blue-200/5">
-                          <Cloud className="size-7 text-blue-100/60" strokeWidth={1.2} aria-hidden="true" />
+                        <div className="mx-auto grid size-16 place-items-center border border-dashed border-violet-200/25 bg-violet-200/5">
+                          <Cloud className="size-7 text-violet-100/60" strokeWidth={1.2} aria-hidden="true" />
                         </div>
                         <h3 className="mt-5 font-heading text-2xl text-amber-50">This campaign is stored in the cloud.</h3>
                         <p className="mx-auto mt-2 max-w-md text-sm leading-6 text-violet-100/50">
@@ -466,7 +465,6 @@ export function CampaignObservatory({ campaignId, initialCreationMode = null, la
                         ) : null}
                         <div className="mt-6 flex justify-center">
                           <Button
-                            className="rounded-none border border-blue-200/20 bg-blue-500/75 text-blue-50 hover:bg-blue-400/80"
                             disabled={restoringCampaignId === activeCampaign.id}
                             onClick={() => void restoreCloudCampaign(activeCampaign.id)}
                           >
@@ -485,8 +483,8 @@ export function CampaignObservatory({ campaignId, initialCreationMode = null, la
                         <h3 className="mt-5 font-heading text-2xl text-amber-50">This world has no scenes yet.</h3>
                         <p className="mx-auto mt-2 max-w-md text-sm leading-6 text-violet-100/50">Begin with a blank Assets and Fog canvas, or bring in a complete Fantassist scene with its media intact.</p>
                         <div className="mt-6 flex flex-col justify-center gap-2 sm:flex-row">
-                          <Button className="rounded-none bg-blue-500/70 text-blue-50" onClick={() => startCreation("scene")}><FilePlus2 aria-hidden="true" /> Create first scene</Button>
-                          <Button variant="outline" className="rounded-none border-violet-200/15 bg-transparent" onClick={() => importInput.current?.click()}><Upload aria-hidden="true" /> Import scene</Button>
+                          <Button onClick={() => startCreation("scene")}><FilePlus2 aria-hidden="true" /> Create first scene</Button>
+                          <Button variant="outline" onClick={() => importInput.current?.click()}><Upload aria-hidden="true" /> Import scene</Button>
                         </div>
                       </div>
                     </div>
@@ -504,17 +502,17 @@ export function CampaignObservatory({ campaignId, initialCreationMode = null, la
                             : "In cloud — download on open";
                           if (!localScene) {
                             return (
-                              <div key={scene.key} className="group relative h-44 min-w-0 overflow-hidden border border-blue-200/20 bg-[#0b0d20] shadow-[0_14px_38px_rgba(0,0,0,0.22)] transition duration-300 hover:-translate-y-0.5 hover:border-blue-200/40 hover:shadow-[0_20px_48px_rgba(2,6,23,0.48),0_0_28px_rgba(59,130,246,0.12)] focus-within:border-blue-200/40">
-                                <div className="pointer-events-none absolute inset-0 bg-[radial-gradient(circle_at_25%_15%,rgba(59,130,246,0.16),transparent_45%),linear-gradient(155deg,rgba(15,17,42,0.95),rgba(8,9,28,0.98))]" aria-hidden="true" />
+                              <div key={scene.key} className="group relative h-44 min-w-0 overflow-hidden border border-violet-200/20 bg-[#0b0d20] shadow-[0_14px_38px_rgba(0,0,0,0.22)] transition duration-300 hover:-translate-y-0.5 hover:border-violet-200/40 hover:shadow-[0_20px_48px_rgba(2,6,23,0.48),0_0_28px_rgba(139,92,246,0.14)] focus-within:border-violet-200/40">
+                                <div className="pointer-events-none absolute inset-0 bg-[radial-gradient(circle_at_25%_15%,rgba(139,92,246,0.18),transparent_45%),linear-gradient(155deg,rgba(15,17,42,0.95),rgba(8,9,28,0.98))]" aria-hidden="true" />
                                 <div className="pointer-events-none absolute inset-2 border border-white/[0.045]" aria-hidden="true" />
                                 <Link href={sceneHref(scene.key)} className="relative z-10 block h-full p-4 text-left">
                                   <span className="absolute right-3 top-3 border border-white/[0.06] bg-black/20 px-1.5 py-1 font-mono text-[8px] tracking-widest text-violet-100/35 backdrop-blur-sm">{String(index + 1).padStart(2, "0")}</span>
-                                  <span role="img" aria-label={cloudLabel} title={cloudLabel} className="grid size-8 place-items-center border border-blue-100/15 bg-blue-400/10 text-blue-100/70 backdrop-blur-sm transition duration-300 group-hover:border-blue-100/30 group-hover:text-blue-50">
+                                  <span role="img" aria-label={cloudLabel} title={cloudLabel} className="grid size-8 place-items-center border border-violet-100/15 bg-violet-400/10 text-violet-100/70 backdrop-blur-sm transition duration-300 group-hover:border-violet-100/30 group-hover:text-white">
                                     <CloudDownload className="size-4" strokeWidth={1.35} aria-hidden="true" />
                                   </span>
                                   <span className="absolute inset-x-4 bottom-3 min-w-0">
                                     <span className="line-clamp-2 text-balance font-heading text-xl leading-tight text-amber-50 drop-shadow-[0_2px_8px_rgba(0,0,0,0.8)]">{scene.name}</span>
-                                    <span className="mt-1 flex items-center gap-1.5 font-mono text-[8px] tracking-[0.12em] text-blue-100/50 uppercase">
+                                    <span className="mt-1 flex items-center gap-1.5 font-mono text-[8px] tracking-[0.12em] text-violet-100/50 uppercase">
                                       <CloudDownload className="size-3 shrink-0" aria-hidden="true" /> Cloud · Version {scene.version} · Download on open
                                     </span>
                                   </span>
@@ -523,15 +521,15 @@ export function CampaignObservatory({ campaignId, initialCreationMode = null, la
                             );
                           }
                           return (
-                          <div key={scene.key} className="group relative h-44 min-w-0 overflow-hidden border border-violet-200/12 bg-black/20 shadow-[0_14px_38px_rgba(0,0,0,0.22)] transition duration-300 hover:-translate-y-0.5 hover:border-blue-200/35 hover:shadow-[0_20px_48px_rgba(2,6,23,0.48),0_0_28px_rgba(59,130,246,0.08)] focus-within:border-blue-200/35">
+                          <div key={scene.key} className="group relative h-44 min-w-0 overflow-hidden border border-violet-200/12 bg-black/20 shadow-[0_14px_38px_rgba(0,0,0,0.22)] transition duration-300 hover:-translate-y-0.5 hover:border-violet-200/35 hover:shadow-[0_20px_48px_rgba(2,6,23,0.48),0_0_28px_rgba(139,92,246,0.12)] focus-within:border-violet-200/35">
                             <SceneCardThumbnail sceneKey={scene.key} version={localScene.version} />
                             <div className="pointer-events-none absolute inset-0 bg-gradient-to-t from-[#08091b]/90 via-[#08091b]/15 via-45% to-transparent" aria-hidden="true" />
-                            <div className="pointer-events-none absolute inset-2 border border-white/[0.045] transition-colors duration-300 group-hover:border-blue-100/10" aria-hidden="true" />
-                            <div className="pointer-events-none absolute inset-x-2 top-2 h-px origin-left scale-x-0 bg-gradient-to-r from-blue-300/70 via-violet-300/35 to-transparent transition-transform duration-500 group-hover:scale-x-100" aria-hidden="true" />
+                            <div className="pointer-events-none absolute inset-2 border border-white/[0.045] transition-colors duration-300 group-hover:border-violet-100/10" aria-hidden="true" />
+                            <div className="pointer-events-none absolute inset-x-2 top-2 h-px origin-left scale-x-0 bg-gradient-to-r from-violet-300/70 via-fuchsia-300/35 to-transparent transition-transform duration-500 group-hover:scale-x-100" aria-hidden="true" />
                             <Link href={sceneHref(scene.key)} className="relative z-10 block h-full p-4 text-left">
                               <span className="absolute right-3 top-3 border border-white/[0.06] bg-black/20 px-1.5 py-1 font-mono text-[8px] tracking-widest text-violet-100/35 backdrop-blur-sm">{String(index + 1).padStart(2, "0")}</span>
                               <span className="flex items-center gap-1.5">
-                                <span className="grid size-8 place-items-center border border-blue-100/10 bg-[#08091b]/35 text-blue-100/55 backdrop-blur-sm transition duration-300 group-hover:border-blue-100/20 group-hover:text-blue-100">
+                                <span className="grid size-8 place-items-center border border-violet-100/10 bg-[#08091b]/35 text-violet-100/55 backdrop-blur-sm transition duration-300 group-hover:border-violet-100/20 group-hover:text-violet-100">
                                   <BookOpen className="size-4" strokeWidth={1.35} aria-hidden="true" />
                                 </span>
                                 <span role="img" aria-label={cloudLabel} title={cloudLabel} className="grid size-6 place-items-center border border-white/[0.07] bg-[#08091b]/40 backdrop-blur-sm">
@@ -546,9 +544,9 @@ export function CampaignObservatory({ campaignId, initialCreationMode = null, la
                               </span>
                             </Link>
                             <div className="pointer-events-none absolute bottom-3 right-3 z-20 flex gap-1 opacity-0 transition-opacity duration-200 group-hover:pointer-events-auto group-hover:opacity-100 group-focus-within:pointer-events-auto group-focus-within:opacity-100">
-                              <Button size="icon-sm" variant="ghost" className="rounded-none text-violet-100/60" aria-label={`Export ${localScene.name}`} disabled={busy} onClick={() => void runAction(() => editorScene!.exportScene(localScene.key))}><Download aria-hidden="true" /></Button>
-                              <Button size="icon-sm" variant="ghost" className="rounded-none text-violet-100/60" aria-label={`Rename ${localScene.name}`} disabled={busy} onClick={() => beginRename({ type: "scene", key: localScene.key, name: localScene.name })}><Pencil aria-hidden="true" /></Button>
-                              <Button size="icon-sm" variant="ghost" className="rounded-none text-red-300/70 hover:text-red-200" aria-label={`Delete ${localScene.name}`} disabled={busy} onClick={() => setDeleteTarget({ type: "scene", key: localScene.key, name: localScene.name })}><Trash2 aria-hidden="true" /></Button>
+                              <Button size="icon-sm" variant="ghost" aria-label={`Export ${localScene.name}`} disabled={busy} onClick={() => void runAction(() => editorScene!.exportScene(localScene.key))}><Download aria-hidden="true" /></Button>
+                              <Button size="icon-sm" variant="ghost" aria-label={`Rename ${localScene.name}`} disabled={busy} onClick={() => beginRename({ type: "scene", key: localScene.key, name: localScene.name })}><Pencil aria-hidden="true" /></Button>
+                              <Button size="icon-sm" variant="ghost" className="text-red-300/70 hover:text-red-200" aria-label={`Delete ${localScene.name}`} disabled={busy} onClick={() => setDeleteTarget({ type: "scene", key: localScene.key, name: localScene.name })}><Trash2 aria-hidden="true" /></Button>
                             </div>
                           </div>
                           );
@@ -577,20 +575,20 @@ export function CampaignObservatory({ campaignId, initialCreationMode = null, la
       <input ref={importInput} type="file" accept=".scene,application/octet-stream" className="sr-only" aria-label="Import Fantassist scene" onChange={(event) => void importFile(event.target.files?.[0])} />
 
       <Dialog open={cloudPromptOpen && Boolean(activeCampaign)} onOpenChange={(open) => { if (!open) closeCloudPrompt(); }}>
-        <DialogContent className="rounded-none border border-violet-200/15 bg-[#0c0b1d]/98 text-white shadow-[0_30px_100px_rgba(0,0,0,0.7)] sm:max-w-lg" showCloseButton={!cloudPromptBusy}>
+        <DialogContent className="sm:max-w-lg" showCloseButton={!cloudPromptBusy}>
           <DialogHeader>
-            <p className="font-mono text-[8px] tracking-[0.24em] text-blue-200/60 uppercase">Cloud sync</p>
-            <DialogTitle className="flex items-center gap-2 font-heading text-3xl text-amber-50">
-              <Cloud className="size-6 text-blue-200/75" strokeWidth={1.4} aria-hidden="true" />
+            <p className="font-mono text-[8px] tracking-[0.24em] text-violet-200/60 uppercase">Cloud sync</p>
+            <DialogTitle className="flex items-center gap-2">
+              <Cloud className="size-6 text-violet-200/75" strokeWidth={1.4} aria-hidden="true" />
               Sync {activeCampaign?.name ?? "this campaign"}?
             </DialogTitle>
-            <DialogDescription className="text-violet-100/50">
+            <DialogDescription>
               Cloud sync is off for this new campaign. Turn it on to keep it with you.
             </DialogDescription>
           </DialogHeader>
           <ul className="mt-5 grid gap-3">
             <li className="flex gap-3 border border-violet-200/12 bg-black/20 p-3">
-              <RefreshCw className="mt-0.5 size-5 shrink-0 text-blue-200/75" strokeWidth={1.4} aria-hidden="true" />
+              <RefreshCw className="mt-0.5 size-5 shrink-0 text-violet-200/75" strokeWidth={1.4} aria-hidden="true" />
               <div>
                 <p className="font-heading text-lg text-amber-50">Synchronize off this computer</p>
                 <p className="mt-1 text-xs leading-5 text-violet-100/55">Keep this campaign synced off this computer so you can move between devices and pick up where you left off.</p>
@@ -605,9 +603,9 @@ export function CampaignObservatory({ campaignId, initialCreationMode = null, la
             </li>
           </ul>
           {cloudPromptError ? <p role="alert" className="mt-4 border border-red-300/20 bg-red-500/8 px-3 py-2 text-xs text-red-200">{cloudPromptError}</p> : null}
-          <DialogFooter className="-mx-4 -mb-4 rounded-none border-violet-200/10 bg-violet-200/4">
-            <Button type="button" variant="ghost" className="rounded-none" disabled={cloudPromptBusy} onClick={closeCloudPrompt}>Not now</Button>
-            <Button type="button" className="rounded-none border border-blue-200/20 bg-blue-500/75 text-blue-50 hover:bg-blue-400/80" disabled={cloudPromptBusy || !activeCampaign} onClick={() => void enableCloudSyncFromPrompt()}>
+          <DialogFooter>
+            <Button type="button" variant="ghost" disabled={cloudPromptBusy} onClick={closeCloudPrompt}>Not now</Button>
+            <Button type="button" disabled={cloudPromptBusy || !activeCampaign} onClick={() => void enableCloudSyncFromPrompt()}>
               <Cloud aria-hidden="true" /> {cloudPromptBusy ? "Enabling..." : "Enable cloud sync"}
             </Button>
           </DialogFooter>
@@ -629,62 +627,62 @@ export function CampaignObservatory({ campaignId, initialCreationMode = null, la
           if (initialCreationMode) router.replace(activeCampaign ? `/campaigns/${encodeURIComponent(activeCampaign.id)}` : "/campaigns");
         }
       }}>
-        <DialogContent className="rounded-none border border-violet-200/15 bg-[#0c0b1d]/98 text-white shadow-[0_30px_100px_rgba(0,0,0,0.7)] sm:max-w-md" showCloseButton={!busy}>
+        <DialogContent className="sm:max-w-md" showCloseButton={!busy}>
           <form onSubmit={(event) => void submitCreation(event)}>
             <DialogHeader>
-              <p className="font-mono text-[8px] tracking-[0.24em] text-blue-200/60 uppercase">{activeCreationMode === "campaign" ? "Chart a new world" : "Open a new scene"}</p>
-              <DialogTitle className="font-heading text-3xl text-amber-50">Name your {activeCreationMode}</DialogTitle>
-              <DialogDescription className="text-violet-100/50">{activeCreationMode === "campaign" ? "You can add or import scenes after the campaign is created." : "A blank scene begins with ready-to-use Assets and Fog layers."}</DialogDescription>
+              <p className="font-mono text-[8px] tracking-[0.24em] text-violet-200/60 uppercase">{activeCreationMode === "campaign" ? "Chart a new world" : "Open a new scene"}</p>
+              <DialogTitle>Name your {activeCreationMode}</DialogTitle>
+              <DialogDescription>{activeCreationMode === "campaign" ? "You can add or import scenes after the campaign is created." : "A blank scene begins with ready-to-use Assets and Fog layers."}</DialogDescription>
             </DialogHeader>
             <div className="mt-5 grid gap-2">
               <Label htmlFor="creation-name" className="font-mono text-[9px] tracking-[0.16em] text-violet-200/55 uppercase">{activeCreationMode} name</Label>
-              <Input id="creation-name" autoFocus value={name} onChange={(event) => setName(event.target.value)} maxLength={120} className="h-11 rounded-none border-violet-200/15 bg-black/20 font-heading text-lg text-amber-50 selection:bg-blue-400/30" />
+              <Input id="creation-name" autoFocus value={name} onChange={(event) => setName(event.target.value)} maxLength={120} className="h-11 font-heading text-lg" />
             </div>
             {localError ? <p role="alert" className="mt-3 text-xs text-red-300">{localError}</p> : null}
-            <DialogFooter className="mt-6 -mx-4 -mb-4 rounded-none border-violet-200/10 bg-violet-200/4">
-              <Button type="button" variant="ghost" className="rounded-none" disabled={busy} onClick={() => {
+            <DialogFooter className="mt-6">
+              <Button type="button" variant="ghost" disabled={busy} onClick={() => {
                 setCreationMode(null);
                 if (initialCreationMode) router.replace(activeCampaign ? `/campaigns/${encodeURIComponent(activeCampaign.id)}` : "/campaigns");
               }}>Cancel</Button>
-              <Button type="submit" className="rounded-none bg-blue-500/75 text-blue-50" disabled={busy || !name.trim()}>{busy ? "Creating..." : `Create ${activeCreationMode}`}</Button>
+              <Button type="submit" disabled={busy || !name.trim()}>{busy ? "Creating..." : `Create ${activeCreationMode}`}</Button>
             </DialogFooter>
           </form>
         </DialogContent>
       </Dialog>
 
       <Dialog open={renameTarget !== null} onOpenChange={(open) => { if (!open && !busy) setRenameTarget(null); }}>
-        <DialogContent className="rounded-none border border-violet-200/15 bg-[#0c0b1d]/98 text-white sm:max-w-md" showCloseButton={!busy}>
+        <DialogContent className="sm:max-w-md" showCloseButton={!busy}>
           <form onSubmit={(event) => void submitRename(event)}>
             <DialogHeader>
-              <DialogTitle className="font-heading text-3xl text-amber-50">Rename {renameTarget?.type}</DialogTitle>
-              <DialogDescription className="text-violet-100/50">Names may be up to 120 characters.</DialogDescription>
+              <DialogTitle>Rename {renameTarget?.type}</DialogTitle>
+              <DialogDescription>Names may be up to 120 characters.</DialogDescription>
             </DialogHeader>
             <div className="mt-5 grid gap-2">
               <Label htmlFor="rename-name">Name</Label>
-              <Input id="rename-name" autoFocus value={renameName} onChange={(event) => setRenameName(event.target.value)} maxLength={120} className="rounded-none" />
+              <Input id="rename-name" autoFocus value={renameName} onChange={(event) => setRenameName(event.target.value)} maxLength={120} />
             </div>
             {localError ? <p role="alert" className="mt-3 text-xs text-red-300">{localError}</p> : null}
             <DialogFooter className="mt-6">
-              <Button type="button" variant="ghost" className="rounded-none" disabled={busy} onClick={() => setRenameTarget(null)}>Cancel</Button>
-              <Button type="submit" className="rounded-none" disabled={busy || !renameName.trim()}>{busy ? "Saving..." : "Save name"}</Button>
+              <Button type="button" variant="ghost" disabled={busy} onClick={() => setRenameTarget(null)}>Cancel</Button>
+              <Button type="submit" disabled={busy || !renameName.trim()}>{busy ? "Saving..." : "Save name"}</Button>
             </DialogFooter>
           </form>
         </DialogContent>
       </Dialog>
 
       <AlertDialog open={deleteTarget !== null} onOpenChange={(open) => { if (!open && !busy) setDeleteTarget(null); }}>
-        <AlertDialogContent className="rounded-none border border-violet-200/15 bg-[#0c0b1d]/98 text-white shadow-[0_30px_100px_rgba(0,0,0,0.7)]">
+        <AlertDialogContent>
           <AlertDialogHeader>
-            <AlertDialogTitle className="font-heading text-3xl text-amber-50">Delete {deleteTarget?.type}?</AlertDialogTitle>
-            <AlertDialogDescription className="text-violet-100/50">
+            <AlertDialogTitle>Delete {deleteTarget?.type}?</AlertDialogTitle>
+            <AlertDialogDescription>
               {deleteTarget?.type === "campaign"
                 ? `${deleteTarget.name} and every scene it contains will be permanently deleted.`
                 : `${deleteTarget?.name ?? "This scene"} will be permanently deleted.`}
             </AlertDialogDescription>
           </AlertDialogHeader>
           <AlertDialogFooter>
-            <AlertDialogCancel className="rounded-none" disabled={busy}>Cancel</AlertDialogCancel>
-            <AlertDialogAction variant="destructive" className="rounded-none" disabled={busy} onClick={(event) => { event.preventDefault(); void confirmDelete(); }}>{busy ? "Deleting..." : "Delete permanently"}</AlertDialogAction>
+            <AlertDialogCancel disabled={busy}>Cancel</AlertDialogCancel>
+            <AlertDialogAction variant="destructive" disabled={busy} onClick={(event) => { event.preventDefault(); void confirmDelete(); }}>{busy ? "Deleting..." : "Delete permanently"}</AlertDialogAction>
           </AlertDialogFooter>
         </AlertDialogContent>
       </AlertDialog>

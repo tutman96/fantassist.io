@@ -119,7 +119,7 @@ export function SceneSelector() {
     <>
       <Popover open={open} onOpenChange={setOpen}>
         <PopoverTrigger asChild>
-          <Button variant="ghost" className="h-8 min-w-0 max-w-[min(45vw,24rem)] gap-1.5 rounded-none px-1 hover:bg-transparent" title={cloudEnabled ? `${activeScene?.name ?? "Scene"} — ${cloudLabel}` : activeScene?.name}>
+          <Button variant="ghost" className="h-8 min-w-0 max-w-[min(45vw,24rem)] gap-1.5 px-1 hover:bg-transparent" title={cloudEnabled ? `${activeScene?.name ?? "Scene"} — ${cloudLabel}` : activeScene?.name}>
             <span className="min-w-0 truncate font-heading text-[15px] font-medium tracking-wide text-amber-50/90">
               {activeScene?.name ?? "Loading scenes"}
             </span>
@@ -187,16 +187,16 @@ export function SceneSelector() {
                       router.push(sceneHref(scene.key));
                       setOpen(false);
                     }}
-                    className="group rounded-none! border border-transparent px-2 py-2 data-selected:border-blue-300/20 data-selected:bg-blue-500/15"
+                    className="group rounded-none! border border-transparent px-2 py-2 data-selected:border-violet-300/25 data-selected:bg-violet-500/15"
                   >
-                    <span className="relative grid h-10 w-16 shrink-0 place-items-center overflow-hidden border border-blue-300/20 bg-[#101329]">
+                    <span className="relative grid h-10 w-16 shrink-0 place-items-center overflow-hidden border border-violet-300/20 bg-[#101329]">
                       {scene.local ? (
                         <SceneCardThumbnail sceneKey={scene.key} version={scene.version} zoomOnHover={false} />
                       ) : (
-                        <CloudDownload className="size-5 text-blue-200/60" strokeWidth={1.4} aria-hidden="true" />
+                        <CloudDownload className="size-5 text-violet-200/60" strokeWidth={1.4} aria-hidden="true" />
                       )}
                       {scene.key === editorScene?.activeSceneKey ? (
-                        <span className="absolute right-1 top-1 grid size-4 place-items-center border border-blue-200/30 bg-[#090817]/85 text-blue-100 shadow-sm backdrop-blur-sm">
+                        <span className="absolute right-1 top-1 grid size-4 place-items-center border border-violet-200/30 bg-[#090817]/85 text-violet-100 shadow-sm backdrop-blur-sm">
                           <Check className="size-2.5" aria-hidden="true" />
                         </span>
                       ) : null}
@@ -209,7 +209,7 @@ export function SceneSelector() {
                             ? scene.cloud
                               ? <CloudCheck className="size-3.5 text-emerald-300/85" strokeWidth={1.6} aria-hidden="true" />
                               : <CloudOff className="size-3.5 text-violet-200/40" strokeWidth={1.6} aria-hidden="true" />
-                            : <CloudDownload className="size-3.5 text-blue-200/70" strokeWidth={1.6} aria-hidden="true" />}
+                            : <CloudDownload className="size-3.5 text-violet-200/70" strokeWidth={1.6} aria-hidden="true" />}
                         </span>
                       </span>
                       <span className="flex items-center gap-1.5 font-mono text-[9px] tracking-wide uppercase">
@@ -235,10 +235,10 @@ export function SceneSelector() {
           {editorScene?.error ? <p role="alert" className="px-2 pt-2 text-[10px] text-red-300 [overflow-wrap:anywhere]">{editorScene.error}</p> : null}
           <Separator className="mt-2 bg-violet-300/10" />
           <div className="mt-2 grid grid-cols-2 gap-2">
-            <Button type="button" variant="outline" className="h-8 rounded-none border-blue-300/20 bg-blue-500/10 text-[10px] text-blue-100 hover:bg-blue-500/20" onClick={startCreation} disabled={!campaign}>
+            <Button type="button" size="sm" className="h-8 text-[10px]" onClick={startCreation} disabled={!campaign}>
               <FilePlus2 className="size-3" aria-hidden="true" /> New scene
             </Button>
-            <Button asChild variant="outline" className="h-8 rounded-none border-violet-300/12 bg-transparent text-[10px] text-violet-100/65">
+            <Button asChild variant="outline" size="sm" className="h-8 text-[10px]">
               <Link href={campaign ? `/campaigns/${encodeURIComponent(campaign.id)}` : "/campaigns"}><Settings2 className="size-3" aria-hidden="true" /> Manage scenes</Link>
             </Button>
           </div>
@@ -246,21 +246,21 @@ export function SceneSelector() {
       </Popover>
 
       <Dialog open={createOpen} onOpenChange={(nextOpen) => { if (!creating) setCreateOpen(nextOpen); }}>
-        <DialogContent className="rounded-none border border-violet-200/15 bg-[#0c0b1d]/98 text-white shadow-[0_30px_100px_rgba(0,0,0,0.7)] sm:max-w-md" showCloseButton={!creating}>
+        <DialogContent className="sm:max-w-md" showCloseButton={!creating}>
           <form onSubmit={(event) => void submitCreation(event)}>
             <DialogHeader>
-              <p className="font-mono text-[8px] tracking-[0.24em] text-blue-200/60 uppercase">Open a new scene</p>
-              <DialogTitle className="font-heading text-3xl text-amber-50">Name your scene</DialogTitle>
-              <DialogDescription className="text-violet-100/50">A blank scene begins with ready-to-use Assets and Fog layers.</DialogDescription>
+              <p className="font-mono text-[8px] tracking-[0.24em] text-violet-200/60 uppercase">Open a new scene</p>
+              <DialogTitle>Name your scene</DialogTitle>
+              <DialogDescription>A blank scene begins with ready-to-use Assets and Fog layers.</DialogDescription>
             </DialogHeader>
             <div className="mt-5 grid gap-2">
               <Label htmlFor="selector-scene-name" className="font-mono text-[9px] tracking-[0.16em] text-violet-200/55 uppercase">Scene name</Label>
-              <Input id="selector-scene-name" autoFocus value={createName} onChange={(event) => setCreateName(event.target.value)} maxLength={120} className="h-11 rounded-none border-violet-200/15 bg-black/20 font-heading text-lg text-amber-50 selection:bg-blue-400/30" />
+              <Input id="selector-scene-name" autoFocus value={createName} onChange={(event) => setCreateName(event.target.value)} maxLength={120} className="h-11 font-heading text-lg" />
             </div>
             {createError ? <p role="alert" className="mt-3 text-xs text-red-300">{createError}</p> : null}
-            <DialogFooter className="mt-6 -mx-4 -mb-4 rounded-none border-violet-200/10 bg-violet-200/4">
-              <Button type="button" variant="ghost" className="rounded-none" disabled={creating} onClick={() => setCreateOpen(false)}>Cancel</Button>
-              <Button type="submit" className="rounded-none bg-blue-500/75 text-blue-50" disabled={creating || !createName.trim()}>{creating ? "Creating..." : "Create scene"}</Button>
+            <DialogFooter className="mt-6">
+              <Button type="button" variant="ghost" disabled={creating} onClick={() => setCreateOpen(false)}>Cancel</Button>
+              <Button type="submit" disabled={creating || !createName.trim()}>{creating ? "Creating..." : "Create scene"}</Button>
             </DialogFooter>
           </form>
         </DialogContent>

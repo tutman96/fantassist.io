@@ -40,7 +40,7 @@ export function AssetThumbnail({
       className={cn(
         "relative grid size-9 shrink-0 place-items-center border bg-[#080b19] before:absolute before:right-[-1px] before:bottom-[-1px] before:size-2 before:border-r before:border-b after:absolute after:top-[-1px] after:left-[-1px] after:size-2 after:border-t after:border-l",
         selected
-          ? "border-blue-300/35 before:border-blue-300/80 after:border-blue-300/80"
+          ? "border-violet-300/35 before:border-violet-300/80 after:border-violet-300/80"
           : "border-violet-300/15 before:border-violet-200/45 after:border-violet-200/45"
       )}
     >

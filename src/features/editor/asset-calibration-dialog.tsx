@@ -101,12 +101,12 @@ export function AssetCalibrationDialog({ asset, engine }: { readonly asset: Imag
       }
     }}>
       <DialogTrigger asChild>
-        <Button variant="outline" className="h-8 rounded-none border-violet-300/18 bg-violet-400/5 text-[10px] text-violet-100/75 hover:border-blue-300/30 hover:bg-blue-400/10 hover:text-white">Calibrate</Button>
+        <Button variant="outline" className="h-8 text-[10px]">Calibrate</Button>
       </DialogTrigger>
-      <DialogContent className="max-h-[calc(100svh-2rem)] overflow-y-auto rounded-none border border-violet-300/20 bg-[#0b0a18] p-0 text-violet-50 ring-0 sm:max-w-4xl">
+      <DialogContent className="max-h-[calc(100svh-2rem)] overflow-y-auto p-0 sm:max-w-4xl">
         <DialogHeader className="border-b border-violet-300/12 bg-[#111126] px-5 py-4">
-          <DialogTitle className="font-serif text-lg">Asset calibration</DialogTitle>
-          <DialogDescription className="max-w-2xl text-xs leading-5 text-violet-100/55">
+          <DialogTitle className="text-lg">Asset calibration</DialogTitle>
+          <DialogDescription className="max-w-2xl text-xs leading-5">
             Drag the map beneath the fixed grid, then zoom each axis until the printed squares align. Locked axes scale together.
           </DialogDescription>
         </DialogHeader>
@@ -186,7 +186,7 @@ export function AssetCalibrationDialog({ asset, engine }: { readonly asset: Imag
                   setPpiLocked((locked) => !locked);
                   if (!ppiLocked) setDraft((current) => ({ ...current, ppiY: current.ppiX }));
                 }}
-                className="h-7 w-full justify-start rounded-none border border-violet-300/10 px-2 text-[9px] text-violet-100/55"
+                className="h-7 w-full justify-start border border-violet-300/10 px-2 text-[9px] text-violet-100/55"
               >
                 {ppiLocked ? <Lock /> : <LockOpen />} {ppiLocked ? "Horizontal and vertical locked" : "Horizontal and vertical independent"}
               </Button>
@@ -211,16 +211,16 @@ export function AssetCalibrationDialog({ asset, engine }: { readonly asset: Imag
             {error ? <p role="alert" className="text-[10px] leading-4 text-red-300">{error}</p> : null}
           </div>
         </div>
-        <DialogFooter className="mx-0 mb-0 rounded-none border-violet-300/12 bg-[#111126] px-5 py-3">
+        <DialogFooter className="mx-0 mb-0 border-violet-300/12 bg-[#111126] px-5 py-3">
           {asset.calibration ? (
-            <Button type="button" variant="ghost" className="mr-auto rounded-none text-[10px] text-violet-100/55" onClick={() => {
+            <Button type="button" variant="ghost" className="mr-auto" onClick={() => {
               const result = engine.dispatch({ type: "asset.calibration", assetId: asset.id, calibration: null });
               if (result.ok) setOpen(false);
               else setError(result.error);
             }}>Remove calibration</Button>
           ) : null}
-          <DialogClose asChild><Button type="button" variant="outline" className="rounded-none border-violet-300/15 bg-transparent text-[10px]">Cancel</Button></DialogClose>
-          <Button type="button" className="rounded-none bg-sky-300 text-[10px] text-slate-950 hover:bg-sky-200" onClick={() => {
+          <DialogClose asChild><Button type="button" variant="outline">Cancel</Button></DialogClose>
+          <Button type="button" onClick={() => {
             if (!calibration) {
               setError("Enter positive horizontal and vertical PPI and finite offsets.");
               return;
@@ -245,7 +245,7 @@ function NumberField({ disabled, label, min, onChange, value }: {
   return (
     <label className="grid gap-1 font-mono text-[9px] tracking-[0.08em] text-violet-100/50 uppercase">
       {label}
-      <Input type="number" step="0.01" min={min} disabled={disabled} value={value} onChange={(event) => onChange(event.currentTarget.value)} className="h-8 rounded-none border-violet-300/15 bg-black/20 font-sans text-xs text-violet-50" />
+      <Input type="number" step="0.01" min={min} disabled={disabled} value={value} onChange={(event) => onChange(event.currentTarget.value)} className="h-8 font-sans text-xs" />
     </label>
   );
 }

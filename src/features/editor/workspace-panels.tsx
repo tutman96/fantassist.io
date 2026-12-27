@@ -164,7 +164,7 @@ export function WorkspacePanels({
                 }}
               >
                 {dropTarget?.layerId === layer.id ? (
-                  <span className={`pointer-events-none absolute inset-x-1 z-20 h-0.5 bg-blue-300 shadow-[0_0_8px_rgba(125,211,252,0.8)] ${dropTarget.edge === "before" ? "top-0" : "bottom-0"}`} />
+                  <span className={`pointer-events-none absolute inset-x-1 z-20 h-0.5 bg-violet-300 shadow-[0_0_8px_rgba(196,181,253,0.8)] ${dropTarget.edge === "before" ? "top-0" : "bottom-0"}`} />
                 ) : null}
                 <LayerHeader
                   engine={engine}
@@ -185,7 +185,7 @@ export function WorkspacePanels({
                   return (
                     <div
                       key={layerAsset.id}
-                      className={`flex items-center gap-1 border border-transparent pr-4 transition-colors [&_[data-slot=button]]:hover:bg-transparent ${selected ? "border-blue-300/20 bg-gradient-to-r from-blue-500/14 to-violet-500/8" : "hover:border-violet-300/12 hover:bg-violet-400/5"}`}
+                      className={`flex items-center gap-1 border border-transparent pr-4 transition-colors [&_[data-slot=button]]:hover:bg-transparent ${selected ? "border-violet-300/25 bg-gradient-to-r from-violet-500/16 to-fuchsia-500/8" : "hover:border-violet-300/12 hover:bg-violet-400/5"}`}
                       data-visible={layerAsset.visible && layer.visible}
                     >
                       <Button
@@ -196,7 +196,7 @@ export function WorkspacePanels({
                           engine.dispatch({ type: "selection.set", assetId: layerAsset.id });
                           revealInspector();
                         }}
-                        className="group/layer min-h-10 min-w-0 flex-1 justify-start gap-2.5 rounded-none px-2 py-1.5 text-left opacity-45 hover:bg-transparent data-[visible=true]:opacity-100"
+                        className="group/layer min-h-10 min-w-0 flex-1 justify-start gap-2.5 px-2 py-1.5 text-left opacity-45 hover:bg-transparent data-[visible=true]:opacity-100"
                         data-visible={layerAsset.visible && layer.visible}
                       >
                         <AssetThumbnail assetId={layerAsset.mediaId} mediaType={layerAsset.type} selected={selected} />
@@ -231,7 +231,7 @@ export function WorkspacePanels({
                               engine.dispatch({ type: "effect.selection.set", selection: { layerId: layer.id, effectId: effect.id } });
                               revealInspector();
                             }}
-                            className="h-7 min-w-0 flex-1 justify-start rounded-none px-1 font-mono text-[9px] tracking-wide text-violet-100/60 uppercase hover:bg-transparent aria-pressed:text-cyan-100"
+                            className="h-7 min-w-0 flex-1 justify-start px-1 font-mono text-[9px] tracking-wide text-violet-100/60 uppercase hover:bg-transparent aria-pressed:text-cyan-100"
                           >
                             <span className="truncate">{effect.name} · {effect.vertices.length} points</span>
                           </Button>
@@ -261,12 +261,12 @@ export function WorkspacePanels({
                     {layer.lightSources.map((light, index) => {
                       const selected = sceneSnapshot.selectedLight?.layerId === layer.id && sceneSnapshot.selectedLight.lightIndex === index;
                       return (
-                        <div key={`light-${index}`} className={`flex min-h-8 items-center gap-1 border border-transparent pr-4 pl-7 text-[9px] transition-colors ${selected ? "border-blue-300/20 bg-gradient-to-r from-blue-500/14 to-violet-500/8" : "hover:border-violet-300/10 hover:bg-violet-400/5"}`}>
+                        <div key={`light-${index}`} className={`flex min-h-8 items-center gap-1 border border-transparent pr-4 pl-7 text-[9px] transition-colors ${selected ? "border-violet-300/25 bg-gradient-to-r from-violet-500/16 to-fuchsia-500/8" : "hover:border-violet-300/10 hover:bg-violet-400/5"}`}>
                            <Lightbulb className="size-3" style={{ color: rgbHex(light.color) }} />
                            <Button type="button" variant="ghost" aria-pressed={selected} onClick={() => {
                              engine.dispatch({ type: "light.selection.set", selection: { layerId: layer.id, lightIndex: index } });
                              revealInspector();
-                           }} className="h-7 min-w-0 flex-1 justify-start rounded-none px-1 font-mono text-[9px] tracking-wide text-violet-100/60 uppercase hover:bg-transparent aria-pressed:text-blue-100">
+                           }} className="h-7 min-w-0 flex-1 justify-start px-1 font-mono text-[9px] tracking-wide text-violet-100/60 uppercase hover:bg-transparent aria-pressed:text-violet-100">
                               <span className="truncate">Light {index + 1} · {formatFeet(light.dimLightDistance)} ft</span>
                            </Button>
                           <LayerIconButton label={`Delete light ${index + 1}`} onClick={() => engine.dispatch({ type: "light.remove", layerId: layer.id, lightIndex: index })}><Trash2 /></LayerIconButton>
@@ -282,7 +282,7 @@ export function WorkspacePanels({
                       return (
                         <div
                           key={`${collection}-${index}`}
-                          className={`flex min-h-8 items-center gap-1 border border-transparent pr-4 pl-7 text-[9px] text-violet-100/60 transition-colors [&_[data-slot=button]]:hover:bg-transparent ${selected ? "border-blue-300/20 bg-gradient-to-r from-blue-500/14 to-violet-500/8" : "hover:border-violet-300/10 hover:bg-violet-400/5"}`}
+                          className={`flex min-h-8 items-center gap-1 border border-transparent pr-4 pl-7 text-[9px] text-violet-100/60 transition-colors [&_[data-slot=button]]:hover:bg-transparent ${selected ? "border-violet-300/25 bg-gradient-to-r from-violet-500/16 to-fuchsia-500/8" : "hover:border-violet-300/10 hover:bg-violet-400/5"}`}
                         >
                           {collection === "fog" ? <CloudFog className="size-3 text-fuchsia-200/65" /> : collection === "clear" ? <Eraser className="size-3 text-sky-200/65" /> : <BrickWall className="size-3 text-amber-200/65" />}
                           <Button
@@ -293,7 +293,7 @@ export function WorkspacePanels({
                               engine.dispatch({ type: "fog.selection.set", selection: { layerId: layer.id, collection, polygonIndex: index } });
                               revealInspector();
                             }}
-                            className="h-7 min-w-0 flex-1 justify-start rounded-none px-1 font-mono text-[9px] tracking-wide text-violet-100/60 uppercase hover:bg-transparent aria-pressed:text-blue-100"
+                            className="h-7 min-w-0 flex-1 justify-start px-1 font-mono text-[9px] tracking-wide text-violet-100/60 uppercase hover:bg-transparent aria-pressed:text-violet-100"
                           >
                             <span className="truncate">{collection === "fog" ? "Fog" : collection === "clear" ? "Clear" : "Wall"} {index + 1} · {polygon.vertices.length} points</span>
                           </Button>
@@ -343,7 +343,7 @@ function LayerTypePicker({ disabled, onSelect }: {
   return (
     <Popover open={open} onOpenChange={setOpen}>
       <PopoverTrigger asChild>
-        <Button type="button" variant="ghost" size="icon-xs" disabled={disabled} aria-label="Add layer" title="Add layer" className="rounded-none border border-violet-300/12 text-violet-100/60 hover:border-violet-300/25 hover:bg-violet-400/10 hover:text-white">
+        <Button type="button" variant="outline" size="icon-xs" disabled={disabled} aria-label="Add layer" title="Add layer">
           <Plus aria-hidden="true" />
         </Button>
       </PopoverTrigger>
@@ -357,7 +357,7 @@ function LayerTypePicker({ disabled, onSelect }: {
             onClick={() => {
               if (onSelect(option.type)) setOpen(false);
             }}
-            className="w-full justify-start rounded-none text-xs text-violet-100/75 hover:bg-violet-400/10 hover:text-white"
+            className="w-full justify-start text-xs text-violet-100/75"
           >
             <option.Icon aria-hidden="true" /> {option.label}
           </Button>
@@ -381,7 +381,7 @@ function LayerHeader({ engine, layer, layerIndex, layerCount, selectedLayerId, o
     ? "border-fuchsia-300/15 bg-fuchsia-400/10"
     : layer.type === "effects"
       ? "border-cyan-300/20 bg-cyan-400/10"
-      : "border-blue-300/20 bg-blue-500/12";
+      : "border-violet-300/25 bg-violet-400/12";
   const idleClass = layer.type === "fog"
     ? "hover:border-violet-300/10 hover:bg-violet-400/5"
     : layer.type === "effects"
@@ -411,7 +411,7 @@ function LayerHeader({ engine, layer, layerIndex, layerCount, selectedLayerId, o
             engine.dispatch({ type: "layer.move", layerId: layer.id, toIndex: layerIndex - 1 });
           }
         }}
-        className="-ml-1 self-center cursor-grab rounded-none text-violet-100/40 hover:bg-violet-400/10 hover:text-violet-100 active:cursor-grabbing [&_svg]:size-3.5 [&_svg]:-translate-y-px"
+        className="-ml-1 self-center cursor-grab text-violet-100/40 hover:text-violet-100 active:cursor-grabbing [&_svg]:size-3.5 [&_svg]:-translate-y-px"
       >
         <GripVertical aria-hidden="true" />
       </Button>
@@ -420,7 +420,7 @@ function LayerHeader({ engine, layer, layerIndex, layerCount, selectedLayerId, o
         variant="ghost"
         aria-pressed={selected}
         onClick={() => engine.dispatch({ type: "layer.select", layerId: layer.id })}
-        className={`h-7 min-w-0 flex-1 justify-start rounded-none px-1 text-[11px] font-medium hover:bg-transparent aria-pressed:text-fuchsia-100 ${layer.visible ? "text-violet-50/80" : "text-violet-100/35"} ${layer.type === "assets" ? "aria-pressed:text-blue-100" : layer.type === "effects" ? "aria-pressed:text-cyan-100" : ""}`}
+        className={`h-7 min-w-0 flex-1 justify-start px-1 text-[11px] font-medium hover:bg-transparent aria-pressed:text-fuchsia-100 ${layer.visible ? "text-violet-50/80" : "text-violet-100/35"} ${layer.type === "assets" ? "aria-pressed:text-violet-100" : layer.type === "effects" ? "aria-pressed:text-cyan-100" : ""}`}
         title={`Select ${layer.name}`}
       >
         <span className="truncate">{layer.name}</span>
@@ -465,7 +465,7 @@ function LayerIconButton({
       title={label}
       disabled={disabled}
       onClick={onClick}
-      className="rounded-none text-violet-100/50 hover:bg-violet-400/10 hover:text-white [&_svg]:size-3"
+      className="text-violet-100/50 hover:text-white [&_svg]:size-3"
     >
       {children}
     </Button>
@@ -501,8 +501,8 @@ function AssetInspector({ engine, sceneSnapshot }: { readonly engine: SceneEngin
       </div>
       <Separator className="my-2 bg-violet-300/10" />
       <div className="space-y-1 text-[10px] leading-5 text-violet-100/60">
-        <p><Kbd className="mr-1 h-4 min-w-4 rounded-none bg-blue-400/10 text-[9px] text-blue-200/75">Shift</Kbd> preserves ratio from a corner.</p>
-        <p><Kbd className="mr-1 h-4 min-w-4 rounded-none bg-blue-400/10 text-[9px] text-blue-200/75">Alt</Kbd> mirrors resize around the center.</p>
+        <p><Kbd className="mr-1 h-4 min-w-4 rounded-none bg-violet-400/10 text-[9px] text-violet-200/75">Shift</Kbd> preserves ratio from a corner.</p>
+        <p><Kbd className="mr-1 h-4 min-w-4 rounded-none bg-violet-400/10 text-[9px] text-violet-200/75">Alt</Kbd> mirrors resize around the center.</p>
         <p>Rotation captures 45° increments within a 5° window.</p>
         <p>Asset origin snaps to the grid while the grid is visible.</p>
       </div>
@@ -517,14 +517,14 @@ function AssetInspector({ engine, sceneSnapshot }: { readonly engine: SceneEngin
         <Button
           variant="outline"
           onClick={() => engine.dispatch({ type: "asset.visibility", assetId: asset.id, visible: !asset.visible })}
-          className="col-span-2 h-8 rounded-none border-violet-300/18 bg-violet-400/5 text-[10px] text-violet-100/75 hover:border-blue-300/30 hover:bg-blue-400/10 hover:text-white"
+          className="col-span-2 h-8 text-[10px]"
         >
           {asset.visible ? <Eye aria-hidden="true" /> : <EyeOff aria-hidden="true" />}
           {asset.visible ? "Hide selected asset" : "Show selected asset"}
         </Button>
-        <Button disabled variant="outline" className="h-8 rounded-none border-violet-300/12 bg-violet-400/5 text-[10px] text-violet-100/35">Replace media</Button>
+        <Button disabled variant="outline" className="h-8 text-[10px]">Replace media</Button>
         <AssetCalibrationDialog asset={asset} engine={engine} />
-        <Button variant="destructive" className="col-span-2 h-8 w-full rounded-none text-[10px]" onClick={() => engine.dispatch({ type: "asset.remove", assetId: asset.id })}><Trash2 aria-hidden="true" /> Delete selected asset</Button>
+        <Button variant="destructive" className="col-span-2 h-8 w-full text-[10px]" onClick={() => engine.dispatch({ type: "asset.remove", assetId: asset.id })}><Trash2 aria-hidden="true" /> Delete selected asset</Button>
       </div>
     </div>
   );
@@ -556,7 +556,7 @@ function VideoAudioControl({ assetId, engine, volume }: {
             setDraft(next);
             commit(next);
           }}
-          className="rounded-none border-violet-300/15 bg-violet-400/5 text-violet-100/75 hover:bg-violet-400/10"
+          className="text-violet-100/75"
         >
           {muted ? <VolumeX /> : <Volume2 />}
         </Button>
@@ -639,7 +639,7 @@ function EffectInspector({ effect, engine, selection }: {
             <Button key={preset.name} type="button" variant="outline" onClick={() => {
               update({ ...draft, ...preset.effect });
               queueMicrotask(commit);
-            }} className="h-8 rounded-none border-violet-300/12 bg-violet-400/5 px-1 text-[9px] text-violet-100/60">
+            }} className="h-8 px-1 text-[9px]">
               {preset.name}
             </Button>
           ))}
@@ -650,11 +650,11 @@ function EffectInspector({ effect, engine, selection }: {
           type="button"
           variant="outline"
           onClick={() => engine.dispatch({ type: "effect.update", layerId: selection.layerId, effectId: selection.effectId, effect: { ...effect, visible: !effect.visible } })}
-          className="h-8 rounded-none border-cyan-300/18 bg-cyan-400/5 text-[10px] text-cyan-50/75"
+          className="h-8 text-[10px]"
         >
           {effect.visible ? <EyeOff /> : <Eye />} {effect.visible ? `Stop ${definition.label}` : `Start ${definition.label}`}
         </Button>
-        <Button type="button" variant="destructive" onClick={() => engine.dispatch({ type: "effect.remove", layerId: selection.layerId, effectId: selection.effectId })} className="h-8 rounded-none text-[10px]"><Trash2 /> Delete {definition.label}</Button>
+        <Button type="button" variant="destructive" onClick={() => engine.dispatch({ type: "effect.remove", layerId: selection.layerId, effectId: selection.effectId })} className="h-8 text-[10px]"><Trash2 /> Delete {definition.label}</Button>
       </div>
     </div>
   );
@@ -716,9 +716,9 @@ function LightInspector({ engine, light, selection }: { readonly engine: SceneEn
         <ColorSlider label="Energy" value={draft.color.a / 255 * 100} min={0} max={100} background={`linear-gradient(to right,#000,${rgbHex(draft.color)})`} onStart={beginPreview} onCommit={commit} onChange={(a) => update({ ...draft, color: { ...draft.color, a: Math.round(a / 100 * 255) } })} />
       </fieldset>
       <div className="grid grid-cols-3 gap-1">
-        {LIGHT_PRESETS.map((preset) => <Button key={preset.name} type="button" variant="outline" onClick={() => { beginPreview(); update({ ...draft, ...preset.light }); queueMicrotask(commit); }} className="h-8 rounded-none border-violet-300/12 bg-violet-400/5 px-1 text-[9px] text-violet-100/60">{preset.name}</Button>)}
+        {LIGHT_PRESETS.map((preset) => <Button key={preset.name} type="button" variant="outline" onClick={() => { beginPreview(); update({ ...draft, ...preset.light }); queueMicrotask(commit); }} className="h-8 px-1 text-[9px]">{preset.name}</Button>)}
       </div>
-      <Button type="button" variant="destructive" onClick={() => engine.dispatch({ type: "light.remove", layerId: selection.layerId, lightIndex: selection.lightIndex })} className="h-8 w-full rounded-none text-[10px]"><Trash2 /> Delete light</Button>
+      <Button type="button" variant="destructive" onClick={() => engine.dispatch({ type: "light.remove", layerId: selection.layerId, lightIndex: selection.lightIndex })} className="h-8 w-full text-[10px]"><Trash2 /> Delete light</Button>
     </div>
   );
 }
@@ -787,7 +787,7 @@ function FogPolygonInspector({
         <Button
           variant="outline"
           onClick={() => engine.dispatch({ type: "fog.polygon.update", ...selection, polygon: { ...polygon, visibleOnTable: !polygon.visibleOnTable } })}
-          className="h-8 rounded-none border-violet-300/18 bg-violet-400/5 text-[10px] text-violet-100/75"
+          className="h-8 text-[10px]"
         >
           {polygon.visibleOnTable ? <EyeOff /> : <Eye />}
           {polygon.visibleOnTable ? "Hide on player table" : "Show on player table"}
@@ -795,7 +795,7 @@ function FogPolygonInspector({
         <Button
           variant="destructive"
           onClick={() => engine.dispatch({ type: "fog.polygon.remove", ...selection })}
-          className="h-8 rounded-none text-[10px]"
+          className="h-8 text-[10px]"
         >
           <Trash2 /> Delete {selection.collection === "wall" ? "wall" : "polygon"}
         </Button>
@@ -814,7 +814,7 @@ function SceneInspector({ engine, sceneSnapshot }: { readonly engine: SceneEngin
         subject="scene"
         currentName={sceneSnapshot.scene.name}
         onRename={(name) => engine.dispatch({ type: "scene.rename", name })}
-        trigger={<Button variant="outline" className="mt-3 h-8 w-full rounded-none text-[10px]"><Pencil aria-hidden="true" /> Rename scene</Button>}
+        trigger={<Button variant="outline" className="mt-3 h-8 w-full text-[10px]"><Pencil aria-hidden="true" /> Rename scene</Button>}
       />
     </div>
   );
@@ -838,7 +838,7 @@ function RenameDialog({ subject, currentName, onRename, trigger }: {
       }
     }}>
       <DialogTrigger asChild>{trigger}</DialogTrigger>
-      <DialogContent className="rounded-none border-violet-200/15 bg-[#0c0b1d] text-white sm:max-w-sm">
+      <DialogContent className="sm:max-w-sm">
         <form onSubmit={(event) => {
           event.preventDefault();
           const result = onRename(draft);
@@ -850,7 +850,7 @@ function RenameDialog({ subject, currentName, onRename, trigger }: {
             <DialogDescription>Names may be up to 120 characters.</DialogDescription>
           </DialogHeader>
           <div className="mt-4 grid gap-2">
-            <Label htmlFor={`rename-${subject}`}>Name</Label>
+            <Label htmlFor={`rename-${subject}`} className="font-mono text-[9px] tracking-[0.16em] text-violet-200/55 uppercase">Name</Label>
             <Input id={`rename-${subject}`} autoFocus value={draft} maxLength={120} onChange={(event) => setDraft(event.target.value)} />
           </div>
           {error ? <p role="alert" className="mt-2 text-xs text-red-300">{error}</p> : null}

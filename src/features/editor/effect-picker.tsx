@@ -33,7 +33,7 @@ export function EffectPicker({ active, effect, label = "Effects", onSelect }: {
               aria-label={label}
               pressed={active}
               style={{ borderRadius: 0 }}
-              className="size-9 rounded-none border border-transparent text-violet-100/60 hover:border-violet-300/20 hover:bg-violet-400/12 hover:text-white data-[state=on]:border-sky-200/80 data-[state=on]:bg-blue-500/45 data-[state=on]:text-white data-[state=on]:shadow-[inset_3px_0_0_#7dd3fc,0_0_14px_rgba(59,130,246,0.42)] data-[state=on]:[&_svg]:stroke-white data-[state=on]:[&_svg]:stroke-[2.5] data-[state=on]:[&_svg]:drop-shadow-[0_0_4px_rgba(186,230,253,0.7)]"
+              className="size-9 border border-transparent text-violet-100/60 hover:border-violet-300/20 hover:bg-violet-400/12 hover:text-white data-[state=on]:border-violet-300/50 data-[state=on]:bg-violet-500/35 data-[state=on]:text-white data-[state=on]:shadow-[inset_3px_0_0_#c4b5fd,0_0_14px_rgba(139,92,246,0.35)] data-[state=on]:[&_svg]:stroke-white data-[state=on]:[&_svg]:stroke-[2.5] data-[state=on]:[&_svg]:drop-shadow-[0_0_4px_rgba(221,214,254,0.7)]"
             >
               <WandSparkles aria-hidden="true" />
             </Toggle>
@@ -58,7 +58,7 @@ export function EffectPicker({ active, effect, label = "Effects", onSelect }: {
               onSelect(option.effect);
               setOpen(false);
             }}
-            className="w-full justify-start rounded-none text-xs text-violet-100/75 aria-pressed:bg-blue-500/25 aria-pressed:text-white"
+            className="w-full justify-start text-xs text-violet-100/75 aria-pressed:bg-violet-500/25 aria-pressed:text-white"
           >
             <EffectIcon effect={option.effect} aria-hidden="true" /> {option.label}
           </Button>

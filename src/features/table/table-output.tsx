@@ -170,11 +170,11 @@ function TableFullscreenGate({ resolutionHeight }: { readonly resolutionHeight: 
       <div className="pointer-events-none absolute inset-0 bg-[radial-gradient(circle_at_50%_42%,rgba(59,130,246,0.16),transparent_27%),radial-gradient(circle_at_35%_65%,rgba(168,85,247,0.1),transparent_30%),radial-gradient(circle_at_70%_30%,rgba(245,158,11,0.07),transparent_24%)]" />
       <div className="pointer-events-none absolute left-1/2 top-1/2 size-[min(72vw,44rem)] -translate-x-1/2 -translate-y-1/2 rotate-6 rounded-full border border-violet-200/8" />
       <div className="pointer-events-none absolute left-1/2 top-1/2 size-[min(54vw,32rem)] -translate-x-1/2 -translate-y-1/2 -rotate-12 rounded-full border border-dashed border-blue-200/10" />
-      <div className="relative w-full max-w-4xl border border-violet-200/20 bg-[linear-gradient(145deg,rgba(15,18,40,0.96),rgba(7,8,20,0.98))] px-8 py-10 text-center shadow-[0_35px_120px_rgba(0,0,0,0.72),0_0_80px_rgba(59,130,246,0.08)] sm:px-16 sm:py-14 [clip-path:polygon(24px_0,100%_0,100%_calc(100%_-_24px),calc(100%_-_24px)_100%,0_100%,0_24px)]">
-        <span className="mx-auto grid size-20 place-items-center border border-blue-200/25 bg-blue-400/10 text-blue-100 shadow-[0_0_35px_rgba(59,130,246,0.2)]">
+      <div className="relative w-full max-w-4xl border border-violet-200/20 bg-[linear-gradient(145deg,rgba(15,18,40,0.96),rgba(7,8,20,0.98))] px-8 py-10 text-center shadow-[0_35px_120px_rgba(0,0,0,0.72),0_0_80px_rgba(139,92,246,0.1)] sm:px-16 sm:py-14 [clip-path:polygon(24px_0,100%_0,100%_calc(100%_-_24px),calc(100%_-_24px)_100%,0_100%,0_24px)]">
+        <span className="mx-auto grid size-20 place-items-center border border-violet-200/25 bg-violet-400/10 text-violet-100 shadow-[0_0_35px_rgba(139,92,246,0.22)]">
           <MonitorX className="size-9" strokeWidth={1.4} aria-hidden="true" />
         </span>
-        <p className="mt-6 font-mono text-[11px] font-medium tracking-[0.3em] text-blue-200/60 uppercase">Player table · display lock</p>
+        <p className="mt-6 font-mono text-[11px] font-medium tracking-[0.3em] text-violet-200/60 uppercase">Player table · display lock</p>
         <h1 id="table-fullscreen-title" className="mt-3 font-heading text-4xl leading-tight text-amber-50 sm:text-6xl">Take over this display</h1>
         <p className="mx-auto mt-5 max-w-3xl text-base leading-7 text-violet-100/60 sm:text-lg sm:whitespace-nowrap">The player scene stays concealed until Chrome gives Fantassist the entire screen.</p>
         {fullscreen && toolbarVisible ? (
@@ -193,7 +193,7 @@ function TableFullscreenGate({ resolutionHeight }: { readonly resolutionHeight: 
               event.stopPropagation();
               void requestTableFullscreen().catch(() => undefined);
             }}
-            className="mx-auto mt-8 h-16 w-full max-w-md rounded-none border border-blue-200/30 bg-[linear-gradient(110deg,rgba(37,99,235,0.72),rgba(109,40,217,0.68),rgba(192,38,211,0.55))] px-10 text-base text-white shadow-[0_0_35px_rgba(59,130,246,0.2)] hover:border-blue-100/50 hover:brightness-110 focus-visible:ring-2 focus-visible:ring-blue-200/70"
+            className="mx-auto mt-8 h-16 w-full max-w-md px-10 text-base"
           >
             <Maximize className="size-5" /> Enter fullscreen
           </Button>

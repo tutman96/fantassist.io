@@ -81,7 +81,7 @@ function ConnectedTableMenu({ session, engine }: {
         <Button
           variant="outline"
           aria-label="Open table menu"
-          className="h-8 gap-2 rounded-none border-violet-300/18 bg-gradient-to-r from-blue-500/10 via-violet-500/15 to-fuchsia-500/10 px-2.5 text-amber-50 hover:border-blue-300/40 hover:from-blue-500/20 hover:to-fuchsia-500/20 hover:text-amber-50"
+          className="h-8 gap-2 px-2.5"
         >
           <Radio className="size-3.5 text-fuchsia-300" aria-hidden="true" />
           <span className="hidden text-[10px] tracking-wide sm:inline">Open table</span>
@@ -109,10 +109,10 @@ function ConnectedTableMenu({ session, engine }: {
         {accessStatus === "checking" || accessStatus === "permission-required" ? (
           <div className="grid min-h-64 place-items-center px-5 py-8 text-center">
             <div>
-              <span className="mx-auto grid size-14 place-items-center border border-blue-300/20 bg-blue-400/8 text-blue-200"><MonitorUp className="size-6" /></span>
+              <span className="mx-auto grid size-14 place-items-center border border-violet-300/20 bg-violet-400/8 text-violet-200"><MonitorUp className="size-6" /></span>
               <h3 className="mt-4 font-heading text-xl text-amber-50">Choose where the table opens</h3>
               <p className="mx-auto mt-2 max-w-sm text-sm leading-6 text-violet-100/60">Allow Chrome to identify connected displays. Fantassist will place secondary-display output and select its resolution automatically.</p>
-              <Button type="button" onClick={() => void detectScreens()} disabled={accessStatus === "checking"} className="mt-5 h-11 rounded-none border border-blue-300/25 bg-blue-500/25 text-sm text-blue-50 hover:bg-blue-400/35">
+              <Button type="button" onClick={() => void detectScreens()} disabled={accessStatus === "checking"} className="mt-5 h-11 text-sm">
                 <ScanSearch className="size-4" /> {accessStatus === "checking" ? "Checking permission" : "Allow screen access"}
               </Button>
               <p role="status" aria-live="polite" className="mt-2 text-xs text-violet-100/45">{status}</p>
@@ -148,16 +148,16 @@ function ConnectedTableMenu({ session, engine }: {
           <>
             {accessStatus === "available" && !manualBypass ? (
               <div className="py-3">
-                <button type="button" onClick={() => setDisplayChosen(false)} className="inline-flex items-center gap-1 font-mono text-[10px] text-violet-100/50 uppercase hover:text-violet-50"><ArrowLeft className="size-3" /> Change display</button>
-                <div className="mt-2 border border-blue-300/18 bg-blue-400/8 px-3 py-2">
+                <Button type="button" variant="ghost" size="xs" onClick={() => setDisplayChosen(false)} className="px-0 font-mono text-[10px] uppercase"><ArrowLeft className="size-3" /> Change display</Button>
+                <div className="mt-2 border border-violet-300/18 bg-violet-400/8 px-3 py-2">
                   <p className="font-heading text-base text-amber-50">{targets.find((target) => target.id === targetId)?.label}</p>
-                  <p className="mt-0.5 font-mono text-[10px] text-blue-100/55 uppercase">Resolution detected · {snapshot.display.resolutionPx.width} × {snapshot.display.resolutionPx.height}</p>
+                  <p className="mt-0.5 font-mono text-[10px] text-violet-100/55 uppercase">Resolution detected · {snapshot.display.resolutionPx.width} × {snapshot.display.resolutionPx.height}</p>
                 </div>
               </div>
             ) : (
               <>
                 <div className="border-b border-violet-300/10 px-1 py-3">
-                  {accessStatus === "available" ? <button type="button" onClick={() => setDisplayChosen(false)} className="mb-2 inline-flex items-center gap-1 font-mono text-[10px] text-violet-100/50 uppercase hover:text-violet-50"><ArrowLeft className="size-3" /> Change display</button> : null}
+                  {accessStatus === "available" ? <Button type="button" variant="ghost" size="xs" onClick={() => setDisplayChosen(false)} className="mb-2 px-0 font-mono text-[10px] uppercase"><ArrowLeft className="size-3" /> Change display</Button> : null}
                   <h3 className="font-heading text-lg text-amber-50">Configure a window manually</h3>
                   <p className="mt-1 text-xs leading-5 text-violet-100/55">{accessStatus === "available" ? "Screen placement is bypassed." : status} Choose the display resolution and physical TV size, then move the window where you need it.</p>
                 </div>
@@ -205,7 +205,7 @@ function ConnectedTableMenu({ session, engine }: {
               const launchTargetId = tableLaunchTargetId(accessStatus === "available", manualBypass, targetId);
               persist("table_display_target", launchTargetId);
               openTable(launchTargetId);
-            }} className="mt-1 h-11 w-full rounded-none border border-blue-300/25 bg-gradient-to-r from-blue-500/25 via-violet-500/25 to-fuchsia-500/20 text-sm text-amber-50 hover:border-blue-300/45 hover:from-blue-500/35 hover:to-fuchsia-500/30">
+            }} className="mt-1 h-11 w-full text-sm">
               <Radio className="size-3.5 text-fuchsia-300" /> {accessStatus === "available" && !manualBypass ? "Launch player table" : "Open in a new window"} <ExternalLink className="size-3 opacity-50" />
             </Button>
           </>
@@ -237,7 +237,7 @@ function PresetButton({ detail, label, onClick, selected }: {
       variant="outline"
       aria-pressed={selected}
       onClick={onClick}
-      className="h-12 min-w-0 flex-col gap-0 rounded-none border-violet-300/12 bg-black/15 px-2 text-xs text-violet-100/65 hover:border-blue-300/25 hover:bg-blue-400/8 aria-pressed:border-blue-300/35 aria-pressed:bg-blue-400/15 aria-pressed:text-blue-50"
+      className="h-12 min-w-0 flex-col gap-0 px-2 text-xs aria-pressed:border-violet-300/45 aria-pressed:bg-violet-400/15 aria-pressed:text-white"
     >
       <span>{label}</span>
       {detail ? <span className="font-mono text-[9px] text-violet-100/40">{detail}</span> : null}
@@ -247,10 +247,11 @@ function PresetButton({ detail, label, onClick, selected }: {
 
 function OtherDisplayCard({ onClick }: { readonly onClick: () => void }) {
   return (
-    <button
+    <Button
       type="button"
+      variant="outline"
       onClick={onClick}
-      className="group relative min-h-28 border border-violet-300/12 bg-black/20 p-3.5 text-left transition hover:border-violet-200/30 hover:bg-violet-400/8"
+      className="group relative h-auto min-h-28 w-full flex-col items-stretch justify-start gap-0 p-3.5 text-left whitespace-normal"
     >
       <span className="flex items-start gap-2.5">
         <span className="grid size-9 shrink-0 place-items-center border border-violet-300/18 bg-violet-400/8 text-violet-200"><ExternalLink className="size-4" /></span>
@@ -261,7 +262,7 @@ function OtherDisplayCard({ onClick }: { readonly onClick: () => void }) {
           <span className="mt-2 inline-flex items-center gap-1 font-mono text-[10px] tracking-wide text-violet-200/65 uppercase group-hover:text-violet-100">Configure manually <ArrowRight className="size-3" /></span>
         </span>
       </span>
-    </button>
+    </Button>
   );
 }
 
@@ -272,13 +273,15 @@ function DisplayCard({ onClick, remembered, selected, target }: {
   readonly target: ScreenTarget;
 }) {
   return (
-    <button
+    <Button
       type="button"
+      variant="outline"
+      aria-pressed={selected}
       onClick={onClick}
-      className={`group relative min-h-28 border p-3.5 text-left transition ${selected ? "border-blue-300/35 bg-blue-400/12" : "border-violet-300/12 bg-black/20 hover:border-blue-300/30 hover:bg-blue-400/8"}`}
+      className="group relative h-auto min-h-28 w-full flex-col items-stretch justify-start gap-0 p-3.5 text-left whitespace-normal aria-pressed:border-violet-300/45 aria-pressed:bg-violet-400/15"
     >
       <span className="flex items-start gap-2.5">
-        <span className="grid size-9 shrink-0 place-items-center border border-blue-300/18 bg-blue-400/8 text-blue-200"><MonitorUp className="size-4" /></span>
+        <span className="grid size-9 shrink-0 place-items-center border border-violet-300/18 bg-violet-400/8 text-violet-200"><MonitorUp className="size-4" /></span>
         <span className="min-w-0 flex-1">
           <span className="flex items-center gap-1.5">
             <span className="truncate font-heading text-base text-amber-50">{target.label}</span>
@@ -289,11 +292,11 @@ function DisplayCard({ onClick, remembered, selected, target }: {
           </span>
           <span className="mt-1.5 block font-mono text-[10px] leading-5 text-violet-100/50 uppercase">{target.resolutionWidth && target.resolutionHeight ? `${target.resolutionWidth} × ${target.resolutionHeight}` : "Resolution detected on launch"}</span>
           <span className="block text-xs leading-5 text-violet-100/50">{target.isInternal === undefined ? "Connected display" : target.isInternal ? "Built-in display" : "External display"}{target.orientationType ? ` · ${friendlyOrientation(target.orientationType)}` : ""}</span>
-          <span className="mt-2 inline-flex items-center gap-1 font-mono text-[10px] tracking-wide text-blue-200/65 uppercase group-hover:text-blue-100">Use this display <ArrowRight className="size-3" /></span>
+          <span className="mt-2 inline-flex items-center gap-1 font-mono text-[10px] tracking-wide text-violet-200/65 uppercase group-hover:text-violet-100">Use this display <ArrowRight className="size-3" /></span>
         </span>
-        {selected ? <Check className="absolute top-2 right-2 size-3 text-blue-200" /> : null}
+        {selected ? <Check className="absolute top-2 right-2 size-3 text-violet-200" /> : null}
       </span>
-    </button>
+    </Button>
   );
 }
 

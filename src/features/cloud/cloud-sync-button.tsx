@@ -40,13 +40,10 @@ export function CloudSyncButton({ campaignId, onRequireSignIn }: {
       <div className="flex flex-col items-end gap-1">
         <Button
           type="button"
-          variant="outline"
+          variant={enabled ? "default" : "outline"}
           aria-pressed={enabled}
           aria-haspopup="dialog"
           title="Cloud sync settings"
-          className={`rounded-none ${enabled
-            ? "border-blue-300/40 bg-blue-400/15 text-blue-50 hover:bg-blue-400/20"
-            : "border-violet-200/15 bg-violet-200/5 text-violet-50 hover:bg-violet-200/10"}`}
           onClick={openDetails}
         >
           {enabled ? <CloudCheck aria-hidden="true" /> : <Cloud aria-hidden="true" />}

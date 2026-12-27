@@ -148,7 +148,7 @@ export function EditorToolbar({
                 });
               }}
               style={{ borderRadius: 0 }}
-              className="size-9 rounded-none border border-transparent text-violet-100/70 hover:border-violet-300/15 hover:bg-violet-400/10 hover:text-white data-[state=on]:border-violet-300/25 data-[state=on]:bg-gradient-to-br data-[state=on]:from-blue-500/25 data-[state=on]:to-fuchsia-500/20 data-[state=on]:text-violet-50"
+              className="size-9 border border-transparent text-violet-100/70 hover:border-violet-300/15 hover:bg-violet-400/10 hover:text-white data-[state=on]:border-violet-300/35 data-[state=on]:bg-gradient-to-br data-[state=on]:from-violet-500/30 data-[state=on]:to-fuchsia-500/20 data-[state=on]:text-violet-50"
             >
               <Grid3X3 />
             </Toggle>
@@ -179,7 +179,7 @@ function ToolToggle({ children, label, pressed, onPressedChange, showTooltip = t
       pressed={pressed}
       onPressedChange={onPressedChange}
       style={{ borderRadius: 0 }}
-      className="size-9 rounded-none border border-transparent text-violet-100/60 hover:border-violet-300/20 hover:bg-violet-400/12 hover:text-white data-[state=on]:border-sky-200/80 data-[state=on]:bg-blue-500/45 data-[state=on]:text-white data-[state=on]:shadow-[inset_3px_0_0_#7dd3fc,0_0_14px_rgba(59,130,246,0.42)] data-[state=on]:[&_svg]:stroke-white data-[state=on]:[&_svg]:stroke-[2.5] data-[state=on]:[&_svg]:drop-shadow-[0_0_4px_rgba(186,230,253,0.7)]"
+      className="size-9 border border-transparent text-violet-100/60 hover:border-violet-300/20 hover:bg-violet-400/12 hover:text-white data-[state=on]:border-violet-300/50 data-[state=on]:bg-violet-500/35 data-[state=on]:text-white data-[state=on]:shadow-[inset_3px_0_0_#c4b5fd,0_0_14px_rgba(139,92,246,0.35)] data-[state=on]:[&_svg]:stroke-white data-[state=on]:[&_svg]:stroke-[2.5] data-[state=on]:[&_svg]:drop-shadow-[0_0_4px_rgba(221,214,254,0.7)]"
     >
       {children}
     </Toggle>
@@ -204,7 +204,7 @@ function ToolButton({ children, disabled, label, onClick, shortcut }: { readonly
           disabled={disabled}
           onClick={onClick}
           style={{ borderRadius: 0 }}
-          className="rounded-none border border-transparent text-violet-100/70 hover:border-violet-300/15 hover:bg-violet-400/10 hover:text-white disabled:text-violet-100/30 [&_svg]:size-4"
+          className="border border-transparent text-violet-100/70 hover:border-violet-300/15 hover:bg-violet-400/10 hover:text-white disabled:text-violet-100/30 [&_svg]:size-4"
         >
           {children}
         </Button>
