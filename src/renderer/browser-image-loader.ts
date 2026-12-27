@@ -69,7 +69,6 @@ async function loadVideoFile(
   const url = URL.createObjectURL(file);
   const video = document.createElement("video");
   video.preload = "auto";
-  video.loop = true;
   video.playsInline = true;
   video.muted = true;
   video.src = url;
@@ -84,6 +83,8 @@ async function loadVideoFile(
     disposeVideoSource(video, url);
     return null;
   }
+  video.loop = true;
+  video.setAttribute("loop", "");
 
   const width = video.videoWidth;
   const height = video.videoHeight;
@@ -139,6 +140,20 @@ async function loadVideoFile(
     });
   };
 
+  const restartPlayback = () => {
+    if (disposed || !visible) return;
+    if (video.ended) {
+      try {
+        video.currentTime = 0;
+      } catch {
+        return;
+      }
+    }
+    startPlayback();
+  };
+  const handleEnded = () => restartPlayback();
+  video.addEventListener("ended", handleEnded);
+
   const copyFrame = (gpu: Gpu, texture: Texture) => {
     if (disposed || video.readyState < HTMLMediaElement.HAVE_CURRENT_DATA || video.videoWidth < 1) {
       return false;
@@ -172,6 +187,7 @@ async function loadVideoFile(
     },
     update(gpu, texture) {
       if (disposed || !visible) return false;
+      if (video.ended || video.paused) restartPlayback();
       return copyFrame(gpu, texture);
     },
     hasAnimationDemand() {
@@ -210,6 +226,7 @@ async function loadVideoFile(
       if (disposed) return;
       disposed = true;
       clearAudioUnlock();
+      video.removeEventListener("ended", handleEnded);
       disposeVideoSource(video, url);
     },
   };
