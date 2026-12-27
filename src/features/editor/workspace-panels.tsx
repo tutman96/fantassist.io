@@ -504,6 +504,7 @@ function AssetInspector({ engine, sceneSnapshot }: { readonly engine: SceneEngin
         <p><Kbd className="mr-1 h-4 min-w-4 rounded-none bg-blue-400/10 text-[9px] text-blue-200/75">Shift</Kbd> preserves ratio from a corner.</p>
         <p><Kbd className="mr-1 h-4 min-w-4 rounded-none bg-blue-400/10 text-[9px] text-blue-200/75">Alt</Kbd> mirrors resize around the center.</p>
         <p>Rotation captures 45° increments within a 5° window.</p>
+        <p>Asset origin snaps to the grid while the grid is visible.</p>
       </div>
       {asset.type === "video" ? (
         <>

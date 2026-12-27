@@ -8,6 +8,7 @@ import {
   pickAssetHandle,
   pickFogPolygonEdge,
   pickImageAsset,
+  snapAssetTransformToGrid,
   snapCalibratedAssetTransform,
   snapFogPolygonTranslation,
 } from "../src/engine/scene-engine";
@@ -189,6 +190,78 @@ test("calibrated snapping honors threshold, quarter turns, and grid visibility",
   assert.ok(token);
   engine.updateAssetDrag(token, { x: 3.77, y: 4.76 });
   assert.equal(engine.getSnapshot().scene.assets[0].transform.x, 2.77);
+});
+
+test("uncalibrated assets snap their origin to the grid while the grid is visible", () => {
+  const near = { x: 2.96, y: 3.97, width: 16, height: 8, rotation: 0 };
+  assert.deepEqual(snapAssetTransformToGrid(near), { ...near, x: 3, y: 4 });
+  const outside = { ...near, x: 3.15 };
+  assert.equal(snapAssetTransformToGrid(outside), outside);
+  const quarterTurn = { x: 3.08, y: 4.04, width: 16, height: 8, rotation: 90 };
+  assert.deepEqual(snapAssetTransformToGrid(quarterTurn), { ...quarterTurn, x: 3, y: 4 });
+  const angled = { ...near, rotation: 15 };
+  assert.equal(snapAssetTransformToGrid(angled), angled);
+
+  const engine = createSceneEngine();
+  const asset = engine.getSnapshot().scene.assets[0];
+  engine.dispatch({ type: "table.camera", table: { ...engine.getSnapshot().scene.table, displayGrid: true } });
+  const token = engine.beginAssetDrag({ x: asset.transform.x + 1, y: asset.transform.y + 1 });
+  assert.ok(token);
+  engine.updateAssetDrag(token, { x: 3.9375, y: 4.9375 });
+  assert.deepEqual(engine.getSnapshot().scene.assets[0].transform, {
+    ...asset.transform,
+    x: 3,
+    y: 4,
+  });
+  assert.deepEqual(engine.getSnapshot().gridSnapPoint, { x: 3, y: 4 });
+  engine.updateAssetDrag(token, { x: 4.25, y: 5.25 });
+  assert.deepEqual(engine.getSnapshot().scene.assets[0].transform, {
+    ...asset.transform,
+    x: 3.25,
+    y: 4.25,
+  });
+  assert.equal(engine.getSnapshot().gridSnapPoint, null);
+  engine.cancelPreview(token);
+
+  engine.dispatch({ type: "table.camera", table: { ...engine.getSnapshot().scene.table, displayGrid: false } });
+  const gridOffToken = engine.beginAssetDrag({ x: asset.transform.x + 1, y: asset.transform.y + 1 });
+  assert.ok(gridOffToken);
+  engine.updateAssetDrag(gridOffToken, { x: 3.9375, y: 4.9375 });
+  assert.deepEqual(engine.getSnapshot().scene.assets[0].transform, {
+    ...asset.transform,
+    x: 2.9375,
+    y: 3.9375,
+  });
+  assert.equal(engine.getSnapshot().gridSnapPoint, null);
+});
+
+test("uncalibrated video assets snap their origin while the grid is visible", () => {
+  const base = createSampleSceneDocument();
+  const video = {
+    ...base.assets[0],
+    id: "sample/video",
+    mediaId: "sample/video",
+    name: "Waterfall loop",
+    type: "video" as const,
+    transform: { ...base.assets[0].transform, x: 5.25, y: 6.25 },
+  };
+  const engine = createSceneEngine(freezeSceneDocument({
+    ...base,
+    layers: base.layers.map((layer) => layer.type === "assets"
+      ? { ...layer, assetIds: [video.id] }
+      : layer),
+    assets: [video],
+  }));
+  engine.dispatch({ type: "table.camera", table: { ...engine.getSnapshot().scene.table, displayGrid: true } });
+  const token = engine.beginAssetDrag({ x: 5.75, y: 6.75 });
+  assert.ok(token);
+  engine.updateAssetDrag(token, { x: 6.53, y: 7.52 });
+  assert.deepEqual(engine.getSnapshot().scene.assets[0].transform, {
+    ...video.transform,
+    x: 6,
+    y: 7,
+  });
+  assert.deepEqual(engine.getSnapshot().gridSnapPoint, { x: 6, y: 7 });
 });
 
 test("commands validate input and snapshots remain deeply frozen", () => {
