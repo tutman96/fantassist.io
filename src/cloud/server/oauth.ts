@@ -473,8 +473,11 @@ async function resolveClientMetadataDocument(clientId: string): Promise<OAuthCli
   if (typeof document.client_name !== "string" || !document.client_name.trim() || document.client_name.length > 200) {
     throw new OAuthError("invalid_client", "Client metadata document is missing a valid client_name");
   }
-  const authMethod = document.token_endpoint_auth_method ?? "none";
-  if (authMethod !== "none") {
+  // CIMD documents advertise the client's supported methods (sometimes alongside the legacy
+  // singular preference). Choose the strongest method this authorization server supports.
+  // Fantassist supports public CIMD clients only, so "none" must be among the offered methods.
+  const supportedMethods = parseCimdAuthMethods(document);
+  if (!supportedMethods.includes("none")) {
     throw new OAuthError("invalid_client", "Fantassist only supports public CIMD clients with token_endpoint_auth_method=none");
   }
   const redirectUris = parseRedirectUris(document.redirect_uris, "invalid_client");
@@ -569,6 +572,22 @@ function parseStringArray(value: unknown): string[] | null {
     throw new OAuthError("invalid_client_metadata", "Expected an array of strings");
   }
   return value as string[];
+}
+
+function parseCimdAuthMethods(document: Record<string, unknown>): string[] {
+  const methods = document.token_endpoint_auth_methods_supported;
+  if (methods !== undefined) {
+    if (!Array.isArray(methods) || methods.some((method) => typeof method !== "string")) {
+      throw new OAuthError("invalid_client", "Client metadata document has invalid token_endpoint_auth_methods_supported");
+    }
+    return methods as string[];
+  }
+  const singular = document.token_endpoint_auth_method;
+  if (singular === undefined) return ["none"];
+  if (typeof singular !== "string") {
+    throw new OAuthError("invalid_client", "Client metadata document has an invalid token_endpoint_auth_method");
+  }
+  return [singular];
 }
 
 function parseTokenEndpointAuthMethod(value: unknown): TokenEndpointAuthMethod {

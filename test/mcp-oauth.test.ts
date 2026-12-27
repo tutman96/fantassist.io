@@ -218,6 +218,45 @@ test("confidential registered clients require their client secret", async () => 
   assert.equal(viaBasic.clientId, registered.client_id);
 });
 
+test("ChatGPT CIMD metadata resolves as a public client when private_key_jwt is also offered", async () => {
+  const store = new MemoryCloudBlobStore();
+  const clientId = "https://chatgpt.com/oauth/client.json";
+  const originalFetch = globalThis.fetch;
+  globalThis.fetch = (async (input: RequestInfo | URL) => {
+    assert.equal(String(input), clientId);
+    return new Response(JSON.stringify({
+      client_id: clientId,
+      client_uri: "https://chatgpt.com/",
+      redirect_uris: ["https://chatgpt.com/connector_platform_oauth_redirect"],
+      token_endpoint_auth_method: "private_key_jwt",
+      token_endpoint_auth_methods_supported: ["none", "private_key_jwt"],
+      grant_types: ["authorization_code", "refresh_token", "urn:ietf:params:oauth:grant-type:jwt-bearer"],
+      response_types: ["code"],
+      client_name: "ChatGPT",
+      token_endpoint_auth_signing_alg: "RS256",
+      jwks_uri: "https://chatgpt.com/oauth/jwks.json",
+    }), { status: 200, headers: { "content-type": "application/json" } });
+  }) as typeof fetch;
+  try {
+    const client = await resolveOAuthClient(store, clientId);
+    assert.equal(client.clientName, "chatgpt.com");
+    assert.equal(client.tokenEndpointAuthMethod, "none");
+    const request = await validateAuthorizationRequest(store, {
+      response_type: "code",
+      client_id: clientId,
+      redirect_uri: "https://chatgpt.com/connector_platform_oauth_redirect",
+      code_challenge: hashOAuthValue("c".repeat(64)),
+      code_challenge_method: "S256",
+    }, ORIGIN);
+    assert.equal(request.clientId, clientId);
+    const serverMetadata = authorizationServerMetadata(ORIGIN);
+    assert.ok(serverMetadata.token_endpoint_auth_methods_supported.includes("none"));
+    assert.equal(serverMetadata.token_endpoint_auth_methods_supported.includes("private_key_jwt"), false);
+  } finally {
+    globalThis.fetch = originalFetch;
+  }
+});
+
 test("Client ID Metadata Documents resolve clients by URL and are validated", async () => {
   const store = new MemoryCloudBlobStore();
   const clientId = "https://client.example/oauth/metadata.json";
