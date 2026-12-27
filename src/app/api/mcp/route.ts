@@ -13,7 +13,6 @@ import {
   getCloudSceneState,
   removeCloudSceneAsset,
   resolveToolImage,
-  setCloudSceneAssetVisibility,
   updateCloudSceneAssetTransform,
 } from "@/cloud/server/scene-editing";
 import {
@@ -37,7 +36,7 @@ export const maxDuration = 60;
 
 const SERVER_INSTRUCTIONS = [
   "Fantassist is a virtual tabletop. Campaigns contain scenes rendered onto a physical player table. All scene geometry uses normal scene grid coordinates — NOT preview pixel coordinates: x increases right, y increases down, and 1 grid unit = one 5 ft × 5 ft square at table scale 1. Asset transforms and fog/wall/light/effect vertices all share this same scene coordinate space. Use `get_scene` to read `table.bounds` (the default visible table area in grid units), existing asset transforms, and existing overlay indexes before placing geometry; align fog, walls, lights, and effects to the placed map's coordinates.",
-  "Asset transforms: x and y are the top-left corner of the image's unrotated bounding box in grid units; width and height are in grid units; rotation is clockwise degrees around the image center. Keep the width:height ratio equal to the image's pixel aspect ratio to avoid stretching. Asset layers and the assets list in get_scene are ordered visually top-to-bottom (topmost first, matching the editor sidebar): within one asset layer, later-created assets render on top and therefore appear earlier in the list. Use set_scene_asset_visibility to hide or show an asset without deleting it (hidden assets remain in the layer but are skipped on the player table and preview); use remove_scene_asset to permanently remove an asset from the scene and delete its cloud file. Do not use remove_scene_asset when the user only wants to hide something.",
+  "Asset transforms: x and y are the top-left corner of the image's unrotated bounding box in grid units; width and height are in grid units; rotation is clockwise degrees around the image center. Keep the width:height ratio equal to the image's pixel aspect ratio to avoid stretching. Asset layers and the assets list in get_scene are ordered visually top-to-bottom (topmost first, matching the editor sidebar): within one asset layer, later-created assets render on top and therefore appear earlier in the list. Use update_scene_asset with visible:false or visible:true to hide/show an asset alongside optional transform changes (hidden assets remain in the layer but are skipped on the player table and preview); use remove_scene_asset to permanently remove an asset from the scene and delete its cloud file. Do not use remove_scene_asset when the user only wants to hide something.",
   "Typical workflow: list_campaigns -> get_scene -> optionally generate an image -> add_scene_asset or create_scene -> update_scene_asset to fine-tune placement -> add_fog_polygon/add_wall/add_light/add_effect to build lighting and atmosphere -> get_scene_preview to inspect the result. Use sceneKey values exactly as returned by list_campaigns, get_scene, or create_scene. Geometry tools return updated indexes, and get_scene_preview reflects the changes (use showGrid:false to see atmosphere clearly).",
   "Scene geometry conventions: a rectangle from (x1,y1) to (x2,y2) uses vertices [{x:x1,y:y1},{x:x2,y:y1},{x:x2,y:y2},{x:x1,y:y2}]. `fog` polygons conceal/hide the map on the player table; `clear` polygons punch revealed holes through fog. Walls are open polylines that block light (at least 2 vertices; repeat the first point at the end to close a wall loop). Lights have a position in grid units and bright/dim radii in grid units (brightLightDistance <= dimLightDistance; one grid unit = 5 ft, so 20 ft = 4 units), with RGBA 0-255 color. Rain, embers, and cloud effects use polygon areas; wall-of-fire uses an open polyline path. Colors are integer RGB/RGBA channels 0-255. `visibleOnTable:false` keeps a fog/clear polygon or wall editor-only instead of showing it on the player table; default is true.",
   "Generating images for scene assets: do NOT rely on the phrase 'top-down' alone — image generators often interpret it as a 3/4 or high-angle view. Always include explicit orthographic overhead wording, for example: 'strict 100% orthographic top-down plan view, camera directly overhead pointing straight down along the vertical axis, flat 2D tactical battle map / architectural floor plan, only floors and the tops of objects are visible, walls shown only as thin top-down footprint lines with no vertical wall faces or inner wall surfaces.' Add explicit negative prompts: 'no perspective, no vanishing point, no isometric, no three-quarter or 3/4 view, no high-angle or tilted camera, no diorama, no 3D cutaway, no visible wall elevations or sides of objects, no room depth.' For battle maps, request a full-bleed flat overhead tactical map with even lighting and terrain filling the frame. Battle maps must be designed on a 5 ft x 5 ft square grid scale: make the composition width and height an exact whole number of 5-ft squares (for example 12 x 8 squares), align rooms, corridors, doors, columns, and terrain features to that 5-ft grid (standard doors about one 5-ft square wide, standard corridors about two squares wide), and keep walls and floor seams on 5-ft increments. Do NOT render any grid lines, squares, coordinates, rulers, labels, or text — Fantassist overlays its own grid. For placement in Fantassist, set the asset width and height in grid units so one 5-ft square equals one grid unit (a 12 x 8 square map uses width 12, height 8), preserving the image aspect ratio. For creatures or object tokens, request a single centered subject seen directly from above (only the top of the head and shoulders for creatures), flat 2D sprite on a plain transparent or solid background, no side profile or body; size tokens for the 5-ft grid (a Medium 1x1 creature fills one 5-ft square, a Large 2x2 creature spans two squares per side) and mention that grid occupancy in the prompt so the subject silhouette aligns to square cells. Always specify the target aspect ratio. Resolution and scale: full-scene backgrounds and table-filling battle maps should use a 16:9 aspect ratio and at least 1920x1080 (1080p; larger is fine within upload limits). Individual assets such as tokens, props, or standalone objects should be generated at about 120 pixels per 5 ft grid unit (for example 1x1 square = 120x120 px, 2x2 = 240x240 px, 3x3 = 360x360 px). Before uploading, check that walls, furniture, and creatures show only their tops, parallel lines do not converge, no vertical faces are visible, and the map scale reads as 5 ft per grid square; if not, regenerate using the explicit overhead wording, 5-ft grid scale, resolution/aspect guidance, and negative constraints.",
@@ -226,7 +225,7 @@ const handler = createMcpHandler((server) => {
     "update_scene_asset",
     {
       title: "Update scene image asset",
-      description: "Move, resize, or rotate an image asset in a scene's asset layer. Only the fields you provide are changed. Positions and sizes are in table grid units: x/y are the top-left corner of the unrotated image (x right, y down), width/height are the image size, and rotation is clockwise degrees around the center. Keep width:height proportional to the image's pixel aspect ratio. Requires the campaigns:write scope.",
+      description: "Move, resize, rotate, hide, or show an image/video asset in a scene's asset layer. Only the fields you provide are changed, so transform and visibility can be updated together or independently. Positions and sizes are in table grid units: x/y are the top-left corner of the unrotated image (x right, y down), width/height are the image size, and rotation is clockwise degrees around the center. Keep width:height proportional to the image's pixel aspect ratio. Setting visible:false hides the asset from the player table and preview without deleting it; visible:true restores it. Requires the campaigns:write scope.",
       inputSchema: z.object({
         sceneKey: z.string().describe("Scene key from list_campaigns, get_scene, or create_scene."),
         assetId: z.string().describe("Asset id from get_scene, add_scene_asset, or update_scene_asset."),
@@ -235,6 +234,7 @@ const handler = createMcpHandler((server) => {
         width: z.number().optional().describe("New width in table grid units. Must be positive."),
         height: z.number().optional().describe("New height in table grid units. Must be positive."),
         rotation: z.number().optional().describe("New clockwise rotation in degrees around the image center."),
+        visible: z.boolean().optional().describe("Set false to hide the asset from the player table/preview without deleting it; true to show it."),
       }),
       annotations: {
         readOnlyHint: false,
@@ -259,11 +259,13 @@ const handler = createMcpHandler((server) => {
           width: args.width,
           height: args.height,
           rotation: args.rotation,
+          visible: args.visible,
         });
         const links = sceneLinks(ctx, result.scene);
         return jsonResult({
           assetId: result.assetId,
           transform: result.transform,
+          visible: result.visible,
           scene: links.scene,
           ...links.fields,
         }, links.resourceLinks);
@@ -274,45 +276,10 @@ const handler = createMcpHandler((server) => {
   );
 
   server.registerTool(
-    "set_scene_asset_visibility",
-    {
-      title: "Show or hide scene asset",
-      description: "Hide or show an existing image/video asset without deleting it. Hidden assets stay in their layer and remain editable, but are skipped on the player table and preview. Consumes a scene version update so open editors and the cloud sync pick up the change. Requires the campaigns:write scope.",
-      inputSchema: z.object({
-        sceneKey: z.string().describe("Scene key from list_campaigns, get_scene, or create_scene."),
-        assetId: z.string().describe("Asset id from get_scene."),
-        visible: z.boolean().describe("True to show the asset on the player table/preview; false to hide it."),
-      }),
-      annotations: {
-        readOnlyHint: false,
-        destructiveHint: false,
-        idempotentHint: true,
-        openWorldHint: false,
-      },
-    },
-    async (args, ctx) => {
-      const auth = overlayWriteAuth(ctx);
-      if ("isError" in auth) return auth;
-      try {
-        const result = await setCloudSceneAssetVisibility({
-          store: createVercelBlobStore(),
-          userId: auth.userId,
-          sceneKey: args.sceneKey,
-          assetId: args.assetId,
-          visible: args.visible,
-        });
-        return sceneActionResult(ctx, result);
-      } catch (error) {
-        return toolError(error);
-      }
-    }
-  );
-
-  server.registerTool(
     "remove_scene_asset",
     {
       title: "Remove scene asset",
-      description: "Permanently remove an image/video asset from its asset layer and delete its cloud media file. This also removes it from the scene state and preview. If the user only wants it hidden from view, use set_scene_asset_visibility instead. Requires the campaigns:write scope.",
+      description: "Permanently remove an image/video asset from its asset layer and delete its cloud media file. This also removes it from the scene state and preview. If the user only wants it hidden from view, use update_scene_asset with visible:false instead. Requires the campaigns:write scope.",
       inputSchema: z.object({
         sceneKey: z.string().describe("Scene key from list_campaigns, get_scene, or create_scene."),
         assetId: z.string().describe("Asset id from get_scene."),

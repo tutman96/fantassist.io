@@ -468,71 +468,68 @@ export async function updateCloudSceneAssetTransform(input: {
   readonly width?: number;
   readonly height?: number;
   readonly rotation?: number;
-}): Promise<{ readonly scene: CloudSceneState; readonly assetId: string; readonly transform: NonNullable<V1Asset["transform"]> }> {
+  readonly visible?: boolean;
+}): Promise<{
+  readonly scene: CloudSceneState;
+  readonly assetId: string;
+  readonly transform: NonNullable<V1Asset["transform"]> | null;
+  readonly visible: boolean;
+}> {
   const { store, userId, sceneKey, assetId } = input;
   const { manifest, sceneEntry, scene } = await loadCloudScene(store, userId, sceneKey);
   const found = findAsset(scene, assetId);
   if (!found) throw new Error(`Unknown asset '${assetId}' in this scene`);
-  if (found.asset.type !== 0 && found.asset.type !== 1) throw new Error("This asset cannot be transformed");
-  const current = found.asset.transform;
-  if (!current) throw new Error("This asset has no transform to update");
-  if (input.x === undefined && input.y === undefined && input.width === undefined
-    && input.height === undefined && input.rotation === undefined) {
-    throw new Error("Provide at least one of x, y, width, height, or rotation");
+  if (found.asset.type !== 0 && found.asset.type !== 1) throw new Error("This asset cannot be transformed or hidden");
+  const hasTransformInput = input.x !== undefined || input.y !== undefined || input.width !== undefined
+    || input.height !== undefined || input.rotation !== undefined;
+  if (!hasTransformInput && input.visible === undefined) {
+    throw new Error("Provide at least one of x, y, width, height, rotation, or visible");
   }
-  const transform = {
+  const current = found.asset.transform;
+  if (hasTransformInput && !current) throw new Error("This asset has no transform to update");
+  const currentVisible = sceneEntry.assetVisibility?.[assetId] ?? true;
+  if (!hasTransformInput && input.visible === currentVisible) {
+    return {
+      scene: await getCloudSceneState(store, userId, sceneKey),
+      assetId,
+      transform: current ?? null,
+      visible: currentVisible,
+    };
+  }
+  const transform = hasTransformInput && current ? {
     x: readFinite(input.x, current.x, "x"),
     y: readFinite(input.y, current.y, "y"),
     width: readPositive(input.width, current.width, "width"),
     height: readPositive(input.height, current.height, "height"),
     rotation: readFinite(input.rotation, current.rotation, "rotation"),
-  };
+  } : current ?? null;
+  const nextVisibility = input.visible !== undefined
+    ? { ...(sceneEntry.assetVisibility ?? {}), [assetId]: input.visible }
+    : sceneEntry.assetVisibility;
   const nextScene: V1Scene = {
     ...scene,
     version: scene.version + 1,
-    layers: scene.layers.map((layer) => {
-      if (!layer.assetLayer || !layer.assetLayer.assets[assetId]) return layer;
-      return {
-        assetLayer: {
-          ...layer.assetLayer,
-          assets: {
-            ...layer.assetLayer.assets,
-            [assetId]: { ...layer.assetLayer.assets[assetId]!, transform },
-          },
-        },
-      };
-    }),
+    layers: hasTransformInput && transform
+      ? scene.layers.map((layer) => {
+          if (!layer.assetLayer || !layer.assetLayer.assets[assetId]) return layer;
+          return {
+            assetLayer: {
+              ...layer.assetLayer,
+              assets: {
+                ...layer.assetLayer.assets,
+                [assetId]: { ...layer.assetLayer.assets[assetId]!, transform },
+              },
+            },
+          };
+        })
+      : scene.layers,
   };
-  await persistCloudSceneMutation(store, userId, manifest, nextScene, sceneEntry.assetVisibility, []);
-  return {
-    scene: await getCloudSceneState(store, userId, sceneKey),
-    assetId,
-    transform,
-  };
-}
-
-export async function setCloudSceneAssetVisibility(input: {
-  readonly store: CloudBlobStore;
-  readonly userId: string;
-  readonly sceneKey: string;
-  readonly assetId: string;
-  readonly visible: boolean;
-}): Promise<{ readonly scene: CloudSceneState; readonly assetId: string; readonly visible: boolean }> {
-  const { store, userId, sceneKey, assetId, visible } = input;
-  const { manifest, sceneEntry, scene } = await loadCloudScene(store, userId, sceneKey);
-  const found = findAsset(scene, assetId);
-  if (!found) throw new Error(`Unknown asset '${assetId}' in this scene`);
-  const currentVisible = sceneEntry.assetVisibility?.[assetId] ?? true;
-  if (currentVisible === visible) {
-    return { scene: await getCloudSceneState(store, userId, sceneKey), assetId, visible };
-  }
-  const nextVisibility = { ...(sceneEntry.assetVisibility ?? {}), [assetId]: visible };
-  const nextScene: V1Scene = { ...scene, version: scene.version + 1 };
   await persistCloudSceneMutation(store, userId, manifest, nextScene, nextVisibility, []);
   return {
     scene: await getCloudSceneState(store, userId, sceneKey),
     assetId,
-    visible,
+    transform,
+    visible: input.visible ?? currentVisible,
   };
 }
 

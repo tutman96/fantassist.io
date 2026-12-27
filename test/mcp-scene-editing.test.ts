@@ -29,7 +29,6 @@ import {
   getCloudSceneState,
   removeCloudSceneAsset,
   resolveToolImage,
-  setCloudSceneAssetVisibility,
   updateCloudSceneAssetTransform,
 } from "../src/cloud/server/scene-editing";
 import { DEFAULT_DISPLAY, getTableBounds } from "../src/engine/table-camera";
@@ -233,7 +232,7 @@ test("browser sync keeps MCP-created scenes and uploaded map assets instead of d
   assert.equal((await repositories.loadScene(mcpScene.sceneKey))?.scene.version, mcpAsset.scene.version);
 
   // Hiding and then removing an asset through MCP must win over stale browser sync state.
-  const hidden = await setCloudSceneAssetVisibility({
+  const hidden = await updateCloudSceneAssetTransform({
     store,
     userId: USER_ID,
     sceneKey: mcpScene.sceneKey,
@@ -315,17 +314,31 @@ test("scene asset output is ordered topmost-first to match the editor sidebar", 
   const assetLayer = state.layers.find((layer) => layer.type === "assets");
   assert.ok(assetLayer && assetLayer.type === "assets");
   assert.deepEqual(assetLayer.assetIds, [top.assetId, bottom.assetId]);
-  const refreshed = await setCloudSceneAssetVisibility({
+  const refreshed = await updateCloudSceneAssetTransform({
     store,
     userId: USER_ID,
     sceneKey: scene.sceneKey,
     assetId: bottom.assetId,
     visible: false,
   });
+  assert.equal(refreshed.visible, false);
   assert.equal(refreshed.scene.assets.find((asset) => asset.id === bottom.assetId)?.visible, false);
   assert.equal(refreshed.scene.assets.find((asset) => asset.id === top.assetId)?.visible, true);
+  const resizedAndShown = await updateCloudSceneAssetTransform({
+    store,
+    userId: USER_ID,
+    sceneKey: scene.sceneKey,
+    assetId: bottom.assetId,
+    x: 3,
+    width: 5,
+    visible: true,
+  });
+  assert.equal(resizedAndShown.visible, true);
+  assert.equal(resizedAndShown.transform?.x, 3);
+  assert.equal(resizedAndShown.transform?.width, 5);
+  assert.equal(resizedAndShown.scene.assets.find((asset) => asset.id === bottom.assetId)?.visible, true);
   await assert.rejects(
-    () => setCloudSceneAssetVisibility({ store, userId: USER_ID, sceneKey: scene.sceneKey, assetId: "missing", visible: false }),
+    () => updateCloudSceneAssetTransform({ store, userId: USER_ID, sceneKey: scene.sceneKey, assetId: "missing", visible: false }),
     /Unknown asset/
   );
   await assert.rejects(
