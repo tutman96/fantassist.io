@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 
 import { parseCloudPreviewResolution } from "../src/cloud/contracts";
+import { campaignDeepLink, sceneDeepLink } from "../src/cloud/links";
 import {
   authenticateOAuthClient,
   authorizationRedirectUrl,
@@ -55,6 +56,23 @@ async function authorizeRequest(store: MemoryCloudBlobStore, clientId: string, r
     state: "state-123",
   }, ORIGIN);
 }
+
+test("MCP deep links target the canonical campaign and scene editor routes", () => {
+  assert.equal(
+    campaignDeepLink("https://app.fantassist.io/", "campaign-1"),
+    "https://app.fantassist.io/campaigns/campaign-1"
+  );
+  assert.equal(
+    sceneDeepLink("https://app.fantassist.io", "campaign-1/scene-a"),
+    "https://app.fantassist.io/campaigns/campaign-1/scenes/scene-a"
+  );
+  assert.equal(
+    sceneDeepLink("http://localhost:3000", "campaign 1/scene/a"),
+    "http://localhost:3000/campaigns/campaign%201/scenes/scene%2Fa"
+  );
+  assert.equal(sceneDeepLink("https://app.fantassist.io", "invalid"), null);
+  assert.equal(sceneDeepLink("https://app.fantassist.io", "campaign-1/"), null);
+});
 
 test("scene preview resolution defaults to 1080p and validates requested sizes", () => {
   assert.deepEqual(parseCloudPreviewResolution(undefined), { width: 1920, height: 1080, label: "1920x1080" });

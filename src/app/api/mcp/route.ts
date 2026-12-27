@@ -3,6 +3,7 @@ import { createMcpHandler, getPublicOrigin, withMcpAuth } from "mcp-handler";
 import { z } from "zod";
 
 import { DEFAULT_PREVIEW_RESOLUTION } from "@/cloud/contracts";
+import { campaignDeepLink, sceneDeepLink } from "@/cloud/links";
 import { createVercelBlobStore } from "@/cloud/server/blob-store";
 import { listUserCloudCampaigns } from "@/cloud/server/campaigns";
 import { MCP_READ_SCOPE, MCP_WRITE_SCOPE, verifyMcpAccessToken } from "@/cloud/server/oauth";
@@ -22,8 +23,9 @@ const SERVER_INSTRUCTIONS = [
   "Fantassist is a virtual tabletop. Campaigns contain scenes rendered onto a physical player table. Scene positions and sizes are measured in table grid units (normally 1 unit = 1 grid square).",
   "Asset transforms: x and y are the top-left corner of the image's unrotated bounding box in grid units (x increases right, y increases down); width and height are in grid units; rotation is clockwise degrees around the image center. Keep the width:height ratio equal to the image's pixel aspect ratio to avoid stretching.",
   "Typical workflow: list_campaigns -> get_scene -> optionally generate an image -> add_scene_asset or create_scene -> update_scene_asset to fine-tune placement -> get_scene_preview to inspect the result. Use sceneKey values exactly as returned by list_campaigns, get_scene, or create_scene.",
-  "Generating images for scene assets: explicitly ask the image generator for a top-down orthographic view (straight down at 90 degrees, no perspective tilt, no vanishing point). For battle maps, ask for a full-bleed top-down tactical map with even lighting, terrain filling the frame, and no text, labels, borders, or drawn grid lines — Fantassist renders its own grid. For creatures or object tokens, ask for a single centered subject seen directly from above on a plain transparent or solid background. Avoid isometric, side-view, three-quarter, and landscape-perspective compositions. Match the target aspect ratio (for example 16:9 for a battle map filling the table or 1:1 for a token).",
+  "Generating images for scene assets: do NOT rely on the phrase 'top-down' alone — image generators often interpret it as a 3/4 or high-angle view. Always include explicit orthographic overhead wording, for example: 'strict 100% orthographic top-down plan view, camera directly overhead pointing straight down along the vertical axis, flat 2D tactical battle map / architectural floor plan, only floors and the tops of objects are visible, walls shown only as thin top-down footprint lines with no vertical wall faces or inner wall surfaces.' Add explicit negative prompts: 'no perspective, no vanishing point, no isometric, no three-quarter or 3/4 view, no high-angle or tilted camera, no diorama, no 3D cutaway, no visible wall elevations or sides of objects, no room depth.' For battle maps, request a full-bleed flat overhead tactical map with even lighting, terrain filling the frame, and no text, labels, borders, or drawn grid lines — Fantassist renders its own grid. For creatures or object tokens, request a single centered subject seen directly from above (only the top of the head and shoulders for creatures), flat 2D sprite on a plain transparent or solid background, no side profile or body. Always specify the target aspect ratio (for example 16:9 for a table-filling battle map or 1:1 for a token). Before uploading, check that walls, furniture, and creatures show only their tops, parallel lines do not converge, and no vertical faces are visible; if any are visible, regenerate using the explicit overhead wording and negative constraints.",
   "Adding an image: provide exactly one of imageBase64 (raw base64 or a data: URL, 3 MB limit) or imageUrl (a public HTTPS URL, 20 MB limit).",
+  "Deep links: tool results include a `url` field linking directly to the relevant Fantassist scene or campaign, plus an MCP resource_link when a specific scene is involved. After creating or editing a scene, image, or transform, always give the user the returned scene `url` as a clickable 'Open in Fantassist' link so they can review and navigate to the change directly. Use the exact URL returned by the tool.",
 ].join("\n\n");
 
 const handler = createMcpHandler((server) => {
@@ -43,6 +45,7 @@ const handler = createMcpHandler((server) => {
       if (!userId) return toolError("Cloud sync authentication is required.");
       try {
         const campaigns = await listUserCloudCampaigns(createVercelBlobStore(), userId);
+        const origin = requestOrigin(ctx);
         return jsonResult({
           campaigns: campaigns.map((campaign) => ({
             id: campaign.id,
@@ -52,7 +55,9 @@ const handler = createMcpHandler((server) => {
               key: scene.key,
               name: scene.name,
               version: scene.version,
+              ...(origin ? { url: sceneDeepLink(origin, scene.key) } : {}),
             })),
+            ...(origin ? { url: campaignDeepLink(origin, campaign.id) } : {}),
             updatedAt: campaign.updatedAt,
           })),
         });
@@ -80,7 +85,8 @@ const handler = createMcpHandler((server) => {
       if (!userId) return toolError("Cloud sync authentication is required.");
       try {
         const scene = await getCloudSceneState(createVercelBlobStore(), userId, sceneKey);
-        return jsonResult({ scene });
+        const links = sceneLinks(ctx, scene);
+        return jsonResult({ scene: links.scene, ...links.fields }, links.resourceLinks);
       } catch (error) {
         return toolError(error);
       }
@@ -115,7 +121,8 @@ const handler = createMcpHandler((server) => {
           campaignId,
           name,
         });
-        return jsonResult({ scene });
+        const links = sceneLinks(ctx, scene);
+        return jsonResult({ scene: links.scene, ...links.fields }, links.resourceLinks);
       } catch (error) {
         return toolError(error);
       }
@@ -128,7 +135,7 @@ const handler = createMcpHandler((server) => {
       title: "Add scene image asset",
       description: [
         "Upload an image into a scene's asset layer and place it on the table, just like uploading an image in the Fantassist editor.",
-        "Provide exactly one of imageBase64 (raw base64 or a data: URL, max 3 MB) or imageUrl (public HTTPS URL, max 20 MB). When using an image generator, first ask for a top-down orthographic image (straight-down 90° view, no perspective tilt): full-bleed tactical battle map with no text/borders/grid lines, or a single centered token subject from directly above on a plain background. Avoid isometric, side-view, and three-quarter views.",
+        "Provide exactly one of imageBase64 (raw base64 or a data: URL, max 3 MB) or imageUrl (public HTTPS URL, max 20 MB). Before generating the image, use strict overhead wording instead of just 'top-down': request 'strict 100% orthographic top-down plan view, camera directly overhead pointing straight down, flat 2D battle map / floor plan, only floors and tops of objects visible, walls only as thin top-down footprint lines with no vertical wall faces' plus negative prompts 'no perspective, no vanishing point, no isometric, no three-quarter/3/4 view, no high-angle or tilted camera, no diorama, no 3D cutaway, no visible wall sides or vertical faces.' For battle maps, request a full-bleed flat overhead map with no text, borders, or grid lines; for tokens, a single centered subject seen directly from above on a transparent or solid background. Verify walls, furniture, and creatures show only their tops before uploading; regenerate if any sides or perspective angles are visible.",
         "Positions are in table grid units: x/y are the top-left corner of the unrotated image (x right, y down), width/height are the image size in grid units, and rotation is clockwise degrees around the image center. If x/y are omitted the image is centered on the visible table. If width and height are omitted the image is scaled to about half the table height and at most 60% of its width while preserving the image aspect ratio. Only one of width/height is enough — the other follows the image aspect ratio. If layerId is omitted, the scene's first asset layer is used. Requires the campaigns:write scope.",
       ].join(" "),
       inputSchema: z.object({
@@ -176,6 +183,7 @@ const handler = createMcpHandler((server) => {
           rotation: args.rotation,
         });
         const placed = result.scene.assets.find((asset) => asset.id === result.assetId);
+        const links = sceneLinks(ctx, result.scene);
         return jsonResult({
           assetId: result.assetId,
           layerId: result.layerId,
@@ -188,8 +196,9 @@ const handler = createMcpHandler((server) => {
             transform: placed.transform,
             visible: placed.visible,
           } : null,
-          scene: result.scene,
-        });
+          scene: links.scene,
+          ...links.fields,
+        }, links.resourceLinks);
       } catch (error) {
         return toolError(error);
       }
@@ -234,11 +243,13 @@ const handler = createMcpHandler((server) => {
           height: args.height,
           rotation: args.rotation,
         });
+        const links = sceneLinks(ctx, result.scene);
         return jsonResult({
           assetId: result.assetId,
           transform: result.transform,
-          scene: result.scene,
-        });
+          scene: links.scene,
+          ...links.fields,
+        }, links.resourceLinks);
       } catch (error) {
         return toolError(error);
       }
@@ -271,6 +282,11 @@ const handler = createMcpHandler((server) => {
           resolution,
           showGrid,
         });
+        const links = sceneLinks(ctx, {
+          campaignId: preview.campaignId,
+          sceneKey: preview.sceneKey,
+          sceneName: preview.sceneName,
+        });
         return {
           content: [
             {
@@ -282,6 +298,7 @@ const handler = createMcpHandler((server) => {
                 campaignName: preview.campaignName,
                 resolution: preview.resolution.label,
                 showGrid: preview.showGrid,
+                ...links.fields,
               }),
             },
             {
@@ -289,6 +306,7 @@ const handler = createMcpHandler((server) => {
               data: Buffer.from(preview.png).toString("base64"),
               mimeType: "image/png",
             },
+            ...links.resourceLinks,
           ],
         };
       } catch (error) {
@@ -315,12 +333,64 @@ function requireWriteScope(ctx: { readonly http?: { readonly authInfo?: AuthInfo
   return toolError(`This tool requires the ${MCP_WRITE_SCOPE} scope. Reconnect this client to Fantassist and approve scene editing access.`);
 }
 
-function jsonResult(value: unknown) {
+function requestOrigin(ctx: { readonly http?: { readonly req?: Request } }): string | null {
+  const req = ctx.http?.req;
+  if (!req) return null;
+  try {
+    return getPublicOrigin(req);
+  } catch {
+    return null;
+  }
+}
+
+interface SceneLinkTarget {
+  readonly campaignId: string;
+  readonly sceneKey: string;
+  readonly sceneName?: string;
+}
+
+function sceneLinks<T extends SceneLinkTarget>(
+  ctx: { readonly http?: { readonly req?: Request } },
+  scene: T
+) {
+  const origin = requestOrigin(ctx);
+  const url = origin ? sceneDeepLink(origin, scene.sceneKey) : null;
+  const campaignUrl = origin ? campaignDeepLink(origin, scene.campaignId) : null;
+  const fields = {
+    ...(url ? { url } : {}),
+    ...(campaignUrl ? { campaignUrl } : {}),
+  };
+  const resourceLinks = url ? [{
+    type: "resource_link" as const,
+    uri: url,
+    name: scene.sceneName ?? scene.sceneKey,
+    title: `Open ${scene.sceneName ?? "scene"} in Fantassist`,
+    description: "Open this scene directly in the Fantassist editor.",
+  }] : [];
   return {
-    content: [{
-      type: "text" as const,
-      text: JSON.stringify(value, null, 2),
-    }],
+    scene: { ...scene, ...fields },
+    fields,
+    resourceLinks,
+  };
+}
+
+type ToolLinkContent = {
+  readonly type: "resource_link";
+  readonly uri: string;
+  readonly name: string;
+  readonly title: string;
+  readonly description: string;
+};
+
+function jsonResult(value: unknown, extraContent: readonly ToolLinkContent[] = []) {
+  return {
+    content: [
+      {
+        type: "text" as const,
+        text: JSON.stringify(value, null, 2),
+      },
+      ...extraContent,
+    ],
   };
 }
 
