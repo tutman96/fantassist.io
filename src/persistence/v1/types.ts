@@ -54,6 +54,8 @@ export interface V1Color {
 }
 
 export interface V1LightSource {
+  readonly id?: string;
+  readonly name?: string;
   readonly position?: V1Vector;
   readonly brightLightDistance: number;
   readonly dimLightDistance: number;
@@ -61,6 +63,8 @@ export interface V1LightSource {
 }
 
 export interface V1Polygon {
+  readonly id?: string;
+  readonly name?: string;
   readonly type: number;
   readonly verticies: readonly V1Vector[];
   readonly visibleOnTable: boolean;

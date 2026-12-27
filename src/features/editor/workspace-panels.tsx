@@ -81,7 +81,7 @@ export function WorkspacePanels({
         open={inspectorOpen}
         onOpenChange={setInspectorOpen}
         eyebrow="Inspector"
-        title={assetSelected ? asset.name : selectedEffect ? selectedEffect.name : selectedLight && lightSelection ? `Light ${lightSelection.lightIndex + 1}` : selectedFogPolygon && fogSelection ? `${fogSelection.collection === "fog" ? "Fog" : fogSelection.collection === "clear" ? "Clear" : "Wall"} ${fogSelection.collection === "wall" ? "" : "polygon "}${fogSelection.polygonIndex + 1}` : sceneSnapshot.scene.name}
+        title={assetSelected ? asset.name : selectedEffect ? selectedEffect.name : selectedLight && lightSelection ? (selectedLight.name?.trim() || `Light ${lightSelection.lightIndex + 1}`) : selectedFogPolygon && fogSelection ? (selectedFogPolygon.name?.trim() || `${fogSelection.collection === "fog" ? "Fog" : fogSelection.collection === "clear" ? "Clear" : "Wall"} ${fogSelection.collection === "wall" ? "" : "polygon "}${fogSelection.polygonIndex + 1}`) : sceneSnapshot.scene.name}
         detail={assetSelected ? `${asset.type === "video" ? "Video" : "Image"} · revision ${sceneSnapshot.revision}` : selectedEffect && selectedEffectDefinition ? `${selectedEffectDefinition.label} ${selectedEffectDefinition.geometryNoun} · ${selectedEffect.vertices.length} points · revision ${sceneSnapshot.revision}` : selectedLight ? `Colored light · revision ${sceneSnapshot.revision}` : selectedFogPolygon ? `${selectedFogPolygon.vertices.length} points · revision ${sceneSnapshot.revision}` : `${sceneSnapshot.scene.assets.length} asset${sceneSnapshot.scene.assets.length === 1 ? "" : "s"} · ${sceneSnapshot.scene.layers.length} layer${sceneSnapshot.scene.layers.length === 1 ? "" : "s"}`}
         icon={assetSelected ? asset.type === "video" ? <Film /> : <ImageIcon /> : selectedEffect ? <EffectIcon effect={selectedEffect.kind} /> : selectedLight ? <Lightbulb /> : selectedFogPolygon ? fogSelection?.collection === "wall" ? <BrickWall /> : <CloudFog /> : <MousePointer2 />}
         className="top-20 right-3 left-3 max-h-[55%] sm:pointer-events-auto sm:relative sm:top-auto sm:right-auto sm:left-auto sm:flex sm:max-h-[55%] sm:w-full sm:shrink-0 sm:flex-col"
@@ -133,6 +133,7 @@ export function WorkspacePanels({
               }}
             />
           </div>
+          <p className="mb-2 px-1 text-[9px] leading-4 text-violet-100/40">Drag layers or use the arrow keys to reorder. Layers higher in this list render on top; place an Effects layer below Fog to have fog occlude it.</p>
           <div className="grid min-w-0 grid-cols-[minmax(0,1fr)] gap-1">
             {[...sceneSnapshot.scene.layers].reverse().map((layer) => (
               <div
@@ -267,7 +268,7 @@ export function WorkspacePanels({
                              engine.dispatch({ type: "light.selection.set", selection: { layerId: layer.id, lightIndex: index } });
                              revealInspector();
                            }} className="h-7 min-w-0 flex-1 justify-start px-1 font-mono text-[9px] tracking-wide text-violet-100/60 uppercase hover:bg-transparent aria-pressed:text-violet-100">
-                              <span className="truncate">Light {index + 1} · {formatFeet(light.dimLightDistance)} ft</span>
+                              <span className="truncate">{light.name?.trim() || `Light ${index + 1}`} · {formatFeet(light.dimLightDistance)} ft</span>
                            </Button>
                           <LayerIconButton label={`Delete light ${index + 1}`} onClick={() => engine.dispatch({ type: "light.remove", layerId: layer.id, lightIndex: index })}><Trash2 /></LayerIconButton>
                         </div>
@@ -295,7 +296,7 @@ export function WorkspacePanels({
                             }}
                             className="h-7 min-w-0 flex-1 justify-start px-1 font-mono text-[9px] tracking-wide text-violet-100/60 uppercase hover:bg-transparent aria-pressed:text-violet-100"
                           >
-                            <span className="truncate">{collection === "fog" ? "Fog" : collection === "clear" ? "Clear" : "Wall"} {index + 1} · {polygon.vertices.length} points</span>
+                            <span className="truncate">{polygon.name?.trim() || `${collection === "fog" ? "Fog" : collection === "clear" ? "Clear" : "Wall"} ${index + 1}`} · {polygon.vertices.length} points</span>
                           </Button>
                           <LayerIconButton
                             label={polygon.visibleOnTable ? "Hide polygon on table" : "Show polygon on table"}
@@ -679,6 +680,43 @@ function EffectSlider({ display, label, max, min, onChange, onCommit, onStart, s
   );
 }
 
+function EntityNameField({
+  value,
+  fallback,
+  onCommit,
+}: {
+  readonly value?: string;
+  readonly fallback: string;
+  readonly onCommit: (name: string | undefined) => void;
+}) {
+  const [draft, setDraft] = useState(value ?? "");
+  const commit = () => {
+    const trimmed = draft.trim();
+    const current = value?.trim() ?? "";
+    if (trimmed === current) return;
+    onCommit(trimmed || undefined);
+  };
+  return (
+    <label className="grid gap-1 font-mono text-[8px] tracking-[0.08em] text-violet-100/45 uppercase">
+      Name
+      <Input
+        value={draft}
+        maxLength={120}
+        placeholder={fallback}
+        onChange={(event) => setDraft(event.target.value)}
+        onBlur={commit}
+        onKeyDown={(event) => {
+          if (event.key === "Enter") {
+            event.preventDefault();
+            event.currentTarget.blur();
+          }
+        }}
+        className="h-8 text-xs normal-case"
+      />
+    </label>
+  );
+}
+
 function LightInspector({ engine, light, selection }: { readonly engine: SceneEngine; readonly light: SceneLight; readonly selection: LightSelection }) {
   const [draft, setDraft] = useState(light);
   const previewToken = useRef<PreviewToken | null>(null);
@@ -707,6 +745,16 @@ function LightInspector({ engine, light, selection }: { readonly engine: SceneEn
   };
   return (
     <div className="space-y-3 p-2.5">
+      <EntityNameField
+        key={`${light.id ?? ""}:${light.name ?? ""}`}
+        value={light.name}
+        fallback={`Light ${selection.lightIndex + 1}`}
+        onCommit={(name) => {
+          beginPreview();
+          update({ ...draft, name });
+          queueMicrotask(commit);
+        }}
+      />
       <LightRadiusControl light={draft} color={rgbHex(draft.color)} onStart={beginPreview} onCommit={commit} onChange={(brightLightDistance, dimLightDistance) => update({ ...draft, brightLightDistance, dimLightDistance })} />
       <fieldset className="space-y-2 border border-violet-300/12 bg-black/15 p-2">
         <legend className="px-1 font-mono text-[9px] tracking-[0.12em] text-violet-100/55 uppercase">Color · {rgbHex(draft.color).toUpperCase()}</legend>
@@ -775,7 +823,15 @@ function FogPolygonInspector({
 }) {
   return (
     <div className="p-2.5">
-      <div className="grid grid-cols-2 gap-x-3 gap-y-2.5">
+      <EntityNameField
+        key={`${selection.layerId}:${selection.collection}:${selection.polygonIndex}:${polygon.name ?? ""}`}
+        value={polygon.name}
+        fallback={selection.collection === "fog" ? `Fog polygon ${selection.polygonIndex + 1}` : selection.collection === "clear" ? `Clear polygon ${selection.polygonIndex + 1}` : `Wall ${selection.polygonIndex + 1}`}
+        onCommit={(name) => {
+          engine.dispatch({ type: "fog.polygon.update", ...selection, polygon: { ...polygon, name } });
+        }}
+      />
+      <div className="mt-2 grid grid-cols-2 gap-x-3 gap-y-2.5">
         <Metric label="Type" value={selection.collection === "fog" ? "Conceal" : selection.collection === "clear" ? "Clear" : "Light wall"} />
         <Metric label="Vertices" value={String(polygon.vertices.length)} />
         <Metric label="Table" value={polygon.visibleOnTable ? "Visible" : "Editor only"} />

@@ -179,6 +179,16 @@ export function userCampaignsPrefix(userId: string): string {
   return `${ROOT}/users/${requireSafeId(userId)}/campaigns/`;
 }
 
+export function mcpIdempotencyPath(userId: string, keyHash: string): string {
+  if (!/^[a-f0-9]{64}$/.test(keyHash)) throw new Error("Invalid idempotency key hash");
+  return `${ROOT}/users/${requireSafeId(userId)}/mcp-idempotency/${keyHash}.json`;
+}
+
+export function mcpUploadPath(userId: string, uploadId: string): string {
+  if (!BASE64URL.test(uploadId) || uploadId.length > 128) throw new Error("Invalid upload id");
+  return `${ROOT}/users/${requireSafeId(userId)}/mcp-uploads/${uploadId}.json`;
+}
+
 export function campaignPrefix(userId: string, campaignId: string): string {
   return `${userCampaignsPrefix(userId)}${requireSafeId(campaignId)}/`;
 }

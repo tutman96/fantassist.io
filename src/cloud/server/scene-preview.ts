@@ -19,6 +19,10 @@ import { decodeV1Scene } from "@/persistence/v1/scene-codec";
 import type { CloudBlobStore } from "./blob-store";
 import { getUserCloudCampaignManifest, getUserCloudScene } from "./campaigns";
 import { DEFAULT_DISPLAY } from "@/engine/table-camera";
+import type { SceneDocument, SceneLight } from "@/engine/scene-document";
+import { compileProjection, gridToTargetPx } from "@/renderer/projection";
+
+export type ScenePreviewMode = "player" | "dm";
 
 export interface ScenePreviewResult {
   readonly png: Uint8Array;
@@ -28,6 +32,11 @@ export interface ScenePreviewResult {
   readonly campaignName: string;
   readonly resolution: ReturnType<typeof parseCloudPreviewResolution>;
   readonly showGrid: boolean;
+  readonly mode: ScenePreviewMode;
+  readonly showWalls: boolean;
+  readonly showLights: boolean;
+  readonly showFogBoundaries: boolean;
+  readonly showCoordinates: boolean;
 }
 
 export async function renderCloudScenePreview(input: {
@@ -36,6 +45,11 @@ export async function renderCloudScenePreview(input: {
   readonly sceneKey: string;
   readonly resolution?: string;
   readonly showGrid?: boolean;
+  readonly mode?: ScenePreviewMode;
+  readonly showWalls?: boolean;
+  readonly showLights?: boolean;
+  readonly showFogBoundaries?: boolean;
+  readonly showCoordinates?: boolean;
   readonly adapter?: "auto" | "hardware" | "software";
 }): Promise<ScenePreviewResult> {
   const { store, userId, sceneKey } = input;
@@ -60,13 +74,23 @@ export async function renderCloudScenePreview(input: {
     projectV1Scene(scene),
     sceneEntry.assetVisibility
   );
-  const showGrid = input.showGrid ?? document.table.displayGrid;
+  const mode = input.mode ?? "player";
+  const showWalls = input.showWalls ?? mode === "dm";
+  const showLights = input.showLights ?? mode === "dm";
+  const showFogBoundaries = input.showFogBoundaries ?? mode === "dm";
+  const showCoordinates = input.showCoordinates ?? false;
+  const showGrid = input.showGrid ?? (mode === "dm" ? true : document.table.displayGrid);
   const cacheKey = createHash("sha256").update(JSON.stringify({
-    renderer: "mcp-scene-preview-v1",
+    renderer: "mcp-scene-preview-v2",
     scene: sceneEntry,
     assets: manifest.assets,
     resolution: resolution.label,
     showGrid,
+    mode,
+    showWalls,
+    showLights,
+    showFogBoundaries,
+    showCoordinates,
   })).digest("hex");
   const cachePath = campaignPreviewPath(userId, campaignId, sceneId, cacheKey);
   const cached = await store.getBytes(cachePath);
@@ -79,6 +103,11 @@ export async function renderCloudScenePreview(input: {
       campaignName: manifest.campaign.name,
       resolution,
       showGrid,
+      mode,
+      showWalls,
+      showLights,
+      showFogBoundaries,
+      showCoordinates,
     };
   }
 
@@ -110,9 +139,28 @@ export async function renderCloudScenePreview(input: {
     time: 0,
     uploads,
   });
-  const png = await sharp(Buffer.from(rendered.pixels), {
+  const overlaySvg = showWalls || showLights || showFogBoundaries || showCoordinates
+    ? buildPreviewOverlaySvg({
+        document,
+        resolution,
+        showWalls,
+        showLights,
+        showFogBoundaries,
+        showCoordinates,
+      })
+    : null;
+  let image = sharp(Buffer.from(rendered.pixels), {
     raw: { width: resolution.width, height: resolution.height, channels: 4 },
-  }).png({ compressionLevel: 9, adaptiveFiltering: true }).toBuffer();
+  });
+  if (overlaySvg) {
+    image = image.composite([{
+      input: Buffer.from(overlaySvg, "utf8"),
+      top: 0,
+      left: 0,
+      blend: "over",
+    }]);
+  }
+  const png = await image.png({ compressionLevel: 9, adaptiveFiltering: true }).toBuffer();
   const pngBytes = new Uint8Array(png.buffer, png.byteOffset, png.byteLength);
   await store.putBytes(cachePath, pngBytes, "image/png", { ttlDays: 30 });
 
@@ -124,7 +172,177 @@ export async function renderCloudScenePreview(input: {
     campaignName: manifest.campaign.name,
     resolution,
     showGrid,
+    mode,
+    showWalls,
+    showLights,
+    showFogBoundaries,
+    showCoordinates,
   };
+}
+
+function buildPreviewOverlaySvg(input: {
+  readonly document: SceneDocument;
+  readonly resolution: { readonly width: number; readonly height: number };
+  readonly showWalls: boolean;
+  readonly showLights: boolean;
+  readonly showFogBoundaries: boolean;
+  readonly showCoordinates: boolean;
+}): string {
+  const { document, resolution } = input;
+  const display = {
+    resolutionPx: { width: resolution.width, height: resolution.height },
+    diagonalInches: DEFAULT_DISPLAY.diagonalInches,
+  };
+  const projection = compileProjection({ kind: "output", table: document.table, display }, {
+    width: resolution.width,
+    height: resolution.height,
+  });
+  const width = resolution.width;
+  const height = resolution.height;
+  const parts: string[] = [`<svg xmlns="http://www.w3.org/2000/svg" width="${width}" height="${height}" viewBox="0 0 ${width} ${height}">`];
+  const px = (point: { readonly x: number; readonly y: number }) => gridToTargetPx(point, projection);
+  const labelSize = Math.max(10, Math.min(16, Math.round(projection.pixelsPerGrid * 0.3)));
+  const strokeWidth = Math.max(1.5, Math.min(4, projection.pixelsPerGrid * 0.06));
+
+  if (input.showCoordinates) {
+    const step = projection.pixelsPerGrid >= 64 ? 1 : projection.pixelsPerGrid >= 34 ? 2 : 5;
+    const minX = Math.ceil(projection.tableMinGrid.x);
+    const maxX = Math.floor(projection.tableMaxGrid.x);
+    const minY = Math.ceil(projection.tableMinGrid.y);
+    const maxY = Math.floor(projection.tableMaxGrid.y);
+    const textStyle = `font-family="ui-monospace,SFMono-Regular,Menlo,monospace" font-size="${Math.max(9, labelSize - 2)}" fill="#f8fafc" stroke="#020617" stroke-width="3" paint-order="stroke"`;
+    for (let x = minX; x <= maxX; x += 1) {
+      if (x % step !== 0) continue;
+      const topLeft = px({ x, y: projection.tableMinGrid.y });
+      const topY = Math.max(12, topLeft.y - 5);
+      if (topLeft.x >= 0 && topLeft.x <= width) {
+        parts.push(`<text x="${roundSvg(topLeft.x)}" y="${roundSvg(topY)}" text-anchor="middle" ${textStyle}>${x}</text>`);
+      }
+    }
+    for (let y = minY; y <= maxY; y += 1) {
+      if (y % step !== 0) continue;
+      const topLeft = px({ x: projection.tableMinGrid.x, y });
+      const leftX = Math.max(12, topLeft.x - 6);
+      if (topLeft.y >= 0 && topLeft.y <= height) {
+        parts.push(`<text x="${roundSvg(leftX)}" y="${roundSvg(topLeft.y + 4)}" text-anchor="middle" ${textStyle}>${y}</text>`);
+      }
+    }
+  }
+
+  for (const layer of document.layers) {
+    if (layer.type !== "fog") continue;
+    if (input.showFogBoundaries) {
+      for (const polygon of layer.fogPolygons) {
+        const points = polygon.vertices.map(px).map((point) => `${roundSvg(point.x)},${roundSvg(point.y)}`).join(" ");
+        const dash = polygon.visibleOnTable ? "" : ` stroke-dasharray="8 5"`;
+        if (points) {
+          parts.push(`<polygon points="${points}" fill="rgba(217,70,239,0.12)" stroke="#d946ef" stroke-width="${roundSvg(strokeWidth)}"${dash} />`);
+        }
+        if (polygon.name) appendOverlayLabel(parts, polygon.vertices, px, polygon.name, "#f5d0fe", labelSize);
+      }
+      for (const polygon of layer.fogClearPolygons) {
+        const points = polygon.vertices.map(px).map((point) => `${roundSvg(point.x)},${roundSvg(point.y)}`).join(" ");
+        const dash = polygon.visibleOnTable ? "" : ` stroke-dasharray="8 5"`;
+        if (points) {
+          parts.push(`<polygon points="${points}" fill="rgba(56,189,248,0.10)" stroke="#38bdf8" stroke-width="${roundSvg(strokeWidth)}"${dash} />`);
+        }
+        if (polygon.name) appendOverlayLabel(parts, polygon.vertices, px, polygon.name, "#bae6fd", labelSize);
+      }
+    }
+    if (input.showWalls) {
+      for (const wall of layer.obstructionPolygons) {
+        const points = wall.vertices.map(px).map((point) => `${roundSvg(point.x)},${roundSvg(point.y)}`).join(" ");
+        const dash = wall.visibleOnTable ? "" : ` stroke-dasharray="8 5"`;
+        if (points) {
+          parts.push(`<polyline points="${points}" fill="none" stroke="#f59e0b" stroke-width="${roundSvg(strokeWidth + 1)}" stroke-linecap="round" stroke-linejoin="round"${dash} />`);
+          for (const vertex of wall.vertices) {
+            const point = px(vertex);
+            parts.push(`<circle cx="${roundSvg(point.x)}" cy="${roundSvg(point.y)}" r="${roundSvg(Math.max(2, strokeWidth * 0.6))}" fill="#fbbf24" />`);
+          }
+        }
+        if (wall.name) appendOverlayLabel(parts, wall.vertices, px, wall.name, "#fde68a", labelSize);
+      }
+    }
+    if (input.showLights) {
+      for (const light of layer.lightSources) drawLightOverlay(parts, light, px, projection.pixelsPerGrid, labelSize);
+    }
+  }
+
+  const legend: string[] = [];
+  if (input.showWalls) legend.push("#f59e0b", "Walls");
+  if (input.showFogBoundaries) {
+    legend.push("#d946ef", "Fog");
+    legend.push("#38bdf8", "Clear");
+  }
+  if (input.showLights) legend.push("#fde047", "Lights");
+  if (input.showCoordinates) legend.push("#f8fafc", "Coords");
+  if (legend.length > 0) {
+    const rowHeight = 18;
+    const rows = legend.length / 2;
+    const boxWidth = 112;
+    const boxHeight = rows * rowHeight + 12;
+    const x = width - boxWidth - 12;
+    const y = 12;
+    parts.push(`<rect x="${x}" y="${y}" width="${boxWidth}" height="${boxHeight}" fill="rgba(2,6,23,0.78)" stroke="rgba(148,163,184,0.45)" stroke-width="1" rx="4" />`);
+    for (let index = 0; index < legend.length; index += 2) {
+      const color = legend[index]!;
+      const label = legend[index + 1]!;
+      const cy = y + 14 + (index / 2) * rowHeight;
+      parts.push(`<line x1="${x + 8}" y1="${cy}" x2="${x + 26}" y2="${cy}" stroke="${color}" stroke-width="3" />`);
+      parts.push(`<text x="${x + 32}" y="${cy + 4}" font-family="ui-monospace,SFMono-Regular,Menlo,monospace" font-size="11" fill="#e2e8f0">${escapeSvgText(label)}</text>`);
+    }
+  }
+  parts.push("</svg>");
+  return parts.join("");
+}
+
+function drawLightOverlay(
+  parts: string[],
+  light: SceneLight,
+  project: (point: { readonly x: number; readonly y: number }) => { readonly x: number; readonly y: number },
+  pixelsPerGrid: number,
+  labelSize: number
+): void {
+  const center = project(light.position);
+  const brightRadius = Math.max(0, light.brightLightDistance * pixelsPerGrid);
+  const dimRadius = Math.max(0, light.dimLightDistance * pixelsPerGrid);
+  if (dimRadius > 0) {
+    parts.push(`<circle cx="${roundSvg(center.x)}" cy="${roundSvg(center.y)}" r="${roundSvg(dimRadius)}" fill="none" stroke="rgba(250,204,21,0.75)" stroke-width="2" stroke-dasharray="7 6" />`);
+  }
+  if (brightRadius > 0) {
+    parts.push(`<circle cx="${roundSvg(center.x)}" cy="${roundSvg(center.y)}" r="${roundSvg(brightRadius)}" fill="none" stroke="#fef08a" stroke-width="2.5" />`);
+  }
+  parts.push(`<circle cx="${roundSvg(center.x)}" cy="${roundSvg(center.y)}" r="4" fill="#fef08a" stroke="#020617" stroke-width="1.5" />`);
+  if (light.name) {
+    parts.push(`<text x="${roundSvg(center.x + 8)}" y="${roundSvg(center.y - 8)}" font-family="ui-monospace,SFMono-Regular,Menlo,monospace" font-size="${labelSize}" fill="#fef9c3" stroke="#020617" stroke-width="3" paint-order="stroke">${escapeSvgText(light.name)}</text>`);
+  }
+}
+
+function appendOverlayLabel(
+  parts: string[],
+  vertices: readonly { readonly x: number; readonly y: number }[],
+  project: (point: { readonly x: number; readonly y: number }) => { readonly x: number; readonly y: number },
+  label: string,
+  color: string,
+  labelSize: number
+): void {
+  if (vertices.length === 0) return;
+  const projected = vertices.map(project);
+  const x = projected.reduce((sum, point) => sum + point.x, 0) / projected.length;
+  const y = projected.reduce((sum, point) => sum + point.y, 0) / projected.length;
+  parts.push(`<text x="${roundSvg(x)}" y="${roundSvg(y)}" text-anchor="middle" font-family="ui-monospace,SFMono-Regular,Menlo,monospace" font-size="${labelSize}" fill="${color}" stroke="#020617" stroke-width="3" paint-order="stroke">${escapeSvgText(label)}</text>`);
+}
+
+function escapeSvgText(value: string): string {
+  return value
+    .replace(/&/g, "&amp;")
+    .replace(/</g, "&lt;")
+    .replace(/>/g, "&gt;")
+    .replace(/"/g, "&quot;");
+}
+
+function roundSvg(value: number): string {
+  return String(Math.round(value * 100) / 100);
 }
 
 async function createImageUpload(bytes: Uint8Array, _contentType: string, maxDimension: number): Promise<MediaTextureUpload | null> {

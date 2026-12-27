@@ -2816,7 +2816,8 @@ function isLayerEmpty(layer: SceneLayer): boolean {
 }
 
 function sameLight(left: SceneLight, right: SceneLight): boolean {
-  return samePoint(left.position, right.position) &&
+  return left.id === right.id && left.name === right.name &&
+    samePoint(left.position, right.position) &&
     left.brightLightDistance === right.brightLightDistance &&
     left.dimLightDistance === right.dimLightDistance &&
     left.color.r === right.color.r && left.color.g === right.color.g && left.color.b === right.color.b && left.color.a === right.color.a;
@@ -2884,7 +2885,8 @@ function validateFogPolygon(polygon: FogPolygon, collection: FogPolygonCollectio
 }
 
 function sameFogPolygon(left: FogPolygon, right: FogPolygon): boolean {
-  return left.visibleOnTable === right.visibleOnTable &&
+  return left.id === right.id && left.name === right.name &&
+    left.visibleOnTable === right.visibleOnTable &&
     left.vertices.length === right.vertices.length &&
     left.vertices.every((vertex, index) => samePoint(vertex, right.vertices[index]));
 }

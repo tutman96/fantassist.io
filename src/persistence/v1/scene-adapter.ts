@@ -36,6 +36,8 @@ export function projectV1Scene(scene: V1Scene): SceneDocument {
         fogClearPolygons: projectPolygons(layer.fogLayer.fogClearPolygons),
         obstructionPolygons: projectPolygons(layer.fogLayer.obstructionPolygons),
         lightSources: layer.fogLayer.lightSources.map((light) => ({
+          ...(light.id ? { id: light.id } : {}),
+          ...(light.name ? { name: light.name } : {}),
           position: { ...(light.position ?? { x: 0, y: 0 }) },
           brightLightDistance: light.brightLightDistance,
           dimLightDistance: light.dimLightDistance,
@@ -185,6 +187,8 @@ export function patchV1SceneTransforms(
             fogClearPolygons: persistPolygons(domainLayer.fogClearPolygons, 1),
             obstructionPolygons: persistPolygons(domainLayer.obstructionPolygons, 2),
             lightSources: domainLayer.lightSources.map((light) => ({
+              ...(light.id ? { id: light.id } : {}),
+              ...(light.name ? { name: light.name } : {}),
               position: { ...light.position },
               brightLightDistance: light.brightLightDistance,
               dimLightDistance: light.dimLightDistance,
@@ -222,7 +226,14 @@ export function patchV1SceneTransforms(
             name: domainLayer.name,
             visible: domainLayer.visible,
             type: 1,
-            lightSources: domainLayer.lightSources.map((light) => ({ ...light, position: { ...light.position }, color: { ...light.color } })),
+            lightSources: domainLayer.lightSources.map((light) => ({
+              ...(light.id ? { id: light.id } : {}),
+              ...(light.name ? { name: light.name } : {}),
+              position: { ...light.position },
+              brightLightDistance: light.brightLightDistance,
+              dimLightDistance: light.dimLightDistance,
+              color: { ...light.color },
+            })),
             obstructionPolygons: persistPolygons(domainLayer.obstructionPolygons, 2),
             fogPolygons: persistPolygons(domainLayer.fogPolygons, 0),
             fogClearPolygons: persistPolygons(domainLayer.fogClearPolygons, 1),
@@ -286,6 +297,8 @@ function assertNever(value: never): never {
 
 function projectPolygons(polygons: readonly import("./types").V1Polygon[]) {
   return polygons.map((polygon) => ({
+    ...(polygon.id ? { id: polygon.id } : {}),
+    ...(polygon.name ? { name: polygon.name } : {}),
     vertices: polygon.verticies.map((vertex) => ({ ...vertex })),
     visibleOnTable: polygon.visibleOnTable,
   }));
@@ -296,6 +309,8 @@ function persistPolygons(
   type: 0 | 1 | 2
 ) {
   return polygons.map((polygon) => ({
+    ...(polygon.id ? { id: polygon.id } : {}),
+    ...(polygon.name ? { name: polygon.name } : {}),
     type,
     verticies: polygon.vertices.map((vertex) => ({ ...vertex })),
     visibleOnTable: polygon.visibleOnTable,

@@ -34,11 +34,15 @@ export interface SceneAsset {
 export type ImageAsset = SceneAsset;
 
 export interface FogPolygon {
+  readonly id?: string;
+  readonly name?: string;
   readonly vertices: readonly { readonly x: number; readonly y: number }[];
   readonly visibleOnTable: boolean;
 }
 
 export interface SceneLight {
+  readonly id?: string;
+  readonly name?: string;
   readonly position: { readonly x: number; readonly y: number };
   readonly brightLightDistance: number;
   readonly dimLightDistance: number;

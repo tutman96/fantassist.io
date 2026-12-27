@@ -1,5 +1,10 @@
-import { randomBytes, randomUUID } from "node:crypto";
+import { createHash, randomBytes, randomUUID } from "node:crypto";
 
+import {
+  campaignScenePath,
+  mcpIdempotencyPath,
+  sceneIdFromKey,
+} from "../contracts";
 import type {
   V1Color,
   V1Effect,
@@ -12,11 +17,14 @@ import type {
   V1Scene,
   V1Vector,
 } from "../../persistence/v1/types";
-import type { CloudBlobStore } from "./blob-store";
+import { getUserCloudCampaignManifest, saveUserCloudCampaignManifest } from "./campaigns";
+import type { CloudBlobEntry, CloudBlobStore } from "./blob-store";
 import {
   getCloudSceneState,
   loadCloudScene,
   persistCloudSceneMutation,
+  removeCloudSceneAsset,
+  updateCloudSceneAssetTransform,
   type CloudEffectState,
   type CloudLightState,
   type CloudPolygonState,
@@ -121,6 +129,8 @@ export async function addCloudSceneFogPolygon(input: {
   readonly visibleOnTable?: boolean;
   readonly layerId?: string;
   readonly index?: number;
+  readonly id?: string;
+  readonly name?: string;
 }): Promise<{
   readonly scene: CloudSceneState;
   readonly layerId: string;
@@ -134,7 +144,11 @@ export async function addCloudSceneFogPolygon(input: {
   const key = input.collection === "fog" ? "fogPolygons" : "fogClearPolygons";
   const existing = ensured.layer[key];
   const insertionIndex = resolveInsertIndex(input.index, existing.length);
+  const id = normalizeEntityId(input.id, collectSceneEntityIds(scene), "Fog polygon");
+  const name = normalizeOptionalEntityName(input.name, "Fog polygon");
   const polygon: V1Polygon = {
+    id,
+    ...(name ? { name } : {}),
     type: input.collection === "fog" ? 0 : 1,
     verticies: vertices,
     visibleOnTable: input.visibleOnTable ?? true,
@@ -151,7 +165,14 @@ export async function addCloudSceneFogPolygon(input: {
     layerId: updatedLayer.id,
     collection: input.collection,
     polygonIndex: insertionIndex,
-    polygon: { index: insertionIndex, layerId: updatedLayer.id, vertices: vertices.map(copyVector), visibleOnTable: polygon.visibleOnTable },
+    polygon: {
+      index: insertionIndex,
+      id,
+      name: name ?? null,
+      layerId: updatedLayer.id,
+      vertices: vertices.map(copyVector),
+      visibleOnTable: polygon.visibleOnTable,
+    },
   };
 }
 
@@ -160,10 +181,12 @@ export async function updateCloudSceneFogPolygon(input: {
   readonly userId: string;
   readonly sceneKey: string;
   readonly collection: FogPolygonCollection;
-  readonly polygonIndex: number;
+  readonly polygonIndex?: number;
+  readonly polygonId?: string;
   readonly layerId?: string;
   readonly vertices?: readonly GridPointInput[];
   readonly visibleOnTable?: boolean;
+  readonly name?: string;
 }): Promise<{
   readonly scene: CloudSceneState;
   readonly layerId: string;
@@ -171,16 +194,26 @@ export async function updateCloudSceneFogPolygon(input: {
   readonly polygonIndex: number;
   readonly polygon: CloudPolygonState;
 }> {
-  if (input.vertices === undefined && input.visibleOnTable === undefined) {
-    throw new Error("Provide at least one of vertices or visibleOnTable");
+  if (input.vertices === undefined && input.visibleOnTable === undefined && input.name === undefined) {
+    throw new Error("Provide at least one of vertices, visibleOnTable, or name");
   }
   const { manifest, sceneEntry, scene } = await loadCloudScene(input.store, input.userId, input.sceneKey);
   const ensured = ensureFogLayer(scene, input.layerId);
   const key = input.collection === "fog" ? "fogPolygons" : "fogClearPolygons";
   const existing = ensured.layer[key];
-  const polygonIndex = requireCollectionIndex(input.polygonIndex, existing.length, input.collection === "fog" ? "fog polygon" : "clear-fog polygon");
+  const label = input.collection === "fog" ? "fog polygon" : "clear-fog polygon";
+  const polygonIndex = locateCollectionIndex({
+    layerId: ensured.layer.id,
+    index: input.polygonIndex,
+    id: input.polygonId,
+    label,
+    items: existing,
+  });
   const current = existing[polygonIndex]!;
+  const nextName = input.name !== undefined ? normalizeOptionalEntityName(input.name, "Fog polygon") : current.name;
   const polygon: V1Polygon = {
+    ...(current.id ? { id: current.id } : {}),
+    ...(nextName ? { name: nextName } : {}),
     type: input.collection === "fog" ? 0 : 1,
     verticies: input.vertices !== undefined ? normalizeClosedPolygon(input.vertices, "Fog polygon") : current.verticies.map(copyVector),
     visibleOnTable: input.visibleOnTable ?? current.visibleOnTable,
@@ -197,7 +230,14 @@ export async function updateCloudSceneFogPolygon(input: {
     layerId: updatedLayer.id,
     collection: input.collection,
     polygonIndex,
-    polygon: { index: polygonIndex, layerId: updatedLayer.id, vertices: polygon.verticies.map(copyVector), visibleOnTable: polygon.visibleOnTable },
+    polygon: {
+      index: polygonIndex,
+      id: polygon.id ?? null,
+      name: polygon.name ?? null,
+      layerId: updatedLayer.id,
+      vertices: polygon.verticies.map(copyVector),
+      visibleOnTable: polygon.visibleOnTable,
+    },
   };
 }
 
@@ -206,7 +246,8 @@ export async function removeCloudSceneFogPolygon(input: {
   readonly userId: string;
   readonly sceneKey: string;
   readonly collection: FogPolygonCollection;
-  readonly polygonIndex: number;
+  readonly polygonIndex?: number;
+  readonly polygonId?: string;
   readonly layerId?: string;
 }): Promise<{
   readonly scene: CloudSceneState;
@@ -218,7 +259,13 @@ export async function removeCloudSceneFogPolygon(input: {
   const ensured = ensureFogLayer(scene, input.layerId);
   const key = input.collection === "fog" ? "fogPolygons" : "fogClearPolygons";
   const existing = ensured.layer[key];
-  const polygonIndex = requireCollectionIndex(input.polygonIndex, existing.length, input.collection === "fog" ? "fog polygon" : "clear-fog polygon");
+  const polygonIndex = locateCollectionIndex({
+    layerId: ensured.layer.id,
+    index: input.polygonIndex,
+    id: input.polygonId,
+    label: input.collection === "fog" ? "fog polygon" : "clear-fog polygon",
+    items: existing,
+  });
   const updatedLayer: V1FogLayer = {
     ...ensured.layer,
     [key]: existing.filter((_, index) => index !== polygonIndex),
@@ -241,6 +288,8 @@ export async function addCloudSceneWall(input: {
   readonly visibleOnTable?: boolean;
   readonly layerId?: string;
   readonly index?: number;
+  readonly id?: string;
+  readonly name?: string;
 }): Promise<{
   readonly scene: CloudSceneState;
   readonly layerId: string;
@@ -252,7 +301,11 @@ export async function addCloudSceneWall(input: {
   const ensured = ensureFogLayer(scene, input.layerId);
   const existing = ensured.layer.obstructionPolygons;
   const insertionIndex = resolveInsertIndex(input.index, existing.length);
+  const id = normalizeEntityId(input.id, collectSceneEntityIds(scene), "Wall");
+  const name = normalizeOptionalEntityName(input.name, "Wall");
   const wall: V1Polygon = {
+    id,
+    ...(name ? { name } : {}),
     type: 2,
     verticies: vertices,
     visibleOnTable: input.visibleOnTable ?? true,
@@ -267,7 +320,14 @@ export async function addCloudSceneWall(input: {
     scene: await getCloudSceneState(input.store, input.userId, input.sceneKey),
     layerId: updatedLayer.id,
     wallIndex: insertionIndex,
-    wall: { index: insertionIndex, layerId: updatedLayer.id, vertices: vertices.map(copyVector), visibleOnTable: wall.visibleOnTable },
+    wall: {
+      index: insertionIndex,
+      id,
+      name: name ?? null,
+      layerId: updatedLayer.id,
+      vertices: vertices.map(copyVector),
+      visibleOnTable: wall.visibleOnTable,
+    },
   };
 }
 
@@ -275,25 +335,36 @@ export async function updateCloudSceneWall(input: {
   readonly store: CloudBlobStore;
   readonly userId: string;
   readonly sceneKey: string;
-  readonly wallIndex: number;
+  readonly wallIndex?: number;
+  readonly wallId?: string;
   readonly layerId?: string;
   readonly vertices?: readonly GridPointInput[];
   readonly visibleOnTable?: boolean;
+  readonly name?: string;
 }): Promise<{
   readonly scene: CloudSceneState;
   readonly layerId: string;
   readonly wallIndex: number;
   readonly wall: CloudPolygonState;
 }> {
-  if (input.vertices === undefined && input.visibleOnTable === undefined) {
-    throw new Error("Provide at least one of vertices or visibleOnTable");
+  if (input.vertices === undefined && input.visibleOnTable === undefined && input.name === undefined) {
+    throw new Error("Provide at least one of vertices, visibleOnTable, or name");
   }
   const { manifest, sceneEntry, scene } = await loadCloudScene(input.store, input.userId, input.sceneKey);
   const ensured = ensureFogLayer(scene, input.layerId);
   const existing = ensured.layer.obstructionPolygons;
-  const wallIndex = requireCollectionIndex(input.wallIndex, existing.length, "wall");
+  const wallIndex = locateCollectionIndex({
+    layerId: ensured.layer.id,
+    index: input.wallIndex,
+    id: input.wallId,
+    label: "wall",
+    items: existing,
+  });
   const current = existing[wallIndex]!;
+  const nextName = input.name !== undefined ? normalizeOptionalEntityName(input.name, "Wall") : current.name;
   const wall: V1Polygon = {
+    ...(current.id ? { id: current.id } : {}),
+    ...(nextName ? { name: nextName } : {}),
     type: 2,
     verticies: input.vertices !== undefined ? normalizeOpenPath(input.vertices, "Wall", true) : current.verticies.map(copyVector),
     visibleOnTable: input.visibleOnTable ?? current.visibleOnTable,
@@ -308,7 +379,14 @@ export async function updateCloudSceneWall(input: {
     scene: await getCloudSceneState(input.store, input.userId, input.sceneKey),
     layerId: updatedLayer.id,
     wallIndex,
-    wall: { index: wallIndex, layerId: updatedLayer.id, vertices: wall.verticies.map(copyVector), visibleOnTable: wall.visibleOnTable },
+    wall: {
+      index: wallIndex,
+      id: wall.id ?? null,
+      name: wall.name ?? null,
+      layerId: updatedLayer.id,
+      vertices: wall.verticies.map(copyVector),
+      visibleOnTable: wall.visibleOnTable,
+    },
   };
 }
 
@@ -316,7 +394,8 @@ export async function removeCloudSceneWall(input: {
   readonly store: CloudBlobStore;
   readonly userId: string;
   readonly sceneKey: string;
-  readonly wallIndex: number;
+  readonly wallIndex?: number;
+  readonly wallId?: string;
   readonly layerId?: string;
 }): Promise<{
   readonly scene: CloudSceneState;
@@ -326,7 +405,13 @@ export async function removeCloudSceneWall(input: {
   const { manifest, sceneEntry, scene } = await loadCloudScene(input.store, input.userId, input.sceneKey);
   const ensured = ensureFogLayer(scene, input.layerId);
   const existing = ensured.layer.obstructionPolygons;
-  const wallIndex = requireCollectionIndex(input.wallIndex, existing.length, "wall");
+  const wallIndex = locateCollectionIndex({
+    layerId: ensured.layer.id,
+    index: input.wallIndex,
+    id: input.wallId,
+    label: "wall",
+    items: existing,
+  });
   const updatedLayer: V1FogLayer = {
     ...ensured.layer,
     obstructionPolygons: existing.filter((_, index) => index !== wallIndex),
@@ -347,6 +432,8 @@ export async function addCloudSceneLight(input: {
   readonly light: LightInput;
   readonly layerId?: string;
   readonly index?: number;
+  readonly id?: string;
+  readonly name?: string;
 }): Promise<{
   readonly scene: CloudSceneState;
   readonly layerId: string;
@@ -357,7 +444,13 @@ export async function addCloudSceneLight(input: {
   const ensured = ensureFogLayer(scene, input.layerId);
   const existing = ensured.layer.lightSources;
   const insertionIndex = resolveInsertIndex(input.index, existing.length);
-  const light = normalizeNewLight(input.light);
+  const id = normalizeEntityId(input.id, collectSceneEntityIds(scene), "Light");
+  const name = normalizeOptionalEntityName(input.name, "Light");
+  const light = {
+    ...normalizeNewLight(input.light),
+    id,
+    ...(name ? { name } : {}),
+  };
   const updatedLayer: V1FogLayer = {
     ...ensured.layer,
     lightSources: [...existing.slice(0, insertionIndex), light, ...existing.slice(insertionIndex)],
@@ -377,12 +470,14 @@ export async function updateCloudSceneLight(input: {
   readonly store: CloudBlobStore;
   readonly userId: string;
   readonly sceneKey: string;
-  readonly lightIndex: number;
+  readonly lightIndex?: number;
+  readonly lightId?: string;
   readonly layerId?: string;
   readonly position?: GridPointInput;
   readonly brightLightDistance?: number;
   readonly dimLightDistance?: number;
   readonly color?: RgbaColorInput;
+  readonly name?: string;
 }): Promise<{
   readonly scene: CloudSceneState;
   readonly layerId: string;
@@ -390,13 +485,19 @@ export async function updateCloudSceneLight(input: {
   readonly light: CloudLightState;
 }> {
   if (input.position === undefined && input.brightLightDistance === undefined
-    && input.dimLightDistance === undefined && input.color === undefined) {
-    throw new Error("Provide at least one of position, brightLightDistance, dimLightDistance, or color");
+    && input.dimLightDistance === undefined && input.color === undefined && input.name === undefined) {
+    throw new Error("Provide at least one of position, brightLightDistance, dimLightDistance, color, or name");
   }
   const { manifest, sceneEntry, scene } = await loadCloudScene(input.store, input.userId, input.sceneKey);
   const ensured = ensureFogLayer(scene, input.layerId);
   const existing = ensured.layer.lightSources;
-  const lightIndex = requireCollectionIndex(input.lightIndex, existing.length, "light");
+  const lightIndex = locateCollectionIndex({
+    layerId: ensured.layer.id,
+    index: input.lightIndex,
+    id: input.lightId,
+    label: "light",
+    items: existing,
+  });
   const current = existing[lightIndex]!;
   const position = input.position !== undefined ? normalizePoint(input.position, "Light position") : copyVector(current.position ?? { x: 0, y: 0 });
   const bright = readFinite(input.brightLightDistance, current.brightLightDistance, "brightLightDistance");
@@ -405,7 +506,10 @@ export async function updateCloudSceneLight(input: {
   const color = input.color !== undefined
     ? normalizeRgbaColor(input.color, "Light color")
     : normalizeRgbaColor(current.color ?? { r: 255, g: 255, b: 255, a: 255 }, "Light color");
+  const nextName = input.name !== undefined ? normalizeOptionalEntityName(input.name, "Light") : current.name;
   const light: V1LightSource = {
+    ...(current.id ? { id: current.id } : {}),
+    ...(nextName ? { name: nextName } : {}),
     position,
     brightLightDistance: bright,
     dimLightDistance: dim,
@@ -429,7 +533,8 @@ export async function removeCloudSceneLight(input: {
   readonly store: CloudBlobStore;
   readonly userId: string;
   readonly sceneKey: string;
-  readonly lightIndex: number;
+  readonly lightIndex?: number;
+  readonly lightId?: string;
   readonly layerId?: string;
 }): Promise<{
   readonly scene: CloudSceneState;
@@ -439,7 +544,13 @@ export async function removeCloudSceneLight(input: {
   const { manifest, sceneEntry, scene } = await loadCloudScene(input.store, input.userId, input.sceneKey);
   const ensured = ensureFogLayer(scene, input.layerId);
   const existing = ensured.layer.lightSources;
-  const lightIndex = requireCollectionIndex(input.lightIndex, existing.length, "light");
+  const lightIndex = locateCollectionIndex({
+    layerId: ensured.layer.id,
+    index: input.lightIndex,
+    id: input.lightId,
+    label: "light",
+    items: existing,
+  });
   const updatedLayer: V1FogLayer = {
     ...ensured.layer,
     lightSources: existing.filter((_, index) => index !== lightIndex),
@@ -550,6 +661,604 @@ export async function removeCloudSceneEffect(input: {
   };
 }
 
+export async function updateCloudSceneLayer(input: {
+  readonly store: CloudBlobStore;
+  readonly userId: string;
+  readonly sceneKey: string;
+  readonly layerId: string;
+  readonly name?: string;
+  readonly visible?: boolean;
+}): Promise<{
+  readonly scene: CloudSceneState;
+  readonly layerId: string;
+  readonly name: string;
+  readonly visible: boolean;
+}> {
+  if (input.name === undefined && input.visible === undefined) {
+    throw new Error("Provide at least one of name or visible");
+  }
+  const { manifest, sceneEntry, scene } = await loadCloudScene(input.store, input.userId, input.sceneKey);
+  const located = locateLayer(scene, input.layerId);
+  const current = located.layer;
+  const currentName = layerNameOf(current);
+  const currentVisible = layerVisibleOf(current);
+  const name = input.name !== undefined ? normalizeName(input.name, "Layer") : currentName;
+  const visible = input.visible ?? currentVisible;
+  const updatedLayer = withLayerNameAndVisibility(current, name, visible);
+  const nextScene: V1Scene = {
+    ...scene,
+    version: scene.version + 1,
+    layers: scene.layers.map((layer, index) => index === located.index ? updatedLayer : layer),
+  };
+  await persistCloudSceneMutation(input.store, input.userId, manifest, nextScene, sceneEntry.assetVisibility, []);
+  return {
+    scene: await getCloudSceneState(input.store, input.userId, input.sceneKey),
+    layerId: input.layerId,
+    name,
+    visible,
+  };
+}
+
+export async function moveCloudSceneLayer(input: {
+  readonly store: CloudBlobStore;
+  readonly userId: string;
+  readonly sceneKey: string;
+  readonly layerId: string;
+  readonly position: "top" | "bottom" | "above" | "below";
+  readonly relativeLayerId?: string;
+}): Promise<{
+  readonly scene: CloudSceneState;
+  readonly layerId: string;
+  readonly layerIndex: number;
+  readonly visualOrder: readonly string[];
+}> {
+  const { manifest, sceneEntry, scene } = await loadCloudScene(input.store, input.userId, input.sceneKey);
+  locateLayer(scene, input.layerId);
+  if ((input.position === "above" || input.position === "below") && !input.relativeLayerId) {
+    throw new Error(`relativeLayerId is required when position is '${input.position}'`);
+  }
+  if (input.relativeLayerId === input.layerId) {
+    throw new Error("A layer cannot be moved relative to itself");
+  }
+  if (input.relativeLayerId !== undefined) locateLayer(scene, input.relativeLayerId);
+  const remaining = scene.layers.filter((layer) => layerIdOf(layer) !== input.layerId);
+  const moving = scene.layers.find((layer) => layerIdOf(layer) === input.layerId)!;
+  let insertIndex: number;
+  if (input.position === "top") {
+    insertIndex = remaining.length;
+  } else if (input.position === "bottom") {
+    insertIndex = 0;
+  } else {
+    const relativeIndex = remaining.findIndex((layer) => layerIdOf(layer) === input.relativeLayerId);
+    if (relativeIndex < 0) throw new Error(`Unknown layer '${input.relativeLayerId}'`);
+    insertIndex = input.position === "above" ? relativeIndex + 1 : relativeIndex;
+  }
+  const layers = [...remaining.slice(0, insertIndex), moving, ...remaining.slice(insertIndex)];
+  const nextScene: V1Scene = { ...scene, version: scene.version + 1, layers };
+  await persistCloudSceneMutation(input.store, input.userId, manifest, nextScene, sceneEntry.assetVisibility, []);
+  return {
+    scene: await getCloudSceneState(input.store, input.userId, input.sceneKey),
+    layerId: input.layerId,
+    layerIndex: insertIndex,
+    visualOrder: layers.map(layerIdOf).reverse(),
+  };
+}
+
+function locateLayer(scene: V1Scene, layerId: string): { readonly index: number; readonly layer: V1Layer } {
+  const index = scene.layers.findIndex((layer) => layerIdOf(layer) === layerId);
+  if (index < 0) throw new Error(`Unknown layer '${layerId}'`);
+  return { index, layer: scene.layers[index]! };
+}
+
+function layerIdOf(layer: V1Layer): string {
+  return layer.assetLayer?.id ?? layer.fogLayer?.id ?? layer.effectsLayer?.id ?? "";
+}
+
+function layerNameOf(layer: V1Layer): string {
+  return layer.assetLayer?.name ?? layer.fogLayer?.name ?? layer.effectsLayer?.name ?? "Layer";
+}
+
+function layerVisibleOf(layer: V1Layer): boolean {
+  return layer.assetLayer?.visible ?? layer.fogLayer?.visible ?? layer.effectsLayer?.visible ?? true;
+}
+
+function withLayerNameAndVisibility(layer: V1Layer, name: string, visible: boolean): V1Layer {
+  if (layer.assetLayer) return { assetLayer: { ...layer.assetLayer, name, visible } };
+  if (layer.fogLayer) return { fogLayer: { ...layer.fogLayer, name, visible } };
+  if (layer.effectsLayer) return { effectsLayer: { ...layer.effectsLayer, name, visible } };
+  throw new Error("Unsupported layer");
+}
+
+export type SceneBatchOperation =
+  | {
+      readonly op: "add_fog_polygon";
+      readonly collection: FogPolygonCollection;
+      readonly vertices: readonly GridPointInput[];
+      readonly visibleOnTable?: boolean;
+      readonly layerId?: string;
+      readonly index?: number;
+      readonly id?: string;
+      readonly name?: string;
+    }
+  | {
+      readonly op: "update_fog_polygon";
+      readonly collection: FogPolygonCollection;
+      readonly polygonIndex?: number;
+      readonly polygonId?: string;
+      readonly layerId?: string;
+      readonly vertices?: readonly GridPointInput[];
+      readonly visibleOnTable?: boolean;
+      readonly name?: string;
+    }
+  | {
+      readonly op: "remove_fog_polygon";
+      readonly collection: FogPolygonCollection;
+      readonly polygonIndex?: number;
+      readonly polygonId?: string;
+      readonly layerId?: string;
+    }
+  | {
+      readonly op: "add_wall";
+      readonly vertices: readonly GridPointInput[];
+      readonly visibleOnTable?: boolean;
+      readonly layerId?: string;
+      readonly index?: number;
+      readonly id?: string;
+      readonly name?: string;
+    }
+  | {
+      readonly op: "update_wall";
+      readonly wallIndex?: number;
+      readonly wallId?: string;
+      readonly layerId?: string;
+      readonly vertices?: readonly GridPointInput[];
+      readonly visibleOnTable?: boolean;
+      readonly name?: string;
+    }
+  | {
+      readonly op: "remove_wall";
+      readonly wallIndex?: number;
+      readonly wallId?: string;
+      readonly layerId?: string;
+    }
+  | ({
+      readonly op: "add_light";
+      readonly layerId?: string;
+      readonly index?: number;
+      readonly id?: string;
+      readonly name?: string;
+    } & LightInput)
+  | {
+      readonly op: "update_light";
+      readonly lightIndex?: number;
+      readonly lightId?: string;
+      readonly layerId?: string;
+      readonly position?: GridPointInput;
+      readonly brightLightDistance?: number;
+      readonly dimLightDistance?: number;
+      readonly color?: RgbaColorInput;
+      readonly name?: string;
+    }
+  | {
+      readonly op: "remove_light";
+      readonly lightIndex?: number;
+      readonly lightId?: string;
+      readonly layerId?: string;
+    }
+  | ({
+      readonly op: "add_effect";
+      readonly layerId?: string;
+      readonly index?: number;
+    } & EffectInput)
+  | ({
+      readonly op: "update_effect";
+      readonly effectId: string;
+      readonly layerId?: string;
+    } & UpdateEffectInput)
+  | {
+      readonly op: "remove_effect";
+      readonly effectId: string;
+      readonly layerId?: string;
+    }
+  | {
+      readonly op: "update_scene_asset";
+      readonly assetId: string;
+      readonly x?: number;
+      readonly y?: number;
+      readonly width?: number;
+      readonly height?: number;
+      readonly rotation?: number;
+      readonly visible?: boolean;
+    }
+  | { readonly op: "remove_scene_asset"; readonly assetId: string }
+  | {
+      readonly op: "update_layer";
+      readonly layerId: string;
+      readonly name?: string;
+      readonly visible?: boolean;
+    }
+  | {
+      readonly op: "move_layer";
+      readonly layerId: string;
+      readonly position: "top" | "bottom" | "above" | "below";
+      readonly relativeLayerId?: string;
+    };
+
+export class SceneOperationError extends Error {
+  constructor(
+    readonly index: number,
+    readonly operation: string,
+    readonly operationResults: readonly unknown[],
+    message: string
+  ) {
+    super(`Operation ${index} (${operation}) failed: ${message}`);
+    this.name = "SceneOperationError";
+  }
+}
+
+export async function applyCloudSceneOperations(input: {
+  readonly store: CloudBlobStore;
+  readonly userId: string;
+  readonly sceneKey: string;
+  readonly operations: readonly SceneBatchOperation[];
+  readonly expectedVersion?: number;
+  readonly dryRun?: boolean;
+  readonly includeScene?: boolean;
+  readonly idempotencyKey?: string;
+}): Promise<Record<string, unknown>> {
+  const { store, userId, sceneKey, operations } = input;
+  if (!Array.isArray(operations) || operations.length === 0) {
+    throw new Error("Provide at least one operation");
+  }
+  const dryRun = input.dryRun ?? false;
+  const idempotencyKey = input.idempotencyKey?.trim();
+  if (idempotencyKey !== undefined && (idempotencyKey.length === 0 || idempotencyKey.length > 200)) {
+    throw new Error("idempotencyKey must be 1-200 characters");
+  }
+  const idempotencyPath = idempotencyKey
+    ? mcpIdempotencyPath(userId, createHash("sha256").update(`${sceneKey}:${idempotencyKey}`).digest("hex"))
+    : null;
+  if (idempotencyPath && !dryRun) {
+    const stored = await store.getJson<Record<string, unknown>>(idempotencyPath);
+    if (stored) {
+      return {
+        ...stored,
+        replayed: true,
+        ...(input.includeScene ? { scene: await getCloudSceneState(store, userId, sceneKey) } : {}),
+      };
+    }
+  }
+  const loaded = await loadCloudScene(store, userId, sceneKey);
+  const { manifest: initialManifest, scene: initialScene } = loaded;
+  const campaignId = initialManifest.campaign.id;
+  if (input.expectedVersion !== undefined) {
+    if (!Number.isInteger(input.expectedVersion)) throw new Error("expectedVersion must be an integer");
+    if (input.expectedVersion !== initialScene.version) {
+      throw new Error(
+        `Scene version conflict: expected ${input.expectedVersion}, but current version is ${initialScene.version}. Reload get_scene and retry.`
+      );
+    }
+  }
+  const initialScenePath = campaignScenePath(userId, campaignId, sceneIdFromKey(campaignId, sceneKey));
+  const initialSceneBlob = await store.getBytes(initialScenePath);
+  if (!initialSceneBlob) throw new Error("This scene is not stored in the cloud");
+
+  const staged = new StagedCloudBlobStore(store);
+  const results: Record<string, unknown>[] = [];
+  let finalState: CloudSceneState | null = null;
+  for (const [index, operation] of operations.entries()) {
+    try {
+      const { scene, result } = await applyBatchOperation({
+        store: staged,
+        userId,
+        sceneKey,
+        operation,
+      });
+      finalState = scene;
+      results.push({
+        index,
+        op: operation.op,
+        ok: true,
+        version: scene.version,
+        ...result,
+      });
+    } catch (error) {
+      throw new SceneOperationError(
+        index,
+        operation.op,
+        results,
+        error instanceof Error ? error.message : String(error)
+      );
+    }
+  }
+  if (!finalState) throw new Error("No operations were applied");
+  const stagedState = finalState;
+  if (!dryRun) {
+    const finalManifest = await getUserCloudCampaignManifest(staged, userId, campaignId);
+    if (!finalManifest) throw new Error("Campaign manifest is missing after applying operations");
+    const finalSceneBlob = await staged.getBytes(initialScenePath);
+    if (!finalSceneBlob) throw new Error("Scene is missing after applying operations");
+    await store.putBytes(initialScenePath, finalSceneBlob.bytes, "application/octet-stream");
+    try {
+      await saveUserCloudCampaignManifest(store, userId, campaignId, finalManifest, {
+        expectedUpdatedAt: initialManifest.updatedAt,
+      });
+    } catch (error) {
+      await store.putBytes(initialScenePath, initialSceneBlob.bytes, initialSceneBlob.contentType).catch(() => undefined);
+      throw error;
+    }
+  }
+  const response: Record<string, unknown> = {
+    ok: true,
+    dryRun,
+    sceneKey,
+    previousVersion: initialScene.version,
+    version: stagedState.version,
+    operationCount: operations.length,
+    results,
+    ...(idempotencyKey ? { idempotencyKey } : {}),
+    ...(input.includeScene ? { scene: stagedState } : {}),
+  };
+  if (idempotencyPath && !dryRun) {
+    const storedResponse = { ...response };
+    delete storedResponse.scene;
+    await store.putBytes(
+      idempotencyPath,
+      new TextEncoder().encode(JSON.stringify(storedResponse)),
+      "application/json",
+      { ttlDays: 1 }
+    );
+  }
+  return response;
+}
+
+async function applyBatchOperation(input: {
+  readonly store: CloudBlobStore;
+  readonly userId: string;
+  readonly sceneKey: string;
+  readonly operation: SceneBatchOperation;
+}): Promise<{ readonly scene: CloudSceneState; readonly result: Record<string, unknown> }> {
+  const { store, userId, sceneKey, operation } = input;
+  const base = { store, userId, sceneKey };
+  switch (operation.op) {
+    case "add_fog_polygon":
+      return reducerResult(await addCloudSceneFogPolygon({
+        ...base,
+        collection: operation.collection,
+        vertices: operation.vertices,
+        visibleOnTable: operation.visibleOnTable,
+        layerId: operation.layerId,
+        index: operation.index,
+        id: operation.id,
+        name: operation.name,
+      }));
+    case "update_fog_polygon":
+      return reducerResult(await updateCloudSceneFogPolygon({
+        ...base,
+        collection: operation.collection,
+        polygonIndex: operation.polygonIndex,
+        polygonId: operation.polygonId,
+        layerId: operation.layerId,
+        vertices: operation.vertices,
+        visibleOnTable: operation.visibleOnTable,
+        name: operation.name,
+      }));
+    case "remove_fog_polygon":
+      return reducerResult(await removeCloudSceneFogPolygon({
+        ...base,
+        collection: operation.collection,
+        polygonIndex: operation.polygonIndex,
+        polygonId: operation.polygonId,
+        layerId: operation.layerId,
+      }));
+    case "add_wall":
+      return reducerResult(await addCloudSceneWall({
+        ...base,
+        vertices: operation.vertices,
+        visibleOnTable: operation.visibleOnTable,
+        layerId: operation.layerId,
+        index: operation.index,
+        id: operation.id,
+        name: operation.name,
+      }));
+    case "update_wall":
+      return reducerResult(await updateCloudSceneWall({
+        ...base,
+        wallIndex: operation.wallIndex,
+        wallId: operation.wallId,
+        layerId: operation.layerId,
+        vertices: operation.vertices,
+        visibleOnTable: operation.visibleOnTable,
+        name: operation.name,
+      }));
+    case "remove_wall":
+      return reducerResult(await removeCloudSceneWall({
+        ...base,
+        wallIndex: operation.wallIndex,
+        wallId: operation.wallId,
+        layerId: operation.layerId,
+      }));
+    case "add_light":
+      return reducerResult(await addCloudSceneLight({
+        ...base,
+        light: {
+          position: operation.position,
+          brightLightDistance: operation.brightLightDistance,
+          dimLightDistance: operation.dimLightDistance,
+          color: operation.color,
+        },
+        layerId: operation.layerId,
+        index: operation.index,
+        id: operation.id,
+        name: operation.name,
+      }));
+    case "update_light":
+      return reducerResult(await updateCloudSceneLight({
+        ...base,
+        lightIndex: operation.lightIndex,
+        lightId: operation.lightId,
+        layerId: operation.layerId,
+        position: operation.position,
+        brightLightDistance: operation.brightLightDistance,
+        dimLightDistance: operation.dimLightDistance,
+        color: operation.color,
+        name: operation.name,
+      }));
+    case "remove_light":
+      return reducerResult(await removeCloudSceneLight({
+        ...base,
+        lightIndex: operation.lightIndex,
+        lightId: operation.lightId,
+        layerId: operation.layerId,
+      }));
+    case "add_effect":
+      return reducerResult(await addCloudSceneEffect({
+        ...base,
+        layerId: operation.layerId,
+        index: operation.index,
+        effect: {
+          kind: operation.kind,
+          vertices: operation.vertices,
+          name: operation.name,
+          visible: operation.visible,
+          color: operation.color,
+          opacity: operation.opacity,
+          seed: operation.seed,
+          density: operation.density,
+          speed: operation.speed,
+          dropSize: operation.dropSize,
+          particleSize: operation.particleSize,
+          coverage: operation.coverage,
+          scale: operation.scale,
+          turbulence: operation.turbulence,
+          width: operation.width,
+          intensity: operation.intensity,
+        },
+      }));
+    case "update_effect":
+      return reducerResult(await updateCloudSceneEffect({
+        ...base,
+        effectId: operation.effectId,
+        layerId: operation.layerId,
+        update: {
+          vertices: operation.vertices,
+          name: operation.name,
+          visible: operation.visible,
+          color: operation.color,
+          opacity: operation.opacity,
+          seed: operation.seed,
+          density: operation.density,
+          speed: operation.speed,
+          dropSize: operation.dropSize,
+          particleSize: operation.particleSize,
+          coverage: operation.coverage,
+          scale: operation.scale,
+          turbulence: operation.turbulence,
+          width: operation.width,
+          intensity: operation.intensity,
+        },
+      }));
+    case "remove_effect":
+      return reducerResult(await removeCloudSceneEffect({
+        ...base,
+        effectId: operation.effectId,
+        layerId: operation.layerId,
+      }));
+    case "update_scene_asset":
+      return reducerResult(await updateCloudSceneAssetTransform({
+        ...base,
+        assetId: operation.assetId,
+        x: operation.x,
+        y: operation.y,
+        width: operation.width,
+        height: operation.height,
+        rotation: operation.rotation,
+        visible: operation.visible,
+      }));
+    case "remove_scene_asset":
+      return reducerResult(await removeCloudSceneAsset({ ...base, assetId: operation.assetId }));
+    case "update_layer":
+      return reducerResult(await updateCloudSceneLayer({
+        ...base,
+        layerId: operation.layerId,
+        name: operation.name,
+        visible: operation.visible,
+      }));
+    case "move_layer":
+      return reducerResult(await moveCloudSceneLayer({
+        ...base,
+        layerId: operation.layerId,
+        position: operation.position,
+        relativeLayerId: operation.relativeLayerId,
+      }));
+  }
+}
+
+function reducerResult<T extends { readonly scene: CloudSceneState }>(value: T): {
+  readonly scene: CloudSceneState;
+  readonly result: Record<string, unknown>;
+} {
+  const { scene, ...result } = value;
+  return { scene, result: result as Record<string, unknown> };
+}
+
+class StagedCloudBlobStore implements CloudBlobStore {
+  private readonly writes = new Map<string, { readonly bytes: Uint8Array; readonly contentType: string }>();
+  private readonly deleted = new Set<string>();
+  private readonly listCache = new Map<string, readonly CloudBlobEntry[]>();
+
+  constructor(private readonly base: CloudBlobStore) {}
+
+  async putBytes(pathname: string, bytes: Uint8Array, contentType: string): Promise<void> {
+    this.writes.set(pathname, { bytes: Uint8Array.from(bytes), contentType });
+    this.deleted.delete(pathname);
+  }
+
+  async putJson(pathname: string, value: unknown): Promise<void> {
+    await this.putBytes(pathname, new TextEncoder().encode(JSON.stringify(value)), "application/json");
+  }
+
+  async getBytes(pathname: string): Promise<{ readonly bytes: Uint8Array; readonly contentType: string } | null> {
+    const write = this.writes.get(pathname);
+    if (write) return { bytes: Uint8Array.from(write.bytes), contentType: write.contentType };
+    if (this.deleted.has(pathname)) return null;
+    return this.base.getBytes(pathname);
+  }
+
+  async getJson<T>(pathname: string): Promise<T | null> {
+    const blob = await this.getBytes(pathname);
+    return blob ? JSON.parse(new TextDecoder().decode(blob.bytes)) as T : null;
+  }
+
+  async list(prefix: string): Promise<readonly CloudBlobEntry[]> {
+    let cached = this.listCache.get(prefix);
+    if (!cached) {
+      cached = await this.base.list(prefix);
+      this.listCache.set(prefix, cached);
+    }
+    const entries = new Map(cached.map((entry) => [entry.pathname, entry]));
+    for (const pathname of this.deleted) entries.delete(pathname);
+    for (const [pathname, write] of this.writes) {
+      if (pathname.startsWith(prefix)) entries.set(pathname, { pathname, size: write.bytes.byteLength });
+    }
+    return [...entries.values()].sort((a, b) => a.pathname.localeCompare(b.pathname));
+  }
+
+  async delete(pathnames: readonly string[]): Promise<void> {
+    for (const pathname of pathnames) {
+      this.writes.delete(pathname);
+      this.deleted.add(pathname);
+    }
+  }
+}
+
+function findLastLayerIndex(scene: V1Scene, predicate: (layer: V1Layer) => boolean): number {
+  for (let index = scene.layers.length - 1; index >= 0; index -= 1) {
+    if (predicate(scene.layers[index]!)) return index;
+  }
+  return -1;
+}
+
 function ensureFogLayer(scene: V1Scene, requestedLayerId: string | undefined): {
   readonly scene: V1Scene;
   readonly layerIndex: number;
@@ -561,7 +1270,7 @@ function ensureFogLayer(scene: V1Scene, requestedLayerId: string | undefined): {
     const layer = scene.layers[layerIndex]!.fogLayer!;
     return { scene, layerIndex, layer };
   }
-  const existingIndex = scene.layers.findIndex((candidate) => candidate.fogLayer !== undefined);
+  const existingIndex = findLastLayerIndex(scene, (layer) => layer.fogLayer !== undefined);
   if (existingIndex >= 0) {
     return { scene, layerIndex: existingIndex, layer: scene.layers[existingIndex]!.fogLayer! };
   }
@@ -593,7 +1302,7 @@ function ensureEffectsLayer(scene: V1Scene, requestedLayerId: string | undefined
     const layer = scene.layers[layerIndex]!.effectsLayer!;
     return { scene, layerIndex, layer };
   }
-  const existingIndex = scene.layers.findIndex((candidate) => candidate.effectsLayer !== undefined);
+  const existingIndex = findLastLayerIndex(scene, (layer) => layer.effectsLayer !== undefined);
   if (existingIndex >= 0) {
     return { scene, layerIndex: existingIndex, layer: scene.layers[existingIndex]!.effectsLayer! };
   }
@@ -604,9 +1313,20 @@ function ensureEffectsLayer(scene: V1Scene, requestedLayerId: string | undefined
     type: 3,
     effects: [],
   };
+  // New effects layers default beneath the lowest fog layer so fog occludes them
+  // (fog-aware atmosphere by default). Move above fog layers for global weather.
+  const firstFogIndex = scene.layers.findIndex((candidate) => candidate.fogLayer !== undefined);
+  const insertIndex = firstFogIndex >= 0 ? firstFogIndex : scene.layers.length;
   return {
-    scene: { ...scene, layers: [...scene.layers, { effectsLayer: effects }] },
-    layerIndex: scene.layers.length,
+    scene: {
+      ...scene,
+      layers: [
+        ...scene.layers.slice(0, insertIndex),
+        { effectsLayer: effects },
+        ...scene.layers.slice(insertIndex),
+      ],
+    },
+    layerIndex: insertIndex,
     layer: effects,
   };
 }
@@ -664,6 +1384,8 @@ function lightStateFor(layerId: string, index: number, light: V1LightSource): Cl
   const dim = light.dimLightDistance;
   return {
     index,
+    id: light.id ?? null,
+    name: light.name ?? null,
     layerId,
     position: copyVector(light.position ?? { x: 0, y: 0 }),
     brightLightDistance: bright,
@@ -895,6 +1617,61 @@ function normalizeName(value: string, subject: string): string {
   if (!trimmed) throw new Error(`${subject} name is required`);
   if (trimmed.length > 120) throw new Error(`${subject} name must be 120 characters or fewer`);
   return trimmed;
+}
+
+function normalizeOptionalEntityName(value: string | undefined, subject: string): string | undefined {
+  if (value === undefined) return undefined;
+  if (typeof value !== "string") throw new Error(`${subject} name must be a string`);
+  const trimmed = value.trim();
+  if (!trimmed) return undefined;
+  if (trimmed.length > 120) throw new Error(`${subject} name must be 120 characters or fewer`);
+  return trimmed;
+}
+
+function normalizeEntityId(value: string | undefined, existingIds: ReadonlySet<string>, subject: string): string {
+  if (value === undefined) return randomUUID();
+  if (typeof value !== "string") throw new Error(`${subject} id must be a string`);
+  const trimmed = value.trim();
+  if (!trimmed || trimmed.length > 128 || !/^[A-Za-z0-9][A-Za-z0-9._:-]*$/.test(trimmed)) {
+    throw new Error(`${subject} id must be 1-128 letters, digits, '.', '_', ':', or '-' and start with a letter or digit`);
+  }
+  if (existingIds.has(trimmed)) throw new Error(`${subject} id '${trimmed}' is already used in this scene`);
+  return trimmed;
+}
+
+function collectSceneEntityIds(scene: V1Scene): Set<string> {
+  const ids = new Set<string>();
+  for (const layer of scene.layers) {
+    if (layer.fogLayer) {
+      for (const polygon of [
+        ...layer.fogLayer.fogPolygons,
+        ...layer.fogLayer.fogClearPolygons,
+        ...layer.fogLayer.obstructionPolygons,
+      ]) {
+        if (polygon.id) ids.add(polygon.id);
+      }
+      for (const light of layer.fogLayer.lightSources) {
+        if (light.id) ids.add(light.id);
+      }
+    }
+  }
+  return ids;
+}
+
+function locateCollectionIndex(input: {
+  readonly layerId: string;
+  readonly index?: number;
+  readonly id?: string;
+  readonly label: string;
+  readonly items: readonly { readonly id?: string }[];
+}): number {
+  if (input.id !== undefined) {
+    const index = input.items.findIndex((item) => item.id === input.id);
+    if (index < 0) throw new Error(`Unknown ${input.label} id '${input.id}' in layer '${input.layerId}'`);
+    return index;
+  }
+  if (input.index === undefined) throw new Error(`Provide ${input.label}Id or ${input.label} index`);
+  return requireCollectionIndex(input.index, input.items.length, input.label);
 }
 
 function validateSeed(value: number): number {

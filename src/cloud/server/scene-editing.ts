@@ -33,7 +33,7 @@ import {
   saveUserCloudCampaignManifest,
 } from "./campaigns";
 
-export const MAX_TOOL_IMAGE_BYTES = 20 * 1024 * 1024;
+export const MAX_TOOL_IMAGE_BYTES = 50 * 1024 * 1024;
 const MAX_TOOL_BASE64_IMAGE_BYTES = 3 * 1024 * 1024;
 const IMAGE_MEDIA_TYPES: Record<string, string> = {
   png: "image/png",
@@ -80,6 +80,7 @@ export interface CloudSceneState {
     readonly visible: boolean;
     readonly intrinsicSize: { readonly width: number; readonly height: number } | null;
     readonly transform: V1Asset["transform"] | null;
+    readonly pixelsPerGrid: { readonly x: number; readonly y: number } | null;
     readonly calibration: V1Asset["calibration"] | null;
     readonly volume: V1Asset["volume"] | null;
   }[];
@@ -87,6 +88,8 @@ export interface CloudSceneState {
 
 export interface CloudPolygonState {
   readonly index: number;
+  readonly id: string | null;
+  readonly name: string | null;
   readonly layerId: string;
   readonly vertices: readonly { readonly x: number; readonly y: number }[];
   readonly visibleOnTable: boolean;
@@ -94,6 +97,8 @@ export interface CloudPolygonState {
 
 export interface CloudLightState {
   readonly index: number;
+  readonly id: string | null;
+  readonly name: string | null;
   readonly layerId: string;
   readonly position: { readonly x: number; readonly y: number };
   readonly brightLightDistance: number;
@@ -174,6 +179,14 @@ export async function resolveToolImage(input: {
   if (bytes.byteLength > MAX_TOOL_IMAGE_BYTES) {
     throw new Error(`Image is too large; the maximum size is ${Math.floor(MAX_TOOL_IMAGE_BYTES / 1024 / 1024)} MB`);
   }
+  return decodeToolImageBytes(bytes, inputMediaType);
+}
+
+export async function decodeToolImageBytes(bytes: Uint8Array, mediaType?: string): Promise<DecodedToolImage> {
+  if (bytes.byteLength === 0) throw new Error("The image is empty");
+  if (bytes.byteLength > MAX_TOOL_IMAGE_BYTES) {
+    throw new Error(`Image is too large; the maximum size is ${Math.floor(MAX_TOOL_IMAGE_BYTES / 1024 / 1024)} MB`);
+  }
   let metadata: Metadata;
   try {
     metadata = await sharp(Buffer.from(bytes), { failOn: "none" }).metadata();
@@ -187,7 +200,7 @@ export async function resolveToolImage(input: {
   const width = metadata.orientation && metadata.orientation >= 5 ? metadata.height : metadata.width;
   const height = metadata.orientation && metadata.orientation >= 5 ? metadata.width : metadata.height;
   if (!width || !height || width < 1 || height < 1) throw new Error("The image has invalid dimensions");
-  const declared = inputMediaType?.split(";", 1)[0]?.trim().toLowerCase();
+  const declared = mediaType?.split(";", 1)[0]?.trim().toLowerCase();
   if (declared && declared !== "application/octet-stream" && !declared.startsWith("image/")) {
     throw new Error("mediaType must be an image media type");
   }
@@ -200,6 +213,14 @@ export async function getCloudSceneState(
   sceneKey: string
 ): Promise<CloudSceneState> {
   const { manifest, sceneEntry, scene } = await loadCloudScene(store, userId, sceneKey);
+  return buildCloudSceneState(manifest, sceneEntry, scene);
+}
+
+export function buildCloudSceneState(
+  manifest: CloudCampaignManifest,
+  sceneEntry: CloudSceneEntry,
+  scene: V1Scene
+): CloudSceneState {
   const visibility = sceneEntry.assetVisibility ?? {};
   const manifestAssets = new Map(manifest.assets.map((asset) => [asset.id, asset]));
   const table = scene.table;
@@ -251,6 +272,12 @@ export async function getCloudSceneState(
       visible: visibility[asset.id] ?? true,
       intrinsicSize: asset.size ?? null,
       transform: asset.transform ?? null,
+      pixelsPerGrid: asset.size && asset.transform
+        ? {
+            x: Math.round((asset.size.width / asset.transform.width) * 100) / 100,
+            y: Math.round((asset.size.height / asset.transform.height) * 100) / 100,
+          }
+        : null,
       calibration: asset.calibration ?? null,
       volume: asset.volume ?? null,
     }));
@@ -284,6 +311,8 @@ function fogLayerState(layer: V1FogLayer, index: number): CloudSceneLayerState {
   const polygonState = (polygons: readonly V1Polygon[]): CloudPolygonState[] =>
     polygons.map((polygon, polygonIndex) => ({
       index: polygonIndex,
+      id: polygon.id ?? null,
+      name: polygon.name ?? null,
       layerId: layer.id,
       vertices: polygon.verticies.map((vertex) => ({ x: vertex.x, y: vertex.y })),
       visibleOnTable: polygon.visibleOnTable,
@@ -302,6 +331,8 @@ function fogLayerState(layer: V1FogLayer, index: number): CloudSceneLayerState {
       const dim = light.dimLightDistance;
       return {
         index: lightIndex,
+        id: light.id ?? null,
+        name: light.name ?? null,
         layerId: layer.id,
         position: { x: light.position?.x ?? 0, y: light.position?.y ?? 0 },
         brightLightDistance: bright,
@@ -448,6 +479,174 @@ export async function addCloudSceneAsset(input: {
     await persistCloudSceneMutation(store, userId, manifest, nextScene, nextVisibility, [assetEntry]);
   } catch (error) {
     await store.delete([assetPath]);
+    throw error;
+  }
+  return {
+    scene: await getCloudSceneState(store, userId, sceneKey),
+    assetId,
+    layerId: layered.layerId,
+    transform,
+  };
+}
+
+export interface CloudCampaignAssetSummary {
+  readonly id: string;
+  readonly name: string;
+  readonly contentType: string;
+  readonly size: number;
+  readonly image: boolean;
+}
+
+export async function listCloudCampaignAssets(input: {
+  readonly store: CloudBlobStore;
+  readonly userId: string;
+  readonly campaignId: string;
+  readonly query?: string;
+}): Promise<{ readonly campaignId: string; readonly campaignName: string; readonly assets: readonly CloudCampaignAssetSummary[] }> {
+  if (!isSafeCloudId(input.campaignId)) throw new Error("Invalid campaign id");
+  const manifest = await getUserCloudCampaignManifest(input.store, input.userId, input.campaignId);
+  if (!manifest) throw new Error("This campaign is not stored in the cloud");
+  const query = input.query?.trim().toLowerCase();
+  const assets = manifest.assets
+    .map((asset) => ({
+      id: asset.id,
+      name: asset.name ?? asset.id.split("/").at(-1) ?? "Asset",
+      contentType: asset.contentType,
+      size: asset.size,
+      image: asset.contentType.startsWith("image/"),
+    }))
+    .filter((asset) => !query || asset.name.toLowerCase().includes(query) || asset.id.toLowerCase().includes(query))
+    .sort((a, b) => a.name.localeCompare(b.name));
+  return { campaignId: manifest.campaign.id, campaignName: manifest.campaign.name, assets };
+}
+
+export async function addCloudSceneAssetFromLibrary(input: {
+  readonly store: CloudBlobStore;
+  readonly userId: string;
+  readonly sceneKey: string;
+  readonly reuseAssetId: string;
+  readonly name?: string;
+  readonly layerId?: string;
+  readonly x?: number;
+  readonly y?: number;
+  readonly width?: number;
+  readonly height?: number;
+  readonly rotation?: number;
+}): Promise<{ readonly scene: CloudSceneState; readonly assetId: string; readonly layerId: string; readonly transform: NonNullable<V1Asset["transform"]>; readonly reused: true }> {
+  const { store, userId, sceneKey, reuseAssetId } = input;
+  const { manifest, sceneEntry, scene } = await loadCloudScene(store, userId, sceneKey);
+  const campaignId = manifest.campaign.id;
+  const entry = manifest.assets.find((asset) => asset.id === reuseAssetId);
+  if (!entry) throw new Error(`Unknown campaign asset '${reuseAssetId}'`);
+  if (!entry.contentType.startsWith("image/")) throw new Error("Only image assets can be added to a scene with this tool");
+  if (findAsset(scene, reuseAssetId)) throw new Error(`Asset '${reuseAssetId}' is already in this scene`);
+  const blob = await store.getBytes(campaignAssetPath(userId, campaignId, entry.key));
+  if (!blob) throw new Error("The selected campaign asset is missing from cloud storage");
+  const image = await decodeToolImageBytes(blob.bytes, entry.contentType);
+  const result = await addStoredCloudSceneAsset({
+    store,
+    userId,
+    sceneKey,
+    manifest,
+    sceneEntry,
+    scene,
+    assetId: entry.id,
+    image,
+    name: input.name ?? entry.name ?? "Image asset",
+    layerId: input.layerId,
+    placement: input,
+    addManifestEntry: false,
+    deleteAssetOnFailure: false,
+  });
+  return { ...result, reused: true };
+}
+
+export async function addCloudSceneAssetFromUpload(input: {
+  readonly store: CloudBlobStore;
+  readonly userId: string;
+  readonly sceneKey: string;
+  readonly assetId: string;
+  readonly image: DecodedToolImage;
+  readonly name?: string;
+  readonly layerId?: string;
+  readonly x?: number;
+  readonly y?: number;
+  readonly width?: number;
+  readonly height?: number;
+  readonly rotation?: number;
+}): Promise<{ readonly scene: CloudSceneState; readonly assetId: string; readonly layerId: string; readonly transform: NonNullable<V1Asset["transform"]> }> {
+  const { store, userId, sceneKey } = input;
+  const { manifest, sceneEntry, scene } = await loadCloudScene(store, userId, sceneKey);
+  if (manifest.assets.some((asset) => asset.id === input.assetId) || findAsset(scene, input.assetId)) {
+    throw new Error(`Asset '${input.assetId}' already exists`);
+  }
+  return addStoredCloudSceneAsset({
+    store,
+    userId,
+    sceneKey,
+    manifest,
+    sceneEntry,
+    scene,
+    assetId: input.assetId,
+    image: input.image,
+    name: input.name ?? "Image asset",
+    layerId: input.layerId,
+    placement: input,
+    addManifestEntry: true,
+    deleteAssetOnFailure: true,
+  });
+}
+
+async function addStoredCloudSceneAsset(input: {
+  readonly store: CloudBlobStore;
+  readonly userId: string;
+  readonly sceneKey: string;
+  readonly manifest: CloudCampaignManifest;
+  readonly sceneEntry: CloudSceneEntry;
+  readonly scene: V1Scene;
+  readonly assetId: string;
+  readonly image: DecodedToolImage;
+  readonly name: string;
+  readonly layerId?: string;
+  readonly placement: { readonly x?: number; readonly y?: number; readonly width?: number; readonly height?: number; readonly rotation?: number };
+  readonly addManifestEntry: boolean;
+  readonly deleteAssetOnFailure: boolean;
+}): Promise<{ readonly scene: CloudSceneState; readonly assetId: string; readonly layerId: string; readonly transform: NonNullable<V1Asset["transform"]> }> {
+  const { store, userId, sceneKey, manifest, sceneEntry, scene, assetId, image } = input;
+  const campaignId = manifest.campaign.id;
+  const assetName = normalizeName(input.name, "Asset");
+  const transform = resolveAssetTransform(scene, image, input.placement);
+  const asset: V1Asset = {
+    id: assetId,
+    type: 0,
+    size: { width: image.width, height: image.height },
+    transform,
+  };
+  const layered = insertAsset(scene, asset, input.layerId);
+  const nextScene: V1Scene = { ...layered.scene, version: scene.version + 1 };
+  const assetKey = campaignAssetKey(assetId);
+  const assetPath = campaignAssetPath(userId, campaignId, assetKey);
+  const assetEntry: CloudAssetEntry = {
+    id: assetId,
+    key: assetKey,
+    contentType: image.contentType,
+    size: image.bytes.byteLength,
+    name: assetName,
+  };
+  const nextVisibility = sceneEntry.assetVisibility
+    ? { ...sceneEntry.assetVisibility, [assetId]: true }
+    : undefined;
+  try {
+    await persistCloudSceneMutation(
+      store,
+      userId,
+      manifest,
+      nextScene,
+      nextVisibility,
+      input.addManifestEntry ? [assetEntry] : []
+    );
+  } catch (error) {
+    if (input.deleteAssetOnFailure) await store.delete([assetPath]).catch(() => undefined);
     throw error;
   }
   return {
@@ -620,7 +819,8 @@ export async function persistCloudSceneMutation(
 }
 
 function insertAsset(scene: V1Scene, asset: V1Asset, requestedLayerId: string | undefined): { readonly scene: V1Scene; readonly layerId: string } {
-  const targetId = requestedLayerId ?? scene.layers.find((layer) => layer.assetLayer)?.assetLayer?.id;
+  const topAssetLayer = [...scene.layers].reverse().find((layer) => layer.assetLayer)?.assetLayer;
+  const targetId = requestedLayerId ?? topAssetLayer?.id;
   if (requestedLayerId && !scene.layers.some((layer) => layer.assetLayer?.id === requestedLayerId)) {
     throw new Error(`Unknown asset layer '${requestedLayerId}'`);
   }

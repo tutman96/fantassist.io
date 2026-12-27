@@ -30,12 +30,14 @@ message FogLayer {
   repeated LightSource lightSources = 6;
   message LightSource {
     Vector2d position = 1; float brightLightDistance = 2; float dimLightDistance = 3; Color color = 4;
+    string id = 5; string name = 6;
     message Color { uint32 r = 1; uint32 g = 2; uint32 b = 3; uint32 a = 4; }
   }
   repeated Polygon obstructionPolygons = 7; repeated Polygon fogPolygons = 8; repeated Polygon fogClearPolygons = 9;
   message Polygon {
     enum PolygonType { FOG = 0; FOG_CLEAR = 1; LIGHT_OBSTRUCTION = 2; }
     PolygonType type = 1; repeated Vector2d verticies = 2; bool visibleOnTable = 3;
+    string id = 4; string name = 5;
   }
 }
 message EffectsLayer {
@@ -221,7 +223,11 @@ function normalizeLayer(value: Record<string, unknown>) {
         const light = record(item) ?? {};
         const color = record(light.color);
         const position = record(light.position);
+        const id = string(light.id);
+        const name = string(light.name);
         return {
+          ...(id ? { id } : {}),
+          ...(name ? { name } : {}),
           ...(position ? { position: vector(position) } : {}),
           brightLightDistance: number(light.brightLightDistance),
           dimLightDistance: number(light.dimLightDistance),
@@ -291,7 +297,11 @@ function normalizeEffect(value: Record<string, unknown>) {
 function polygons(value: unknown) {
   return array(value).map((item) => {
     const polygon = record(item) ?? {};
+    const id = string(polygon.id);
+    const name = string(polygon.name);
     return {
+      ...(id ? { id } : {}),
+      ...(name ? { name } : {}),
       type: number(polygon.type),
       verticies: array(polygon.verticies).map((point) => vector(record(point) ?? {})),
       visibleOnTable: boolean(polygon.visibleOnTable),
