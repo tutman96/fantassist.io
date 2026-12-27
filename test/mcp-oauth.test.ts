@@ -9,7 +9,9 @@ import {
   createAuthorizationCode,
   exchangeAuthorizationCode,
   hashOAuthValue,
+  MCP_READ_SCOPE,
   MCP_SCOPE,
+  MCP_WRITE_SCOPE,
   mcpResourceUrl,
   OAuthError,
   protectedResourceMetadata,
@@ -67,7 +69,7 @@ test("MCP metadata advertises the protected resource and authorization server", 
   const resource = protectedResourceMetadata(ORIGIN);
   assert.equal(resource.resource, `${ORIGIN}/api/mcp`);
   assert.deepEqual(resource.authorization_servers, [ORIGIN]);
-  assert.deepEqual(resource.scopes_supported, [MCP_SCOPE]);
+  assert.deepEqual(resource.scopes_supported, [MCP_READ_SCOPE, MCP_WRITE_SCOPE]);
   const server = authorizationServerMetadata(ORIGIN);
   assert.equal(server.issuer, ORIGIN);
   assert.equal(server.authorization_endpoint, `${ORIGIN}/oauth/authorize`);
@@ -75,6 +77,29 @@ test("MCP metadata advertises the protected resource and authorization server", 
   assert.equal(server.registration_endpoint, `${ORIGIN}/api/oauth/register`);
   assert.equal(server.client_id_metadata_document_supported, true);
   assert.deepEqual(server.code_challenge_methods_supported, ["S256"]);
+});
+
+test("authorization requests grant read and/or write scopes with write implying read", async () => {
+  const store = new MemoryCloudBlobStore();
+  const registered = await registerPublicClient(store);
+  const request = (scope?: string) => validateAuthorizationRequest(store, {
+    response_type: "code",
+    client_id: registered.client_id,
+    redirect_uri: REDIRECT_URI,
+    code_challenge: hashOAuthValue("a".repeat(64)),
+    code_challenge_method: "S256",
+    ...(scope === undefined ? {} : { scope }),
+    resource: mcpResourceUrl(ORIGIN),
+  }, ORIGIN);
+
+  assert.equal((await request(undefined)).scope, `${MCP_READ_SCOPE} ${MCP_WRITE_SCOPE}`);
+  assert.equal((await request(MCP_READ_SCOPE)).scope, MCP_READ_SCOPE);
+  assert.equal((await request(MCP_WRITE_SCOPE)).scope, `${MCP_READ_SCOPE} ${MCP_WRITE_SCOPE}`);
+  assert.equal((await request(`${MCP_READ_SCOPE} ${MCP_WRITE_SCOPE}`)).scope, `${MCP_READ_SCOPE} ${MCP_WRITE_SCOPE}`);
+  await assert.rejects(
+    () => request("campaigns:admin"),
+    (error: unknown) => error instanceof OAuthError && error.error === "invalid_scope"
+  );
 });
 
 test("dynamic client registration supports public PKCE clients and enforces redirect rules", async () => {

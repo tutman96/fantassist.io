@@ -39,7 +39,9 @@ Fantassist uses an engine-owned scene model and a GPU renderer powered by [**vgp
 
 - Connect remote AI harnesses to `/api/mcp` using OAuth (passkey sign-in, no static API keys).
 - Supports Client ID Metadata Documents (CIMD) and Dynamic Client Registration for MCP clients.
-- Read-only tools: `list_campaigns` returns your cloud-synced campaigns and scenes; `get_scene_preview` renders a player-table PNG preview of a scene (default 1920×1080, optional resolution and grid visibility).
+- Read tools: `list_campaigns` returns your cloud-synced campaigns and scenes; `get_scene` inspects layers, images, and transforms; `get_scene_preview` renders a player-table PNG preview of a scene (default 1920×1080, optional resolution and grid visibility).
+- Editing tools (authorized with the `campaigns:write` scope): `create_scene` creates blank scenes, `add_scene_asset` uploads a generated image (base64/data URL or public HTTPS URL) into an asset layer with table-grid position/size/rotation, and `update_scene_asset` moves/resizes/rotates existing images. MCP instructions coach image generators toward top-down orthographic tabletop images.
+- The editor polls synced campaigns for cloud changes and reloads updated scenes and new scenes automatically.
 - Connect OpenCode by adding the remote server and running the OAuth flow:
 
 ```json

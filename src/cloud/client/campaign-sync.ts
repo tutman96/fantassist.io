@@ -59,6 +59,11 @@ export async function syncCampaignToCloud(input: {
   for (const record of records) {
     const bytes = encodeV1Scene(record.scene);
     const existingScene = existingScenes.get(record.key);
+    if (existingScene && existingScene.version > record.scene.version) {
+      throw new Error(
+        `Scene '${existingScene.name}' has newer cloud changes (version ${existingScene.version}) than local version ${record.scene.version}. Pull the cloud changes before syncing.`
+      );
+    }
     if (!existingScene || existingScene.version !== record.scene.version || existingScene.size !== bytes.byteLength) {
       await transport.putScene(campaign.id, record.key, bytes);
     }
@@ -92,6 +97,7 @@ export async function syncCampaignToCloud(input: {
       key: campaignAssetKey(assetId),
       contentType,
       size: file.size,
+      ...(file.name.trim() ? { name: file.name.trim() } : {}),
     });
   }
 
@@ -135,7 +141,7 @@ export async function pullCampaignFromCloud(input: {
     const downloaded = await transport.fetchAsset(campaignId, asset.key);
     const file = new File(
       [Uint8Array.from(downloaded.bytes)],
-      cloudAssetFileName(asset.id, downloaded.contentType),
+      cloudAssetFileName(asset.id, downloaded.contentType, asset.name),
       { type: downloaded.contentType }
     );
     await repositories.putAsset(asset.id, file);
@@ -217,7 +223,7 @@ export async function pullSceneFromCloud(input: {
     const downloaded = await transport.fetchAsset(campaignId, assetEntry.key);
     const file = new File(
       [Uint8Array.from(downloaded.bytes)],
-      cloudAssetFileName(assetId, downloaded.contentType),
+      cloudAssetFileName(assetId, downloaded.contentType, assetEntry.name),
       { type: downloaded.contentType }
     );
     await repositories.putAsset(assetId, file);
@@ -261,9 +267,10 @@ function collectAssetIds(records: readonly V1SceneRecord[]): string[] {
   return ids;
 }
 
-function cloudAssetFileName(id: string, contentType: string): string {
-  const base = id.split("/").at(-1) || "asset";
-  if (/\.[a-z0-9]+$/i.test(base)) return base;
+function cloudAssetFileName(id: string, contentType: string, name?: string): string {
+  const rawBase = name?.trim() || id.split("/").at(-1) || "asset";
+  const base = rawBase.replace(/[\\/:*?"<>|\u0000-\u001f]/g, "_").slice(0, 120) || "asset";
+  if (/\.[a-z0-9]{1,8}$/i.test(base)) return base;
   const extension = contentType.split("/", 2)[1]?.split(/[;+]/, 1)[0]?.replace("jpeg", "jpg");
   return extension ? `${base}.${extension}` : base;
 }

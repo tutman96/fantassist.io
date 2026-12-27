@@ -9,8 +9,11 @@ import {
 } from "../contracts";
 import type { CloudBlobStore } from "./blob-store";
 
-export const MCP_SCOPE = "campaigns:read";
-export const MCP_SCOPE_DESCRIPTION = "List your cloud-synced Fantassist campaigns";
+export const MCP_READ_SCOPE = "campaigns:read";
+export const MCP_WRITE_SCOPE = "campaigns:write";
+export const MCP_SCOPES = [MCP_READ_SCOPE, MCP_WRITE_SCOPE] as const;
+export const MCP_SCOPE = MCP_READ_SCOPE;
+export const MCP_SCOPE_DESCRIPTION = "Read, preview, and edit cloud-synced Fantassist campaigns";
 export const OAUTH_CODE_TTL_MS = 5 * 60 * 1000;
 export const ACCESS_TOKEN_TTL_SECONDS = 60 * 60;
 export const REFRESH_TOKEN_TTL_SECONDS = 30 * 24 * 60 * 60;
@@ -106,7 +109,7 @@ export function protectedResourceMetadata(origin: string) {
     resource: mcpResourceUrl(base),
     resource_name: "Fantassist MCP",
     authorization_servers: [base],
-    scopes_supported: [MCP_SCOPE],
+    scopes_supported: [...MCP_SCOPES],
     bearer_methods_supported: ["header"],
   };
 }
@@ -123,7 +126,7 @@ export function authorizationServerMetadata(origin: string) {
     grant_types_supported: ["authorization_code", "refresh_token"],
     code_challenge_methods_supported: ["S256"],
     token_endpoint_auth_methods_supported: ["none", "client_secret_post", "client_secret_basic"],
-    scopes_supported: [MCP_SCOPE],
+    scopes_supported: [...MCP_SCOPES],
     client_id_metadata_document_supported: true,
     authorization_response_iss_parameter_supported: true,
   };
@@ -222,13 +225,23 @@ export async function validateAuthorizationRequest(
   if (requestedScope && requestedScope.length > 500) {
     throw new OAuthError("invalid_scope", "Requested scope is too long");
   }
+  const supportedScopes = new Set<string>(MCP_SCOPES);
+  const requestedScopes = requestedScope ? requestedScope.split(/\s+/).filter(Boolean) : [];
+  const selectedScopes = new Set(requestedScopes.length === 0
+    ? MCP_SCOPES
+    : requestedScopes.filter((scope) => supportedScopes.has(scope)));
+  if (selectedScopes.size === 0) {
+    throw new OAuthError("invalid_scope", `Requested scope is not supported; supported scopes are ${MCP_SCOPES.join(" ")}`);
+  }
+  if (selectedScopes.has(MCP_WRITE_SCOPE)) selectedScopes.add(MCP_READ_SCOPE);
+  const grantedScopes = MCP_SCOPES.filter((scope) => selectedScopes.has(scope));
   return {
     clientId: client.clientId,
     clientName: client.clientName,
     redirectUri,
     codeChallenge,
     codeChallengeMethod: "S256",
-    scope: MCP_SCOPE,
+    scope: grantedScopes.join(" "),
     resource: expectedResource,
     ...(raw.state ? { state: raw.state } : {}),
   };
@@ -358,7 +371,7 @@ export async function verifyMcpAccessToken(
     return null;
   }
   if (normalizeResource(record.resource) !== normalizeResource(mcpResourceUrl(origin))) return null;
-  if (!record.scope.split(/\s+/).includes(MCP_SCOPE)) return null;
+  if (!record.scope.split(/\s+/).includes(MCP_READ_SCOPE)) return null;
   return {
     userId: record.userId,
     clientId: record.clientId,

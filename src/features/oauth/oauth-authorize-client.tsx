@@ -16,6 +16,9 @@ export function OAuthAuthorizeClient({ request, params }: {
   const [error, setError] = useState<string | null>(null);
   const [redirecting, setRedirecting] = useState(false);
   const redirectHost = safeHost(request.redirectUri);
+  const grantedScopes = new Set(request.scope.split(/\s+/).filter(Boolean));
+  const canRead = grantedScopes.has("campaigns:read");
+  const canWrite = grantedScopes.has("campaigns:write");
 
   const run = async (action: "register" | "signin" | "approve" | "deny", work: () => Promise<void>) => {
     setBusy(action);
@@ -71,19 +74,36 @@ export function OAuthAuthorizeClient({ request, params }: {
               {request.clientName} wants to access your Fantassist cloud campaigns.
             </p>
 
-            <div className="mt-5 border border-violet-200/12 bg-black/20 p-4">
-              <div className="flex items-start gap-3">
-                <ShieldCheck className="mt-0.5 size-5 shrink-0 text-emerald-300/80" strokeWidth={1.5} aria-hidden="true" />
-                <div>
-                  <p className="font-heading text-lg text-amber-50">Read cloud campaigns</p>
-                  <p className="mt-1 text-xs leading-5 text-violet-100/55">
-                    Allows listing your cloud-synced campaigns, including campaign names, scene counts, scene names, and last updated times.
-                  </p>
-                  <p className="mt-2 inline-flex items-center gap-1.5 font-mono text-[9px] tracking-[0.1em] text-emerald-200/70 uppercase">
-                    <Check className="size-3" aria-hidden="true" /> Read-only · scene editing is not included
-                  </p>
+            <div className="mt-5 grid gap-3">
+              {canRead ? (
+                <div className="border border-violet-200/12 bg-black/20 p-4">
+                  <div className="flex items-start gap-3">
+                    <ShieldCheck className="mt-0.5 size-5 shrink-0 text-emerald-300/80" strokeWidth={1.5} aria-hidden="true" />
+                    <div>
+                      <p className="font-heading text-lg text-amber-50">Read campaigns and previews</p>
+                      <p className="mt-1 text-xs leading-5 text-violet-100/55">
+                        Allows listing your cloud-synced campaigns and rendering table previews of their scenes.
+                      </p>
+                    </div>
+                  </div>
                 </div>
-              </div>
+              ) : null}
+              {canWrite ? (
+                <div className="border border-violet-200/12 bg-black/20 p-4">
+                  <div className="flex items-start gap-3">
+                    <ShieldCheck className="mt-0.5 size-5 shrink-0 text-amber-200/80" strokeWidth={1.5} aria-hidden="true" />
+                    <div>
+                      <p className="font-heading text-lg text-amber-50">Edit scenes</p>
+                      <p className="mt-1 text-xs leading-5 text-violet-100/55">
+                        Allows creating scenes, adding uploaded images to asset layers, and changing image position, size, and rotation.
+                      </p>
+                    </div>
+                  </div>
+                </div>
+              ) : null}
+              <p className="inline-flex items-center gap-1.5 font-mono text-[9px] tracking-[0.1em] text-emerald-200/70 uppercase">
+                <Check className="size-3" aria-hidden="true" /> You can deny access at any time
+              </p>
             </div>
 
             <p className="mt-4 flex items-center gap-2 font-mono text-[9px] tracking-[0.12em] text-violet-200/45 uppercase">

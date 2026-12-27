@@ -42,6 +42,7 @@ interface EditorSceneContextValue {
   readonly error: string | null;
   getAssetFile(assetId: string): Promise<File | null>;
   reloadCatalog(): Promise<void>;
+  refreshActiveScene(): Promise<"unchanged" | "reloaded" | "conflict">;
   selectCampaign(id: string): Promise<void>;
   createCampaign(name: string): Promise<string>;
   renameCampaign(id: string, name: string): Promise<void>;
@@ -93,7 +94,7 @@ export function EditorSceneProvider({ children }: { readonly children: React.Rea
     setError(null);
   };
 
-  const hydrate = async (record: V1SceneRecord) => {
+  const hydrate = async (record: V1SceneRecord, options?: { readonly fitTable?: boolean }) => {
     const projected = projectV1Scene(record.scene);
     const [namedDocument, metadata] = await Promise.all([
       hydrateAssetDisplayNames(projected, (id) => repositories.getAsset(id)),
@@ -104,8 +105,28 @@ export function EditorSceneProvider({ children }: { readonly children: React.Rea
     activeRecord.current = record;
     savedEngineRevision.current = document.version;
     engine.replaceCommittedScene(document, document.version);
-    if (tableSession) tableSession.fitTable(document.table);
+    if (tableSession && options?.fitTable !== false) tableSession.fitTable(document.table);
     hydrating.current = false;
+  };
+
+  const refreshActiveScene = async (): Promise<"unchanged" | "reloaded" | "conflict"> => {
+    await saveQueue.current;
+    const current = activeRecord.current;
+    if (!current) return "unchanged";
+    const ownGeneration = generation.current;
+    const latest = await repositories.loadScene(current.key);
+    if (!latest || latest.scene.version <= current.scene.version) return "unchanged";
+    if (generation.current !== ownGeneration) return "unchanged";
+    if (engine.getSnapshot().revision > savedEngineRevision.current) {
+      setStatus("conflict");
+      setError("This scene changed in the cloud. Reload it before continuing.");
+      return "conflict";
+    }
+    const tableChanged = JSON.stringify(current.scene.table ?? null) !== JSON.stringify(latest.scene.table ?? null);
+    await hydrate(latest, { fitTable: tableChanged });
+    setStatus("saved");
+    setError(null);
+    return "reloaded";
   };
 
   const markMutated = () => setMutationSeq((current) => current + 1);
@@ -508,6 +529,7 @@ export function EditorSceneProvider({ children }: { readonly children: React.Rea
       error,
       getAssetFile,
       reloadCatalog,
+      refreshActiveScene,
       selectCampaign,
       createCampaign,
       renameCampaign,

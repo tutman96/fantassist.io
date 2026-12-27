@@ -1,0 +1,566 @@
+import { randomUUID } from "node:crypto";
+import { lookup } from "node:dns/promises";
+import { isIP } from "node:net";
+
+import sharp, { type Metadata } from "sharp";
+
+import {
+  campaignAssetKey,
+  campaignAssetPath,
+  campaignScenePath,
+  isSafeCloudId,
+  sceneIdFromKey,
+  type CloudAssetEntry,
+  type CloudCampaignManifest,
+  type CloudSceneEntry,
+} from "../contracts";
+import { DEFAULT_DISPLAY, getTableBounds } from "../../engine/table-camera";
+import { createBlankV1SceneRecord } from "../../persistence/v1/scene-lifecycle";
+import { decodeV1Scene, encodeV1Scene } from "../../persistence/v1/scene-codec";
+import type { V1Asset, V1AssetLayer, V1Scene } from "../../persistence/v1/types";
+import type { CloudBlobStore } from "./blob-store";
+import {
+  getUserCloudCampaignManifest,
+  getUserCloudScene,
+  putUserCloudScene,
+  saveUserCloudCampaignManifest,
+} from "./campaigns";
+
+export const MAX_TOOL_IMAGE_BYTES = 20 * 1024 * 1024;
+const MAX_TOOL_BASE64_IMAGE_BYTES = 3 * 1024 * 1024;
+const IMAGE_MEDIA_TYPES: Record<string, string> = {
+  png: "image/png",
+  jpeg: "image/jpeg",
+  webp: "image/webp",
+  gif: "image/gif",
+  avif: "image/avif",
+};
+
+export interface DecodedToolImage {
+  readonly bytes: Uint8Array;
+  readonly contentType: string;
+  readonly width: number;
+  readonly height: number;
+}
+
+export interface CloudSceneState {
+  readonly campaignId: string;
+  readonly campaignName: string;
+  readonly sceneKey: string;
+  readonly sceneName: string;
+  readonly version: number;
+  readonly table: {
+    readonly offset: { readonly x: number; readonly y: number };
+    readonly scale: number;
+    readonly displayGrid: boolean;
+  };
+  readonly layers: readonly {
+    readonly index: number;
+    readonly id: string;
+    readonly name: string;
+    readonly type: "assets" | "fog" | "effects";
+    readonly visible: boolean;
+    readonly assetIds?: readonly string[];
+  }[];
+  readonly assets: readonly {
+    readonly id: string;
+    readonly name: string;
+    readonly layerId: string;
+    readonly layerName: string;
+    readonly type: "image" | "video";
+    readonly visible: boolean;
+    readonly intrinsicSize: { readonly width: number; readonly height: number } | null;
+    readonly transform: V1Asset["transform"] | null;
+    readonly calibration: V1Asset["calibration"] | null;
+    readonly volume: V1Asset["volume"] | null;
+  }[];
+}
+
+export async function resolveToolImage(input: {
+  readonly imageBase64?: string;
+  readonly imageUrl?: string;
+  readonly mediaType?: string;
+}): Promise<DecodedToolImage> {
+  if (Boolean(input.imageBase64) === Boolean(input.imageUrl)) {
+    throw new Error("Provide exactly one of imageBase64 or imageUrl");
+  }
+  let bytes: Uint8Array;
+  let inputMediaType = input.mediaType?.trim().toLowerCase();
+  if (input.imageBase64) {
+    const dataUrl = /^data:([^;,]+)?(?:;base64)?,([\s\S]*)$/.exec(input.imageBase64.trim());
+    const encoded = dataUrl ? dataUrl[2]! : input.imageBase64.trim();
+    if (dataUrl?.[1]) inputMediaType ??= dataUrl[1].trim().toLowerCase();
+    bytes = new Uint8Array(Buffer.from(encoded.replace(/\s+/g, ""), "base64"));
+  } else {
+    bytes = await fetchImageUrl(input.imageUrl!.trim());
+  }
+  if (bytes.byteLength === 0) throw new Error("The image is empty");
+  if (input.imageBase64 && bytes.byteLength > MAX_TOOL_BASE64_IMAGE_BYTES) {
+    throw new Error(`Base64 images must be ${Math.floor(MAX_TOOL_BASE64_IMAGE_BYTES / 1024 / 1024)} MB or smaller; use imageUrl for larger images`);
+  }
+  if (bytes.byteLength > MAX_TOOL_IMAGE_BYTES) {
+    throw new Error(`Image is too large; the maximum size is ${Math.floor(MAX_TOOL_IMAGE_BYTES / 1024 / 1024)} MB`);
+  }
+  let metadata: Metadata;
+  try {
+    metadata = await sharp(Buffer.from(bytes), { failOn: "none" }).metadata();
+  } catch {
+    throw new Error("The provided data is not a readable image");
+  }
+  const format = metadata.format ? IMAGE_MEDIA_TYPES[metadata.format] : undefined;
+  if (!format) {
+    throw new Error("Unsupported image format; use PNG, JPEG, WebP, GIF, or AVIF");
+  }
+  const width = metadata.orientation && metadata.orientation >= 5 ? metadata.height : metadata.width;
+  const height = metadata.orientation && metadata.orientation >= 5 ? metadata.width : metadata.height;
+  if (!width || !height || width < 1 || height < 1) throw new Error("The image has invalid dimensions");
+  const declared = inputMediaType?.split(";", 1)[0]?.trim().toLowerCase();
+  if (declared && declared !== "application/octet-stream" && !declared.startsWith("image/")) {
+    throw new Error("mediaType must be an image media type");
+  }
+  return { bytes, contentType: format, width, height };
+}
+
+export async function getCloudSceneState(
+  store: CloudBlobStore,
+  userId: string,
+  sceneKey: string
+): Promise<CloudSceneState> {
+  const { manifest, sceneEntry, scene } = await loadScene(store, userId, sceneKey);
+  const visibility = sceneEntry.assetVisibility ?? {};
+  const manifestAssets = new Map(manifest.assets.map((asset) => [asset.id, asset]));
+  const table = scene.table;
+  const layers = scene.layers.map((layer, index) => {
+    if (layer.assetLayer) {
+      return {
+        index,
+        id: layer.assetLayer.id,
+        name: layer.assetLayer.name,
+        type: "assets" as const,
+        visible: layer.assetLayer.visible,
+        assetIds: Object.keys(layer.assetLayer.assets),
+      };
+    }
+    if (layer.fogLayer) {
+      return { index, id: layer.fogLayer.id, name: layer.fogLayer.name, type: "fog" as const, visible: layer.fogLayer.visible };
+    }
+    return {
+      index,
+      id: layer.effectsLayer?.id ?? `layer-${index}`,
+      name: layer.effectsLayer?.name ?? "Effects",
+      type: "effects" as const,
+      visible: layer.effectsLayer?.visible ?? true,
+    };
+  });
+  const assets = scene.layers.flatMap((layer) => {
+    const assetLayer = layer.assetLayer;
+    if (!assetLayer) return [];
+    return Object.values(assetLayer.assets).map((asset) => ({
+      id: asset.id,
+      name: manifestAssets.get(asset.id)?.name ?? asset.id.split("/").at(-1) ?? "Asset",
+      layerId: assetLayer.id,
+      layerName: assetLayer.name,
+      type: asset.type === 1 ? "video" as const : "image" as const,
+      visible: visibility[asset.id] ?? true,
+      intrinsicSize: asset.size ?? null,
+      transform: asset.transform ?? null,
+      calibration: asset.calibration ?? null,
+      volume: asset.volume ?? null,
+    }));
+  });
+  return {
+    campaignId: manifest.campaign.id,
+    campaignName: manifest.campaign.name,
+    sceneKey: sceneEntry.key,
+    sceneName: sceneEntry.name,
+    version: scene.version,
+    table: {
+      offset: { x: table?.offset?.x ?? 0, y: table?.offset?.y ?? 0 },
+      scale: table?.scale ?? 1,
+      displayGrid: table?.displayGrid ?? false,
+    },
+    layers,
+    assets,
+  };
+}
+
+export async function createCloudScene(input: {
+  readonly store: CloudBlobStore;
+  readonly userId: string;
+  readonly campaignId: string;
+  readonly name: string;
+}): Promise<CloudSceneState> {
+  const { store, userId, campaignId } = input;
+  if (!isSafeCloudId(campaignId)) throw new Error("Invalid campaign id");
+  const name = normalizeName(input.name, "Scene");
+  const manifest = await getUserCloudCampaignManifest(store, userId, campaignId);
+  if (!manifest) throw new Error("This campaign is not stored in the cloud. Mark it for cloud sync first.");
+  const record = createBlankV1SceneRecord(campaignId, name);
+  const scene = record.scene;
+  const sceneBytes = encodeV1Scene(scene);
+  const sceneId = sceneIdFromKey(campaignId, record.key);
+  await putUserCloudScene(store, userId, campaignId, record.key, sceneBytes);
+  const sceneEntry: CloudSceneEntry = {
+    key: record.key,
+    name: scene.name,
+    version: scene.version,
+    size: sceneBytes.byteLength,
+  };
+  try {
+    await saveUserCloudCampaignManifest(store, userId, campaignId, {
+      ...manifest,
+      updatedAt: new Date().toISOString(),
+      scenes: [...manifest.scenes, sceneEntry],
+    });
+  } catch (error) {
+    await store.delete([campaignScenePath(userId, campaignId, sceneId)]);
+    throw error;
+  }
+  return getCloudSceneState(store, userId, record.key);
+}
+
+export async function addCloudSceneAsset(input: {
+  readonly store: CloudBlobStore;
+  readonly userId: string;
+  readonly sceneKey: string;
+  readonly image: DecodedToolImage;
+  readonly name?: string;
+  readonly layerId?: string;
+  readonly x?: number;
+  readonly y?: number;
+  readonly width?: number;
+  readonly height?: number;
+  readonly rotation?: number;
+}): Promise<{ readonly scene: CloudSceneState; readonly assetId: string; readonly layerId: string; readonly transform: NonNullable<V1Asset["transform"]> }> {
+  const { store, userId, sceneKey, image } = input;
+  const { manifest, sceneEntry, scene } = await loadScene(store, userId, sceneKey);
+  const campaignId = manifest.campaign.id;
+  const assetId = `${campaignId}/${randomUUID()}`;
+  const assetName = normalizeName(input.name ?? "Image asset", "Asset");
+  const transform = resolveAssetTransform(scene, image, input);
+  const asset: V1Asset = {
+    id: assetId,
+    type: 0,
+    size: { width: image.width, height: image.height },
+    transform,
+  };
+  const layered = insertAsset(scene, asset, input.layerId);
+  const nextScene: V1Scene = { ...layered.scene, version: scene.version + 1 };
+  const assetKey = campaignAssetKey(assetId);
+  const assetPath = campaignAssetPath(userId, campaignId, assetKey);
+  await store.putBytes(assetPath, image.bytes, image.contentType);
+  const assetEntry: CloudAssetEntry = {
+    id: assetId,
+    key: assetKey,
+    contentType: image.contentType,
+    size: image.bytes.byteLength,
+    name: assetName,
+  };
+  const nextVisibility = sceneEntry.assetVisibility
+    ? { ...sceneEntry.assetVisibility, [assetId]: true }
+    : undefined;
+  try {
+    await persistSceneMutation(store, userId, manifest, nextScene, nextVisibility, [assetEntry]);
+  } catch (error) {
+    await store.delete([assetPath]);
+    throw error;
+  }
+  return {
+    scene: await getCloudSceneState(store, userId, sceneKey),
+    assetId,
+    layerId: layered.layerId,
+    transform,
+  };
+}
+
+export async function updateCloudSceneAssetTransform(input: {
+  readonly store: CloudBlobStore;
+  readonly userId: string;
+  readonly sceneKey: string;
+  readonly assetId: string;
+  readonly x?: number;
+  readonly y?: number;
+  readonly width?: number;
+  readonly height?: number;
+  readonly rotation?: number;
+}): Promise<{ readonly scene: CloudSceneState; readonly assetId: string; readonly transform: NonNullable<V1Asset["transform"]> }> {
+  const { store, userId, sceneKey, assetId } = input;
+  const { manifest, sceneEntry, scene } = await loadScene(store, userId, sceneKey);
+  const found = findAsset(scene, assetId);
+  if (!found) throw new Error(`Unknown asset '${assetId}' in this scene`);
+  if (found.asset.type !== 0 && found.asset.type !== 1) throw new Error("This asset cannot be transformed");
+  const current = found.asset.transform;
+  if (!current) throw new Error("This asset has no transform to update");
+  if (input.x === undefined && input.y === undefined && input.width === undefined
+    && input.height === undefined && input.rotation === undefined) {
+    throw new Error("Provide at least one of x, y, width, height, or rotation");
+  }
+  const transform = {
+    x: readFinite(input.x, current.x, "x"),
+    y: readFinite(input.y, current.y, "y"),
+    width: readPositive(input.width, current.width, "width"),
+    height: readPositive(input.height, current.height, "height"),
+    rotation: readFinite(input.rotation, current.rotation, "rotation"),
+  };
+  const nextScene: V1Scene = {
+    ...scene,
+    version: scene.version + 1,
+    layers: scene.layers.map((layer) => {
+      if (!layer.assetLayer || !layer.assetLayer.assets[assetId]) return layer;
+      return {
+        assetLayer: {
+          ...layer.assetLayer,
+          assets: {
+            ...layer.assetLayer.assets,
+            [assetId]: { ...layer.assetLayer.assets[assetId]!, transform },
+          },
+        },
+      };
+    }),
+  };
+  await persistSceneMutation(store, userId, manifest, nextScene, sceneEntry.assetVisibility, []);
+  return {
+    scene: await getCloudSceneState(store, userId, sceneKey),
+    assetId,
+    transform,
+  };
+}
+
+async function loadScene(store: CloudBlobStore, userId: string, sceneKey: string): Promise<{
+  readonly manifest: CloudCampaignManifest;
+  readonly sceneEntry: CloudSceneEntry;
+  readonly scene: V1Scene;
+}> {
+  const slash = sceneKey.indexOf("/");
+  if (slash <= 0) throw new Error("sceneKey must use the campaignId/sceneId format");
+  const campaignId = sceneKey.slice(0, slash);
+  if (!isSafeCloudId(campaignId)) throw new Error("sceneKey contains an invalid campaign id");
+  sceneIdFromKey(campaignId, sceneKey);
+  const manifest = await getUserCloudCampaignManifest(store, userId, campaignId);
+  if (!manifest) throw new Error("This campaign is not stored in the cloud");
+  const sceneEntry = manifest.scenes.find((scene) => scene.key === sceneKey);
+  if (!sceneEntry) throw new Error("This scene is not stored in the cloud");
+  const bytes = await getUserCloudScene(store, userId, campaignId, sceneKey);
+  if (!bytes) throw new Error("This scene is not stored in the cloud");
+  const scene = decodeV1Scene(bytes);
+  if (scene.id !== sceneKey) throw new Error("Cloud scene is internally inconsistent");
+  return { manifest, sceneEntry, scene };
+}
+
+async function persistSceneMutation(
+  store: CloudBlobStore,
+  userId: string,
+  manifest: CloudCampaignManifest,
+  scene: V1Scene,
+  assetVisibility: Readonly<Record<string, boolean>> | undefined,
+  newAssets: readonly CloudAssetEntry[]
+): Promise<void> {
+  const campaignId = manifest.campaign.id;
+  const bytes = encodeV1Scene(scene);
+  await putUserCloudScene(store, userId, campaignId, scene.id, bytes);
+  const nextEntry: CloudSceneEntry = {
+    key: scene.id,
+    name: scene.name,
+    version: scene.version,
+    size: bytes.byteLength,
+    ...(assetVisibility ? { assetVisibility } : {}),
+  };
+  await saveUserCloudCampaignManifest(store, userId, campaignId, {
+    ...manifest,
+    updatedAt: new Date().toISOString(),
+    scenes: manifest.scenes.map((entry) => entry.key === scene.id ? nextEntry : entry),
+    assets: [...manifest.assets, ...newAssets],
+  });
+}
+
+function insertAsset(scene: V1Scene, asset: V1Asset, requestedLayerId: string | undefined): { readonly scene: V1Scene; readonly layerId: string } {
+  const targetId = requestedLayerId ?? scene.layers.find((layer) => layer.assetLayer)?.assetLayer?.id;
+  if (requestedLayerId && !scene.layers.some((layer) => layer.assetLayer?.id === requestedLayerId)) {
+    throw new Error(`Unknown asset layer '${requestedLayerId}'`);
+  }
+  if (!targetId) {
+    const created: V1AssetLayer = {
+      id: randomUUID(),
+      name: "Assets",
+      visible: true,
+      type: 0,
+      assets: { [asset.id]: asset },
+    };
+    return { scene: { ...scene, layers: [...scene.layers, { assetLayer: created }] }, layerId: created.id };
+  }
+  return {
+    layerId: targetId,
+    scene: {
+      ...scene,
+      layers: scene.layers.map((layer) => layer.assetLayer?.id === targetId
+        ? { assetLayer: { ...layer.assetLayer, assets: { ...layer.assetLayer.assets, [asset.id]: asset } } }
+        : layer),
+    },
+  };
+}
+
+function findAsset(scene: V1Scene, assetId: string): { readonly asset: V1Asset; readonly layer: V1AssetLayer } | null {
+  for (const layer of scene.layers) {
+    if (!layer.assetLayer) continue;
+    const asset = layer.assetLayer.assets[assetId];
+    if (asset) return { asset, layer: layer.assetLayer };
+  }
+  return null;
+}
+
+function resolveAssetTransform(
+  scene: V1Scene,
+  image: DecodedToolImage,
+  input: { readonly x?: number; readonly y?: number; readonly width?: number; readonly height?: number; readonly rotation?: number }
+): NonNullable<V1Asset["transform"]> {
+  const aspect = image.width / image.height;
+  const table = scene.table;
+  const bounds = getTableBounds({
+    originGrid: table?.offset,
+    scale: table?.scale,
+    displayGrid: table?.displayGrid ?? false,
+  }, DEFAULT_DISPLAY);
+  let width: number;
+  let height: number;
+  if (input.width !== undefined) {
+    width = readPositive(input.width, 0, "width");
+    height = input.height !== undefined ? readPositive(input.height, width / aspect, "height") : width / aspect;
+  } else if (input.height !== undefined) {
+    height = readPositive(input.height, 0, "height");
+    width = height * aspect;
+  } else {
+    height = bounds.height * 0.5;
+    width = height * aspect;
+    const maxWidth = bounds.width * 0.6;
+    if (width > maxWidth) {
+      width = maxWidth;
+      height = width / aspect;
+    }
+  }
+  const x = input.x !== undefined
+    ? readFinite(input.x, 0, "x")
+    : bounds.left + (bounds.width - width) / 2;
+  const y = input.y !== undefined
+    ? readFinite(input.y, 0, "y")
+    : bounds.top + (bounds.height - height) / 2;
+  const rotation = input.rotation !== undefined ? readFinite(input.rotation, 0, "rotation") : 0;
+  return { x: roundValue(x), y: roundValue(y), rotation: roundValue(rotation), width: roundValue(width), height: roundValue(height) };
+}
+
+function normalizeName(value: string, subject: "Scene" | "Asset"): string {
+  if (typeof value !== "string") throw new Error(`${subject} name must be a string`);
+  const trimmed = value.trim();
+  if (!trimmed) throw new Error(`${subject} name is required`);
+  if (trimmed.length > 120) throw new Error(`${subject} name must be 120 characters or fewer`);
+  return trimmed;
+}
+
+function readFinite(value: number | undefined, fallback: number, label: string): number {
+  if (value === undefined) return fallback;
+  if (!Number.isFinite(value)) throw new Error(`${label} must be a finite number`);
+  return value;
+}
+
+function readPositive(value: number | undefined, fallback: number, label: string): number {
+  if (value === undefined) return fallback;
+  if (!Number.isFinite(value) || value <= 0) throw new Error(`${label} must be a positive finite number`);
+  return value;
+}
+
+function roundValue(value: number): number {
+  return Math.round(value * 1_000_000) / 1_000_000;
+}
+
+async function fetchImageUrl(urlString: string): Promise<Uint8Array> {
+  let current = urlString;
+  for (let redirect = 0; redirect <= 3; redirect += 1) {
+    const url = validateImageUrl(current);
+    await assertPublicHost(new URL(url).hostname);
+    const response = await fetch(url, {
+      redirect: "manual",
+      headers: { accept: "image/*" },
+      signal: AbortSignal.timeout(20_000),
+    });
+    if (response.status >= 300 && response.status < 400) {
+      const location = response.headers.get("location");
+      if (!location) throw new Error("Image URL redirected without a location");
+      current = new URL(location, url).toString();
+      continue;
+    }
+    if (!response.ok) throw new Error(`Image URL returned HTTP ${response.status}`);
+    const contentLength = Number(response.headers.get("content-length"));
+    if (Number.isFinite(contentLength) && contentLength > MAX_TOOL_IMAGE_BYTES) {
+      throw new Error(`Image is too large; the maximum size is ${Math.floor(MAX_TOOL_IMAGE_BYTES / 1024 / 1024)} MB`);
+    }
+    const bytes = new Uint8Array(await response.arrayBuffer());
+    if (bytes.byteLength > MAX_TOOL_IMAGE_BYTES) {
+      throw new Error(`Image is too large; the maximum size is ${Math.floor(MAX_TOOL_IMAGE_BYTES / 1024 / 1024)} MB`);
+    }
+    return bytes;
+  }
+  throw new Error("Image URL redirected too many times");
+}
+
+function validateImageUrl(value: string): string {
+  let url: URL;
+  try {
+    url = new URL(value);
+  } catch {
+    throw new Error("imageUrl must be a valid URL");
+  }
+  if (url.protocol !== "https:") throw new Error("imageUrl must use https");
+  if (url.username || url.password) throw new Error("imageUrl must not include credentials");
+  const hostname = url.hostname.toLowerCase().replace(/^\[|\]$/g, "");
+  if (hostname === "localhost" || isPrivateAddress(hostname)) {
+    throw new Error("imageUrl must use a public host");
+  }
+  return url.toString();
+}
+
+async function assertPublicHost(hostname: string): Promise<void> {
+  const normalized = hostname.toLowerCase().replace(/^\[|\]$/g, "");
+  if (isIP(normalized)) {
+    if (isPrivateAddress(normalized)) throw new Error("imageUrl must use a public host");
+    return;
+  }
+  let addresses: readonly { readonly address: string; readonly family: number }[];
+  try {
+    addresses = await lookup(normalized, { all: true, verbatim: true });
+  } catch {
+    throw new Error("imageUrl host could not be resolved");
+  }
+  if (addresses.length === 0 || addresses.some((entry) => isPrivateAddress(entry.address))) {
+    throw new Error("imageUrl must use a public host");
+  }
+}
+
+function isPrivateAddress(address: string): boolean {
+  const lower = address.toLowerCase();
+  if (isIP(lower) === 4) {
+    const octets = lower.split(".").map(Number);
+    if (octets.length !== 4 || octets.some((part) => !Number.isInteger(part) || part < 0 || part > 255)) return true;
+    const [a, b] = octets as [number, number, number, number];
+    return a === 0 || a === 10 || a === 127 || a >= 224
+      || (a === 169 && b === 254)
+      || (a === 172 && b >= 16 && b <= 31)
+      || (a === 192 && b === 168)
+      || (a === 100 && b >= 64 && b <= 127);
+  }
+  if (isIP(lower) === 6) {
+    const mapped = /^::ffff:(\d+\.\d+\.\d+\.\d+)$/.exec(lower);
+    if (mapped?.[1]) return isPrivateAddress(mapped[1]);
+    if (lower === "::" || lower === "::1" || lower.startsWith("fc") || lower.startsWith("fd")
+      || lower.startsWith("fe8") || lower.startsWith("fe9") || lower.startsWith("fea") || lower.startsWith("feb")
+      || lower.startsWith("ff")) {
+      return true;
+    }
+    const hexMapped = /^::ffff:([0-9a-f]{1,4}):([0-9a-f]{1,4})$/.exec(lower);
+    if (hexMapped) {
+      const high = parseInt(hexMapped[1]!, 16);
+      const low = parseInt(hexMapped[2]!, 16);
+      return isPrivateAddress(`${high >> 8}.${high & 255}.${low >> 8}.${low & 255}`);
+    }
+    return false;
+  }
+  return true;
+}

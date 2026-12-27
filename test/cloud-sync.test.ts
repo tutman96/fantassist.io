@@ -254,12 +254,17 @@ test("campaign sync uploads changes, restores into local storage, and respects a
   assert.equal(noopPull.assetsDownloaded, 0);
 
   const cloudNewer: V1Scene = { ...pulledScene!.scene, name: "Cloud Revision", version: 2 };
-  await transport.putScene(campaignId, sceneKey, encodeV1Scene(cloudNewer));
-  await transport.putManifest(campaignId, {
+  const newerManifest = {
     ...transport.manifests.get(campaignId)!,
     updatedAt: "2026-12-27T11:00:00.000Z",
     scenes: [{ key: sceneKey, name: "Cloud Revision", version: 2, size: encodeV1Scene(cloudNewer).byteLength }],
-  });
+  };
+  await transport.putScene(campaignId, sceneKey, encodeV1Scene(cloudNewer));
+  await transport.putManifest(campaignId, newerManifest);
+  await assert.rejects(
+    () => syncCampaignToCloud({ repositories, campaign, transport }),
+    /newer cloud changes/
+  );
   const skippedActive = await pullCampaignFromCloud({
     repositories,
     campaignId,
@@ -321,7 +326,7 @@ test("single-scene cloud pull downloads only the selected scene and its assets",
       { key: sceneBKey, name: "Scene B", version: 3, size: 10 },
     ],
     assets: [
-      { id: assetA, key: campaignAssetKey(assetA), contentType: "image/png", size: 3 },
+      { id: assetA, key: campaignAssetKey(assetA), contentType: "image/png", size: 3, name: "Scene A Map" },
       { id: assetB, key: campaignAssetKey(assetB), contentType: "image/png", size: 3 },
     ],
   });
@@ -332,7 +337,9 @@ test("single-scene cloud pull downloads only the selected scene and its assets",
   assert.ok((await repositories.listCampaigns()).some((campaign) => campaign.id === campaignId));
   assert.equal((await repositories.loadScene(sceneAKey))?.scene.name, "Scene A");
   assert.equal((await repositories.loadScene(sceneBKey)), null);
-  assert.ok(await repositories.getAsset(assetA));
+  const restoredAssetA = await repositories.getAsset(assetA);
+  assert.ok(restoredAssetA);
+  assert.equal(restoredAssetA.name, "Scene A Map.png");
   assert.equal(await repositories.getAsset(assetB), null);
 
   const repeat = await pullSceneFromCloud({ repositories, campaignId, sceneKey: sceneAKey, transport });

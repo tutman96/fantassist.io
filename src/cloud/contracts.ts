@@ -33,6 +33,7 @@ export interface CloudAssetEntry {
   readonly key: string;
   readonly contentType: string;
   readonly size: number;
+  readonly name?: string;
 }
 
 export interface CloudCampaignManifest {
@@ -246,7 +247,8 @@ export function parseCloudCampaignManifest(value: unknown, expectedCampaignId?: 
     const contentType = readString(candidate.contentType, "asset content type", 200);
     const size = readInteger(candidate.size, "asset size");
     if (size > MAX_CLOUD_ASSET_BYTES) throw new Error(`Asset '${id}' exceeds the cloud size limit`);
-    return { id, key, contentType, size };
+    const assetName = candidate.name === undefined ? undefined : readString(candidate.name, "asset name", 200).trim() || undefined;
+    return assetName ? { id, key, contentType, size, name: assetName } : { id, key, contentType, size };
   });
 
   return {

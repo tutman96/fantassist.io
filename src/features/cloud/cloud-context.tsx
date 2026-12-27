@@ -226,6 +226,92 @@ export function CloudSyncProvider({ children }: { readonly children: React.React
     }
   }, [editorScene?.catalogReady, editorScene?.mutationSeq, editorScene?.campaigns, session, syncStateLoaded, queueCampaignSync]);
 
+  const activeSceneKeyForPoll = editorScene?.activeSceneKey ?? "";
+  const activeSceneCampaignForPoll = activeSceneKeyForPoll.split("/", 1)[0] || null;
+  const pollActiveCampaign = Boolean(
+    session
+    && syncStateLoaded
+    && editorScene?.catalogReady
+    && activeSceneCampaignForPoll
+    && activeSceneKeyForPoll.includes("/")
+    && syncState[activeSceneCampaignForPoll]?.enabled
+  );
+
+  useEffect(() => {
+    if (!pollActiveCampaign || !session?.id || !activeSceneCampaignForPoll || !activeSceneKeyForPoll) return;
+    const campaignId = activeSceneCampaignForPoll;
+    const sceneKey = activeSceneKeyForPoll;
+    let stopped = false;
+    let inFlight = false;
+
+    const poll = async () => {
+      if (stopped || inFlight) return;
+      const context = latest.current.editorScene;
+      const user = latest.current.session;
+      if (!context || !user || context.status === "saving") return;
+      if (syncingRef.current.has(campaignId)) return;
+      inFlight = true;
+      try {
+        const transport = createCloudTransport(user.id);
+        const manifest = await fetchCloudManifest(campaignId);
+        if (stopped || !manifest) return;
+        const localScenes = await context.repositories.listScenes(campaignId);
+        const localVersions = new Map(localScenes.map((record) => [record.key, record.scene.version]));
+        const lastSyncedAt = syncStateRef.current[campaignId]?.lastSyncedAt ?? "";
+        const remoteAdvancedSinceSync = manifest.updatedAt > lastSyncedAt;
+        const hasRemoteChanges = manifest.scenes.some((scene) => {
+          const localVersion = localVersions.get(scene.key);
+          if (localVersion === undefined) return remoteAdvancedSinceSync;
+          return scene.version > localVersion;
+        });
+        if (!hasRemoteChanges) return;
+        await pullCampaignFromCloud({
+          repositories: context.repositories,
+          campaignId,
+          transport,
+          activeSceneKey: sceneKey,
+        });
+        await pullSceneFromCloud({
+          repositories: context.repositories,
+          campaignId,
+          sceneKey,
+          transport,
+        });
+        if (stopped) return;
+        await context.reloadCatalog();
+        await context.refreshActiveScene();
+        const summary = summarizeCloudManifest(manifest);
+        setCloudCampaigns((current) => [
+          summary,
+          ...current.filter((candidate) => candidate.id !== summary.id),
+        ].sort((a, b) => b.updatedAt.localeCompare(a.updatedAt)));
+        setSyncErrors((current) => {
+          if (!(campaignId in current) || current[campaignId] === null) return current;
+          return { ...current, [campaignId]: null };
+        });
+        await updateSyncState((current) => {
+          const entry = current[campaignId];
+          if (!entry?.enabled) return current;
+          return {
+            ...current,
+            [campaignId]: { ...entry, lastSyncedAt: manifest.updatedAt },
+          };
+        });
+      } catch {
+        // Cloud polling is best effort; the next tick retries.
+      } finally {
+        inFlight = false;
+      }
+    };
+
+    void poll();
+    const interval = window.setInterval(() => void poll(), 4000);
+    return () => {
+      stopped = true;
+      window.clearInterval(interval);
+    };
+  }, [pollActiveCampaign, session?.id, activeSceneCampaignForPoll, activeSceneKeyForPoll, updateSyncState]);
+
   useEffect(() => {
     if (!editorScene?.catalogReady || !syncStateLoaded || !session) return;
     const existingIds = new Set(editorScene.campaigns.map((campaign) => campaign.id));

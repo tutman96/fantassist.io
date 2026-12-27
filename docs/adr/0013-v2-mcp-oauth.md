@@ -6,34 +6,50 @@ Accepted.
 
 ## Context
 
-Fantassist Cloud stores campaign snapshots in Vercel Blob. AI harnesses such as Claude, ChatGPT, and OpenCode can connect to remote Model Context Protocol (MCP) servers over Streamable HTTP. We want them to authenticate through Fantassist's existing passkey accounts rather than static API keys, and we want future scene-editing tools to build on the same authorization boundary.
+Fantassist Cloud stores campaign snapshots in Vercel Blob. AI harnesses such as Claude, ChatGPT, and OpenCode can connect to remote Model Context Protocol (MCP) servers over Streamable HTTP. We want them to authenticate through Fantassist's existing passkey accounts rather than static API keys, and we want scene-editing tools to build on the same authorization boundary.
 
-The MCP capabilities are intentionally read-only: listing the signed-in user's cloud-synced campaigns and rendering a player-table preview of a scene.
+The current MCP capabilities cover campaign listing, scene previews, scene creation, and image edits in asset layers. Walls, lights, effects, visibility, and other layer operations are planned on top of the same authorization and storage boundary.
 
 ## Decision
 
 ### MCP endpoint
 
-`/api/mcp` is handled with `mcp-handler` (`createMcpHandler` + `withMcpAuth`). The handler serves the current stateless MCP specification and falls back to stateless 2025-era Streamable HTTP through the same endpoint. `withMcpAuth` verifies bearer tokens and returns RFC 9728-compliant `401`/`403` challenges pointing at `/.well-known/oauth-protected-resource`, including the required `campaigns:read` scope.
+`/api/mcp` is handled with `mcp-handler` (`createMcpHandler` + `withMcpAuth`). The handler serves the current stateless MCP specification and falls back to stateless 2025-era Streamable HTTP through the same endpoint. `withMcpAuth` verifies bearer tokens and returns RFC 9728-compliant `401`/`403` challenges pointing at `/.well-known/oauth-protected-resource`. The endpoint requires `campaigns:read`; write tools additionally require `campaigns:write` and return a clear scope error when the token lacks it. The server advertises two scopes: `campaigns:read` (list, inspect, preview) and `campaigns:write` (create scenes, upload scene images, edit asset transforms). Requesting `campaigns:write` implies `campaigns:read`.
 
 `list_campaigns` returns campaign IDs, names, scene counts, scene names/keys/versions, and update timestamps for cloud-synced campaigns belonging to the token's user.
 
 `get_scene_preview` renders a cloud-synced scene through the shared headless output renderer (the same render plan, vgpu executor, and WGSL shaders as the editor/table/headless CLI) and returns the PNG as MCP image content plus a small JSON metadata text block. It accepts `sceneKey`, an optional `resolution` (`WIDTHxHEIGHT`, default `1920x1080`, max `3840x2160`), and an optional `showGrid` boolean. When `showGrid` is omitted, the scene's table grid setting is used. Cloud scene protobuf bytes, asset-visibility metadata, and referenced image assets are fetched from the user's Blob storage; image assets are decoded to RGBA textures server-side and video/non-image assets fall back to the deterministic placeholder texture. The tool reads `ctx.http.authInfo.extra.userId`, which is populated only from a verified Fantassist OAuth access token.
 
+`get_scene` returns the scene version, table settings, layers, and asset details including ids, names, intrinsic pixel sizes, transforms, and visibility.
+
+`create_scene` creates a blank V1 scene (version 0) in a cloud-synced campaign using the same blank-scene shape as the editor and appends it to the campaign manifest.
+
+`add_scene_asset` accepts exactly one of `imageBase64` (raw base64 or data URL, capped at 3 MB to stay within serverless request limits) or `imageUrl` (public HTTPS URL, SSRF-checked by DNS resolution, capped at 20 MB). Images are decoded/validated with sharp to determine real dimensions and format, uploaded to the campaign asset prefix, and inserted into an asset layer (the scene's first asset layer or a newly created one). Transforms use table grid units: `x`/`y` are the top-left corner of the unrotated image, `width`/`height` are grid-unit dimensions, and `rotation` is clockwise degrees around the image center. Omitted position centers the image on the visible table; omitted size fits about half the table height and at most 60% of table width while preserving pixel aspect ratio. Asset names are stored on the cloud manifest's asset entry and restored as local file names during pull.
+
+`update_scene_asset` changes any provided subset of `x`, `y`, `width`, `height`, and `rotation` for an existing asset, preserving the other values and the scene's asset-visibility metadata.
+
+Write tools increment the scene version, write the new scene blob, and save the campaign manifest. Because manifest saves delete stale blobs under the campaign prefix, preview caches are invalidated automatically by edits. Asset mutations currently use last-write semantics without an `expectedVersion` precondition; the editor surfaces versions changed underneath unsaved local edits as conflicts rather than silently merging.
+
+The MCP server `instructions` and the `add_scene_asset` tool description explicitly guide image generators toward top-down/orthographic tabletop output: straight-down overhead view, no perspective or isometric tilt, even lighting, full-bleed battle maps without text/labels/grid lines/borders, and single centered token subjects on plain backgrounds.
+
 Requests with an `Origin` header must match the public Fantassist origin; missing `Origin` (typical for server-side MCP clients) is allowed.
+
+### Editor synchronization
+
+While a campaign is cloud-sync enabled, signed in, and the editor has an active scene, the client polls that campaign's manifest every four seconds. When the manifest lists a scene that is missing locally or has a higher version than the local V1 record, the client pulls the updated campaign scenes and assets (skipping the active scene in the bulk pull), pulls the active scene separately, reloads the scene catalog, and asks the editor to refresh its active scene. The editor guard keeps unsaved local engine revisions in conflict state instead of overwriting them, and otherwise hydrates the updated scene in place without refitting the table viewport unless the table settings changed. Polling skips ticks while a campaign sync or local scene save is in flight.
 
 ### OAuth discovery and clients
 
 Fantassist is both the MCP resource server and the OAuth 2.1 authorization server:
 
-- `/.well-known/oauth-protected-resource` (and the path-suffixed form) returns the protected resource metadata: resource `https://<origin>/api/mcp`, authorization server `<origin>`, and scope `campaigns:read`.
+- `/.well-known/oauth-protected-resource` (and the path-suffixed form) returns the protected resource metadata: resource `https://<origin>/api/mcp`, authorization server `<origin>`, and scopes `campaigns:read` and `campaigns:write`.
 - `/.well-known/oauth-authorization-server` (and `/.well-known/openid-configuration`) returns authorization server metadata, including PKCE `S256`, `authorization_code` + `refresh_token` grants, and `client_id_metadata_document_supported: true`.
 - Client registration supports both Client ID Metadata Documents (CIMD, preferred by current MCP clients including OpenCode) and Dynamic Client Registration (`/api/oauth/register`, RFC 7591) for older clients. CIMD documents must be HTTPS URLs with a path, must match their `client_id` exactly, and are limited to public `token_endpoint_auth_method: "none"` clients. Consent displays the CIMD host rather than its self-asserted `client_name`.
 - Redirect URIs must be HTTPS or loopback HTTP; loopback ports may vary between registration and authorization requests.
 
 ### Passkey authorization and tokens
 
-`/oauth/authorize` is a Fantassist-owned consent page. It reuses the existing passkey WebAuthn flow; if the user has no session, they can create a passkey or sign in before seeing the consent screen. The page lists the requested read-only permission and only approves or denies after explicit user action.
+`/oauth/authorize` is a Fantassist-owned consent page. It reuses the existing passkey WebAuthn flow; if the user has no session, they can create a passkey or sign in before seeing the consent screen. The page lists the requested read and/or edit permissions and only approves or denies after explicit user action.
 
 `POST /api/oauth/approve` requires the passkey session cookie, re-validates the authorization request, and issues a one-time authorization code stored in Vercel Blob hashed by code value with a five-minute TTL. The redirect includes `code`, `state`, and RFC 9207 `iss`.
 
@@ -50,6 +66,6 @@ MCP uses the same `BLOB_READ_WRITE_TOKEN`, `FANTASSIST_AUTH_SECRET`, and optiona
 - AI harnesses discover and authorize against `/api/mcp` without static credentials.
 - Passkey accounts remain the only identity; users are not asked for an email or password.
 - The MCP audience is the public HTTPS origin; `localhost` tokens do not work on preview/production.
-- Campaign listing and scene preview are exposed now. Future scene editing can add tools behind the same OAuth scope/token boundary.
+- Campaign listing, scene previews, scene creation, and asset-layer image editing are exposed. Wall, light, effect, and layer operations can add tools behind the same OAuth scope/token boundary.
 - Preview rendering runs the shared Node headless renderer in the API function. On Linux serverless runtimes it uses a custom Dawn loader with the bundled vgpu Mesa lavapipe software renderer archive under `vendor/lavapipe`, extracted into `/tmp` on first use, plus bundled `libdrm`/`libudev`/`libvulkan` loader libraries exposed through `LD_LIBRARY_PATH`. Cold preview requests can take several seconds while that renderer initializes; the project uses Vercel's Performance function CPU tier to reduce render time. Rendered previews are cached in the campaign's Blob prefix keyed by scene version, asset manifest, resolution, and grid visibility, so repeated requests return the stored PNG immediately and cache entries are cleared as part of the normal stale-blob cleanup when the campaign syncs.
 - Token/client/code records live in Blob alongside cloud data and can be garbage-collected by TTL checks on use.
