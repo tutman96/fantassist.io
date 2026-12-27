@@ -112,7 +112,7 @@ export async function beginPasskeyRegistration(
     attestationType: "none",
     authenticatorSelection: {
       residentKey: "required",
-      userVerification: "preferred",
+      userVerification: "required",
     },
     excludeCredentials: (existing?.passkeys ?? []).map((passkey) => ({
       id: passkey.credentialId,
@@ -167,7 +167,7 @@ export async function completePasskeyRegistration(
 export async function beginPasskeyLogin(rpID: string) {
   return generateAuthenticationOptions({
     rpID,
-    userVerification: "preferred",
+    userVerification: "required",
   });
 }
 

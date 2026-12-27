@@ -21,6 +21,8 @@ import {
   type CloudCampaignTransport,
 } from "../src/cloud/client/campaign-sync";
 import {
+  beginPasskeyLogin,
+  beginPasskeyRegistration,
   createChallengeToken,
   createSessionToken,
   verifyChallengeToken,
@@ -125,6 +127,15 @@ test("cloud contracts encode identifiers and validate manifests", () => {
     campaignAssetPath("user-1", "campaign-1", encoded),
     `fantassist/users/user-1/campaigns/campaign-1/assets/${encoded}`
   );
+});
+
+test("passkey options request user verification to match verification requirements", async () => {
+  const store = new MemoryCloudBlobStore();
+  const registration = await beginPasskeyRegistration(store, { rpID: "localhost" });
+  assert.equal(registration.options.authenticatorSelection?.userVerification, "required");
+  assert.equal(registration.options.rp.id, "localhost");
+  const login = await beginPasskeyLogin("localhost");
+  assert.equal(login.userVerification, "required");
 });
 
 test("cloud auth tokens are signed, expiring, and purpose-bound", () => {
