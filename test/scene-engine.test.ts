@@ -606,6 +606,34 @@ test("asset insertion stays inside its target layer's intermingled paint order",
   assert.deepEqual(bottomLayer.assetIds, [bottom.id, inserted.id]);
 });
 
+test("layer selection supports asset layers and keeps fog layer selection separate", () => {
+  const engine = createSceneEngine();
+  const assetLayer = engine.getSnapshot().scene.layers.find((layer) => layer.type === "assets");
+  const fogLayer = engine.getSnapshot().scene.layers.find((layer) => layer.type === "fog");
+  assert.ok(assetLayer);
+  assert.ok(fogLayer);
+
+  assert.deepEqual(engine.dispatch({ type: "layer.select", layerId: assetLayer.id }), {
+    ok: true,
+    changed: true,
+    revision: 0,
+  });
+  assert.equal(engine.getSnapshot().selectedLayerId, assetLayer.id);
+  assert.equal(engine.getSnapshot().selectedFogLayerId, null);
+
+  const asset = engine.getSnapshot().scene.assets[0];
+  engine.dispatch({ type: "selection.set", assetId: asset.id });
+  assert.equal(engine.getSnapshot().selectedLayerId, asset.layerId);
+  assert.equal(engine.getSnapshot().selectedFogLayerId, null);
+
+  engine.dispatch({ type: "layer.select", layerId: fogLayer.id });
+  assert.equal(engine.getSnapshot().selectedLayerId, fogLayer.id);
+  assert.equal(engine.getSnapshot().selectedFogLayerId, fogLayer.id);
+  assert.equal(engine.getSnapshot().selectedAssetId, null);
+
+  assert.equal(engine.dispatch({ type: "layer.select", layerId: "missing" }).ok, false);
+});
+
 test("asset layer insertion preserves index and supports undo and redo", () => {
   const engine = createSceneEngine();
   const layer = { id: "new-assets", name: "Assets 2", type: "assets" as const, visible: true, assetIds: [] };

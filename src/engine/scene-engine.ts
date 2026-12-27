@@ -23,6 +23,7 @@ export interface EngineSnapshot<TScene> {
 export interface SceneEngineSnapshot extends EngineSnapshot<SceneDocument> {
   readonly presentationRevision: number;
   readonly selectedAssetId: string | null;
+  readonly selectedLayerId: string | null;
   readonly selectedFogLayerId: string | null;
   readonly selectedFogPolygon: FogPolygonSelection | null;
   readonly selectedLight: LightSelection | null;
@@ -55,6 +56,7 @@ export type SceneCommand =
   | { readonly type: "layer.rename"; readonly layerId: string; readonly name: string }
   | { readonly type: "layer.visibility"; readonly layerId: string; readonly visible: boolean }
   | { readonly type: "layer.move"; readonly layerId: string; readonly toIndex: number }
+  | { readonly type: "layer.select"; readonly layerId: string | null }
   | {
       readonly type: "fog.polygon.insert";
       readonly layerId: string;
@@ -276,7 +278,7 @@ export function createSceneEngine(initialScene = createSampleSceneDocument()): S
   let revision = committedScene.version;
   let presentationRevision = 0;
   let selectedAssetId: string | null = null;
-  let selectedFogLayerId: string | null = null;
+  let selectedLayerId: string | null = null;
   let selectedFogPolygon: FogPolygonSelection | null = null;
   let selectedLight: LightSelection | null = null;
   let selectedEffect: EffectSelection | null = null;
@@ -294,11 +296,16 @@ export function createSceneEngine(initialScene = createSampleSceneDocument()): S
 
   function buildSnapshot(invalidation: RendererInvalidation): SceneEngineSnapshot {
     const scene = preview ? applyPreview(committedScene, preview.command, revision) : committedScene;
+    const selectedFogLayerId = selectedLayerId !== null
+      && scene.layers.some((layer) => layer.id === selectedLayerId && layer.type === "fog")
+      ? selectedLayerId
+      : null;
     return Object.freeze({
       scene,
       revision,
       presentationRevision,
       selectedAssetId,
+      selectedLayerId,
       selectedFogLayerId,
       selectedFogPolygon,
       selectedLight,
@@ -450,7 +457,7 @@ export function createSceneEngine(initialScene = createSampleSceneDocument()): S
       }
       revision++;
       committedScene = applyFogPolygon(committedScene, layer.id, command.collection, index, command.polygon, revision, true);
-      selectedFogLayerId = layer.id;
+      selectedLayerId = layer.id;
       selectedFogPolygon = { layerId: layer.id, collection: command.collection, polygonIndex: index };
       selectedAssetId = null;
       selectedLight = null;
@@ -523,7 +530,7 @@ export function createSceneEngine(initialScene = createSampleSceneDocument()): S
     revision++;
     committedScene = applyWallPolygons(committedScene, layer.id, command.polygons, revision);
     if (command.selectedPolygonIndex !== undefined) {
-      selectedFogLayerId = layer.id;
+      selectedLayerId = layer.id;
       selectedFogPolygon = { layerId: layer.id, collection: "wall", polygonIndex: command.selectedPolygonIndex };
       selectedAssetId = null;
       selectedLight = null;
@@ -555,7 +562,7 @@ export function createSceneEngine(initialScene = createSampleSceneDocument()): S
       selectedLight = { layerId: layer.id, lightIndex: index };
       selectedAssetId = null;
       selectedFogPolygon = null;
-      selectedFogLayerId = layer.id;
+      selectedLayerId = layer.id;
       selectedEffect = null;
       publish("all");
       return { ok: true, changed: true, revision };
@@ -621,7 +628,7 @@ export function createSceneEngine(initialScene = createSampleSceneDocument()): S
       committedScene = applyEffect(committedScene, layer.id, index, command.effect, revision, true);
       selectedEffect = Object.freeze({ layerId: layer.id, effectId: command.effect.id });
       selectedAssetId = null;
-      selectedFogLayerId = null;
+      selectedLayerId = layer.id;
       selectedFogPolygon = null;
       selectedLight = null;
       publish("all");
@@ -718,7 +725,7 @@ export function createSceneEngine(initialScene = createSampleSceneDocument()): S
         undoStack = [...undoStack, { kind: "insert", asset: command.asset }];
         redoStack = [];
         selectedAssetId = command.asset.id;
-        selectedFogLayerId = null;
+        selectedLayerId = command.asset.layerId;
         selectedFogPolygon = null;
         selectedLight = null;
         selectedEffect = null;
@@ -787,7 +794,7 @@ export function createSceneEngine(initialScene = createSampleSceneDocument()): S
         undoStack = [...undoStack, { kind: "remove-layer", layer, assets, index }];
         redoStack = [];
         if (selectedAssetId && assetIds.includes(selectedAssetId)) selectedAssetId = null;
-        if (selectedFogLayerId === layer.id) selectedFogLayerId = null;
+        if (selectedLayerId === layer.id) selectedLayerId = null;
         if (selectedFogPolygon?.layerId === layer.id) selectedFogPolygon = null;
         if (selectedLight?.layerId === layer.id) selectedLight = null;
         if (selectedEffect?.layerId === layer.id) selectedEffect = null;
@@ -817,12 +824,31 @@ export function createSceneEngine(initialScene = createSampleSceneDocument()): S
         publish("all");
         return { ok: true, changed: true, revision };
       }
+      if (command.type === "layer.select") {
+        if (command.layerId !== null && !committedScene.layers.some((layer) => layer.id === command.layerId)) {
+          return { ok: false, error: `Unknown layer '${command.layerId}'`, revision };
+        }
+        if (
+          selectedLayerId === command.layerId
+          && selectedAssetId === null
+          && selectedFogPolygon === null
+          && selectedLight === null
+          && selectedEffect === null
+        ) return { ok: true, changed: false, revision };
+        selectedLayerId = command.layerId;
+        selectedAssetId = null;
+        selectedFogPolygon = null;
+        selectedLight = null;
+        selectedEffect = null;
+        publish("editor");
+        return { ok: true, changed: true, revision };
+      }
       if (command.type === "fog.layer.select") {
         if (command.layerId !== null && !committedScene.layers.some((layer) => layer.id === command.layerId && layer.type === "fog")) {
           return { ok: false, error: `Unknown fog layer '${command.layerId}'`, revision };
         }
-        if (selectedFogLayerId === command.layerId && selectedAssetId === null && selectedFogPolygon === null && selectedLight === null) return { ok: true, changed: false, revision };
-        selectedFogLayerId = command.layerId;
+        if (selectedLayerId === command.layerId && selectedAssetId === null && selectedFogPolygon === null && selectedLight === null && selectedEffect === null) return { ok: true, changed: false, revision };
+        selectedLayerId = command.layerId;
         selectedFogPolygon = null;
         selectedAssetId = null;
         selectedLight = null;
@@ -842,7 +868,7 @@ export function createSceneEngine(initialScene = createSampleSceneDocument()): S
           return { ok: true, changed: false, revision };
         }
         selectedFogPolygon = command.selection;
-        selectedFogLayerId = command.selection?.layerId ?? selectedFogLayerId;
+        selectedLayerId = command.selection?.layerId ?? selectedLayerId;
         selectedAssetId = null;
         selectedLight = null;
         selectedEffect = null;
@@ -860,7 +886,7 @@ export function createSceneEngine(initialScene = createSampleSceneDocument()): S
           return { ok: true, changed: false, revision };
         }
         selectedLight = command.selection;
-        selectedFogLayerId = command.selection?.layerId ?? selectedFogLayerId;
+        selectedLayerId = command.selection?.layerId ?? selectedLayerId;
         selectedAssetId = null;
         selectedFogPolygon = null;
         selectedEffect = null;
@@ -877,7 +903,7 @@ export function createSceneEngine(initialScene = createSampleSceneDocument()): S
         }
         selectedEffect = command.selection ? Object.freeze({ ...command.selection }) : null;
         selectedAssetId = null;
-        selectedFogLayerId = null;
+        selectedLayerId = command.selection?.layerId ?? selectedLayerId;
         selectedFogPolygon = null;
         selectedLight = null;
         publish("editor");
@@ -889,8 +915,9 @@ export function createSceneEngine(initialScene = createSampleSceneDocument()): S
       if (selectedAssetId === command.assetId && selectedFogPolygon === null && selectedLight === null) {
         return { ok: true, changed: false, revision };
       }
+      const selectedAsset = command.assetId !== null ? findAsset(committedScene, command.assetId) : undefined;
       selectedAssetId = command.assetId;
-      if (command.assetId !== null) selectedFogLayerId = null;
+      if (selectedAsset) selectedLayerId = selectedAsset.layerId;
       selectedFogPolygon = null;
       selectedLight = null;
       selectedEffect = null;
@@ -1250,8 +1277,8 @@ export function createSceneEngine(initialScene = createSampleSceneDocument()): S
     },
     setFogCursor(pointGrid, collection) {
       if (disposed || preview) return;
-      const layer = collection === "wall" && selectedFogLayerId
-        ? fogLayerById(committedScene, selectedFogLayerId)
+      const layer = collection === "wall" && selectedLayerId
+        ? fogLayerById(committedScene, selectedLayerId)
         : undefined;
       const wallSnap = pointGrid && layer
         ? snapWallOrGrid(layer, layer.obstructionPolygons, pointGrid, undefined, committedScene.table.displayGrid)
@@ -1594,7 +1621,7 @@ export function createSceneEngine(initialScene = createSampleSceneDocument()): S
         revision++;
         committedScene = applyInsertAt(committedScene, entry.asset, entry.layerIndex, revision);
         selectedAssetId = entry.asset.id;
-        selectedFogLayerId = null;
+        selectedLayerId = entry.asset.layerId;
         selectedFogPolygon = null;
         publish("all");
         return { ok: true, changed: true, revision };
@@ -1696,7 +1723,7 @@ export function createSceneEngine(initialScene = createSampleSceneDocument()): S
         revision++;
         committedScene = applyLayerDelete(committedScene, entry.layer.id, revision);
         if (selectedAssetId && entry.layer.type !== "effects" && entry.layer.assetIds.includes(selectedAssetId)) selectedAssetId = null;
-        if (selectedFogLayerId === entry.layer.id) selectedFogLayerId = null;
+        if (selectedLayerId === entry.layer.id) selectedLayerId = null;
         if (selectedFogPolygon?.layerId === entry.layer.id) selectedFogPolygon = null;
         if (selectedLight?.layerId === entry.layer.id) selectedLight = null;
         if (selectedEffect?.layerId === entry.layer.id) selectedEffect = null;
@@ -1766,7 +1793,7 @@ export function createSceneEngine(initialScene = createSampleSceneDocument()): S
       committedScene = freezeSceneDocument({ ...scene, version: nextRevision });
       revision = nextRevision;
       selectedAssetId = null;
-      selectedFogLayerId = null;
+      selectedLayerId = null;
       selectedFogPolygon = null;
       selectedLight = null;
       selectedEffect = null;

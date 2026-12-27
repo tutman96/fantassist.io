@@ -171,7 +171,7 @@ export function WorkspacePanels({
                   layer={layer}
                   layerIndex={sceneSnapshot.scene.layers.findIndex((candidate) => candidate.id === layer.id)}
                   layerCount={sceneSnapshot.scene.layers.length}
-                  selectedFogLayerId={sceneSnapshot.selectedFogLayerId}
+                  selectedLayerId={sceneSnapshot.selectedLayerId}
                   onDragStart={() => { draggedLayerIdRef.current = layer.id; }}
                   onDragEnd={() => {
                     draggedLayerIdRef.current = null;
@@ -367,18 +367,28 @@ function LayerTypePicker({ disabled, onSelect }: {
   );
 }
 
-function LayerHeader({ engine, layer, layerIndex, layerCount, selectedFogLayerId, onDragStart, onDragEnd }: {
+function LayerHeader({ engine, layer, layerIndex, layerCount, selectedLayerId, onDragStart, onDragEnd }: {
   readonly engine: SceneEngine;
   readonly layer: SceneLayer;
   readonly layerIndex: number;
   readonly layerCount: number;
-  readonly selectedFogLayerId: string | null;
+  readonly selectedLayerId: string | null;
   readonly onDragStart: () => void;
   readonly onDragEnd: () => void;
 }) {
-  const selected = layer.type === "fog" && selectedFogLayerId === layer.id;
+  const selected = selectedLayerId === layer.id;
+  const selectedClass = layer.type === "fog"
+    ? "border-fuchsia-300/15 bg-fuchsia-400/10"
+    : layer.type === "effects"
+      ? "border-cyan-300/20 bg-cyan-400/10"
+      : "border-blue-300/20 bg-blue-500/12";
+  const idleClass = layer.type === "fog"
+    ? "hover:border-violet-300/10 hover:bg-violet-400/5"
+    : layer.type === "effects"
+      ? "border-cyan-300/8 bg-cyan-400/3 hover:border-cyan-300/15"
+      : "hover:border-violet-300/12 hover:bg-violet-400/5";
   return (
-    <div className={`flex items-center gap-2 border border-transparent py-1.5 pr-4 pl-2 transition-colors ${layer.type === "fog" ? `[&_[data-slot=button]]:hover:bg-transparent ${selected ? "border-fuchsia-300/15 bg-fuchsia-400/10" : "hover:border-violet-300/10 hover:bg-violet-400/5"}` : layer.type === "effects" ? "border-cyan-300/8 bg-cyan-400/3 hover:border-cyan-300/15" : ""}`}>
+    <div className={`flex items-center gap-2 border py-1.5 pr-4 pl-2 transition-colors ${layer.type === "fog" ? "[&_[data-slot=button]]:hover:bg-transparent " : ""}${selected ? selectedClass : idleClass}`}>
       <Button
         type="button"
         variant="ghost"
@@ -405,20 +415,16 @@ function LayerHeader({ engine, layer, layerIndex, layerCount, selectedFogLayerId
       >
         <GripVertical aria-hidden="true" />
       </Button>
-      {layer.type === "fog" ? (
-        <Button
-          type="button"
-          variant="ghost"
-          aria-pressed={selected}
-          onClick={() => engine.dispatch({ type: "fog.layer.select", layerId: layer.id })}
-          className={`h-7 min-w-0 flex-1 justify-start rounded-none px-1 text-[11px] font-medium hover:bg-transparent aria-pressed:text-fuchsia-100 ${layer.visible ? "text-violet-50/80" : "text-violet-100/35"}`}
-          title={`Edit ${layer.name}`}
-        >
-          <span className="truncate">{layer.name}</span>
-        </Button>
-      ) : (
-        <span className={`flex h-7 min-w-0 flex-1 items-center truncate px-1 text-[11px] font-medium ${layer.visible ? "text-violet-50/80" : "text-violet-100/35"}`} title={layer.name}>{layer.name}</span>
-      )}
+      <Button
+        type="button"
+        variant="ghost"
+        aria-pressed={selected}
+        onClick={() => engine.dispatch({ type: "layer.select", layerId: layer.id })}
+        className={`h-7 min-w-0 flex-1 justify-start rounded-none px-1 text-[11px] font-medium hover:bg-transparent aria-pressed:text-fuchsia-100 ${layer.visible ? "text-violet-50/80" : "text-violet-100/35"} ${layer.type === "assets" ? "aria-pressed:text-blue-100" : layer.type === "effects" ? "aria-pressed:text-cyan-100" : ""}`}
+        title={`Select ${layer.name}`}
+      >
+        <span className="truncate">{layer.name}</span>
+      </Button>
       <span className="w-11 shrink-0 font-mono text-[8px] text-violet-100/45 uppercase">{layer.type}</span>
       <span className="flex shrink-0 items-center gap-1">
         <RenameDialog

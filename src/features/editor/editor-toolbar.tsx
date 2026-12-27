@@ -81,7 +81,10 @@ export function EditorToolbar({
             const selectedAsset = sceneSnapshot.selectedAssetId
               ? sceneSnapshot.scene.assets.find((asset) => asset.id === sceneSnapshot.selectedAssetId)
               : undefined;
-            const layerId = selectedAsset?.layerId ?? ensureAssetLayer(engine);
+            const selectedLayer = sceneSnapshot.selectedLayerId
+              ? sceneSnapshot.scene.layers.find((layer) => layer.id === sceneSnapshot.selectedLayerId && layer.type === "assets")
+              : undefined;
+            const layerId = selectedAsset?.layerId ?? selectedLayer?.id ?? ensureAssetLayer(engine);
             await editorScene.uploadImages(files, {
               centerGrid: tableSnapshot.editorCamera.centerGrid,
               heightGrid: tableSnapshot.viewportCss.height / tableSnapshot.editorCamera.cssPixelsPerGrid / 2,

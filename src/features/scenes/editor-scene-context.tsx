@@ -338,10 +338,11 @@ export function EditorSceneProvider({ children }: { readonly children: React.Rea
     if (!activeRecord.current) throw new Error("Upload an image to create a persisted scene first");
     if (status === "conflict") throw new Error("Resolve the scene conflict before adding a layer");
     const count = engine.getSnapshot().scene.layers.filter((layer) => layer.type === "assets").length;
+    const id = crypto.randomUUID();
     const result = engine.dispatch({
       type: "layer.insert",
       layer: {
-        id: crypto.randomUUID(),
+        id,
         name: `Assets ${count + 1}`,
         type: "assets",
         visible: true,
@@ -349,6 +350,7 @@ export function EditorSceneProvider({ children }: { readonly children: React.Rea
       },
     });
     if (!result.ok) throw new Error(result.error);
+    engine.dispatch({ type: "layer.select", layerId: id });
   };
   const createFogLayer = () => {
     if (!activeRecord.current) throw new Error("Create a persisted scene before adding a fog layer");
@@ -382,6 +384,7 @@ export function EditorSceneProvider({ children }: { readonly children: React.Rea
       layer: { id, name: `Effects ${count + 1}`, type: "effects", visible: true, effects: [] },
     });
     if (!result.ok) throw new Error(result.error);
+    engine.dispatch({ type: "layer.select", layerId: id });
     return id;
   };
   useEffect(() => {
