@@ -195,6 +195,11 @@ export function campaignAssetPath(userId: string, campaignId: string, assetKey: 
   return `${campaignPrefix(userId, campaignId)}assets/${assetKey}`;
 }
 
+export function campaignPreviewPath(userId: string, campaignId: string, sceneId: string, cacheKey: string): string {
+  if (!/^[a-f0-9]{64}$/.test(cacheKey)) throw new Error("Invalid preview cache key");
+  return `${campaignPrefix(userId, campaignId)}previews/${requireSafeId(sceneId)}/${cacheKey}.png`;
+}
+
 export function parseCloudCampaignManifest(value: unknown, expectedCampaignId?: string): CloudCampaignManifest {
   if (!isRecord(value)) throw new Error("Campaign manifest must be an object");
   if (value.schema !== CLOUD_MANIFEST_SCHEMA) throw new Error("Unsupported campaign manifest schema");

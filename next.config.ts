@@ -4,7 +4,11 @@ const nextConfig: NextConfig = {
   reactCompiler: true,
   serverExternalPackages: ["vgpu", "@vgpu/adapter-node", "@vgpu/core", "webgpu", "sharp"],
   outputFileTracingIncludes: {
-    "/api/mcp": ["./node_modules/webgpu/dist/*.node", "./vendor/lavapipe/*"],
+    "/api/mcp": [
+      "./node_modules/webgpu/dist/linux-x64.dawn.node",
+      "./node_modules/webgpu/dist/darwin-universal.dawn.node",
+      "./vendor/lavapipe/*",
+    ],
   },
   turbopack: {
     root: process.cwd(),

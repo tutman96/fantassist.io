@@ -8,7 +8,7 @@ export interface CloudBlobEntry {
 }
 
 export interface CloudBlobStore {
-  putBytes(pathname: string, bytes: Uint8Array, contentType: string): Promise<void>;
+  putBytes(pathname: string, bytes: Uint8Array, contentType: string, options?: { readonly ttlDays?: number }): Promise<void>;
   putJson(pathname: string, value: unknown): Promise<void>;
   getBytes(pathname: string): Promise<{ readonly bytes: Uint8Array; readonly contentType: string } | null>;
   getJson<T>(pathname: string): Promise<T | null>;
@@ -26,13 +26,14 @@ export function createVercelBlobStore(): CloudBlobStore {
     return { bytes, contentType: result.blob.contentType || "application/octet-stream" };
   };
   return {
-    async putBytes(pathname, bytes, contentType) {
+    async putBytes(pathname, bytes, contentType, options) {
       await put(pathname, Buffer.from(bytes), {
         access,
         addRandomSuffix: false,
         allowOverwrite: true,
         contentType,
         cacheControlMaxAge: 60,
+        ...(options?.ttlDays ? { ttlDays: options.ttlDays } : {}),
       });
     },
     async putJson(pathname, value) {

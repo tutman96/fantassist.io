@@ -1,7 +1,10 @@
+import { createHash } from "node:crypto";
+
 import sharp from "sharp";
 
 import {
   campaignAssetPath,
+  campaignPreviewPath,
   isSafeCloudId,
   parseCloudPreviewResolution,
   sceneIdFromKey,
@@ -49,6 +52,7 @@ export async function renderCloudScenePreview(input: {
   if (!sceneEntry) throw new Error("This scene is not stored in the cloud");
   const sceneBytes = await getUserCloudScene(store, userId, campaignId, sceneKey);
   if (!sceneBytes) throw new Error("This scene is not stored in the cloud");
+  const sceneId = sceneIdFromKey(campaignId, sceneKey);
 
   const scene = decodeV1Scene(sceneBytes);
   if (scene.id !== sceneKey) throw new Error("Cloud scene is internally inconsistent");
@@ -56,6 +60,27 @@ export async function renderCloudScenePreview(input: {
     projectV1Scene(scene),
     sceneEntry.assetVisibility
   );
+  const showGrid = input.showGrid ?? document.table.displayGrid;
+  const cacheKey = createHash("sha256").update(JSON.stringify({
+    renderer: "mcp-scene-preview-v1",
+    scene: sceneEntry,
+    assets: manifest.assets,
+    resolution: resolution.label,
+    showGrid,
+  })).digest("hex");
+  const cachePath = campaignPreviewPath(userId, campaignId, sceneId, cacheKey);
+  const cached = await store.getBytes(cachePath);
+  if (cached) {
+    return {
+      png: cached.bytes,
+      sceneKey,
+      sceneName: sceneEntry.name,
+      campaignId,
+      campaignName: manifest.campaign.name,
+      resolution,
+      showGrid,
+    };
+  }
 
   const manifestAssets = new Map(manifest.assets.map((asset) => [asset.id, asset]));
   const uploads: MediaTextureUpload[] = [];
@@ -74,7 +99,6 @@ export async function renderCloudScenePreview(input: {
     uploads.push(await createImageUpload(bytes.bytes, bytes.contentType, maxAssetDimension) ?? createFallbackImageUpload());
   }
 
-  const showGrid = input.showGrid ?? document.table.displayGrid;
   const rendered = await renderHeadlessScene({
     adapter: createDawnNodeAdapter(),
     display: { resolutionPx: { width: resolution.width, height: resolution.height }, diagonalInches: DEFAULT_DISPLAY.diagonalInches },
@@ -89,9 +113,11 @@ export async function renderCloudScenePreview(input: {
   const png = await sharp(Buffer.from(rendered.pixels), {
     raw: { width: resolution.width, height: resolution.height, channels: 4 },
   }).png({ compressionLevel: 9, adaptiveFiltering: true }).toBuffer();
+  const pngBytes = new Uint8Array(png.buffer, png.byteOffset, png.byteLength);
+  await store.putBytes(cachePath, pngBytes, "image/png", { ttlDays: 30 });
 
   return {
-    png: new Uint8Array(png.buffer, png.byteOffset, png.byteLength),
+    png: pngBytes,
     sceneKey,
     sceneName: sceneEntry.name,
     campaignId,

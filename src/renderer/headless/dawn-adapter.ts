@@ -1,5 +1,5 @@
 import { createHash } from "node:crypto";
-import { access, mkdir, writeFile } from "node:fs/promises";
+import { access, mkdir, readFile, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { gunzipSync } from "node:zlib";
 
@@ -43,10 +43,16 @@ async function installLavapipe(): Promise<void> {
   const libraryPath = path.join(directory, "libvulkan_lvp.so");
   const cached = await Promise.all([access(icdPath).then(() => true, () => false), access(libraryPath).then(() => true, () => false)]);
   if (!cached.every(Boolean)) {
-    const url = `https://github.com/vercel-labs/vgpu/releases/download/${LAVAPIPE_RELEASE_TAG}/mesa-lavapipe-${LAVAPIPE_VERSION}-linux-${arch}.tar.gz`;
-    const response = await fetch(url, { redirect: "follow", signal: AbortSignal.timeout(30_000) });
-    if (!response.ok) throw new Error(`Software renderer download failed with HTTP ${response.status}`);
-    const archive = Buffer.from(await response.arrayBuffer());
+    const archiveName = `mesa-lavapipe-${LAVAPIPE_VERSION}-linux-${arch}.tar.gz`;
+    let archive: Buffer;
+    try {
+      archive = await readFile(path.join(process.cwd(), "vendor", "lavapipe", archiveName));
+    } catch {
+      const url = `https://github.com/vercel-labs/vgpu/releases/download/${LAVAPIPE_RELEASE_TAG}/${archiveName}`;
+      const response = await fetch(url, { redirect: "follow", signal: AbortSignal.timeout(30_000) });
+      if (!response.ok) throw new Error(`Software renderer download failed with HTTP ${response.status}`);
+      archive = Buffer.from(await response.arrayBuffer());
+    }
     const actualHash = createHash("sha256").update(archive).digest("hex");
     if (actualHash !== expectedHash) throw new Error("Software renderer archive checksum did not match");
     await mkdir(directory, { recursive: true, mode: 0o700 });
