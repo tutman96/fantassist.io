@@ -11,6 +11,8 @@ import {
   type CloudCampaignManifest,
   type CloudCampaignSummary,
 } from "../contracts";
+import { decodeV1Scene, encodeV1Scene } from "../../persistence/v1/scene-codec";
+import { preserveStrippedGeometryMetadata } from "../../persistence/v1/scene-metadata";
 import type { CloudBlobStore } from "./blob-store";
 
 export class CloudManifestConflictError extends Error {
@@ -105,7 +107,20 @@ export async function putUserCloudScene(
 ): Promise<void> {
   const sceneId = sceneIdFromKey(campaignId, sceneKey);
   if (bytes.byteLength > MAX_CLOUD_SCENE_BYTES) throw new Error("Scene exceeds the cloud size limit");
-  await store.putBytes(campaignScenePath(userId, campaignId, sceneId), bytes, "application/octet-stream");
+  const pathname = campaignScenePath(userId, campaignId, sceneId);
+  let bytesToStore = bytes;
+  try {
+    const existing = await store.getBytes(pathname);
+    if (existing) {
+      const previous = decodeV1Scene(existing.bytes);
+      const incoming = decodeV1Scene(bytes);
+      const merged = preserveStrippedGeometryMetadata(previous, incoming);
+      if (merged !== incoming) bytesToStore = encodeV1Scene(merged);
+    }
+  } catch {
+    // Preserve best-effort compatibility; malformed/legacy scenes can still be overwritten normally.
+  }
+  await store.putBytes(pathname, bytesToStore, "application/octet-stream");
 }
 
 export async function getUserCloudScene(

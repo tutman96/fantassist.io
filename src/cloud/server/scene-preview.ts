@@ -1,5 +1,8 @@
 import { createHash } from "node:crypto";
+import { readFileSync } from "node:fs";
+import path from "node:path";
 
+import { parse as parseFont } from "opentype.js";
 import sharp from "sharp";
 
 import {
@@ -81,7 +84,7 @@ export async function renderCloudScenePreview(input: {
   const showCoordinates = input.showCoordinates ?? false;
   const showGrid = input.showGrid ?? (mode === "dm" ? true : document.table.displayGrid);
   const cacheKey = createHash("sha256").update(JSON.stringify({
-    renderer: "mcp-scene-preview-v2",
+    renderer: "mcp-scene-preview-v3",
     scene: sceneEntry,
     assets: manifest.assets,
     resolution: resolution.label,
@@ -111,9 +114,20 @@ export async function renderCloudScenePreview(input: {
     };
   }
 
+  const lightCount = document.layers.reduce((total, layer) => total + (layer.type === "fog" ? layer.lightSources.length : 0), 0);
+  const effectCount = document.layers.reduce((total, layer) => total + (layer.type === "effects" ? layer.effects.length : 0), 0);
+  const maxInternalPixels = lightCount >= 3 || effectCount >= 3
+    ? 480 * 270
+    : lightCount > 0 || effectCount > 0
+      ? 960 * 540
+      : 1920 * 1080;
+  const renderScale = Math.max(1, Math.ceil(Math.sqrt((resolution.width * resolution.height) / maxInternalPixels)));
+  const renderWidth = Math.max(64, Math.round(resolution.width / renderScale));
+  const renderHeight = Math.max(64, Math.round(resolution.height / renderScale));
+
   const manifestAssets = new Map(manifest.assets.map((asset) => [asset.id, asset]));
   const uploads: MediaTextureUpload[] = [];
-  const maxAssetDimension = Math.min(3840, Math.max(resolution.width, resolution.height));
+  const maxAssetDimension = Math.min(3840, Math.max(renderWidth, renderHeight));
   for (const asset of document.assets) {
     const entry = manifestAssets.get(asset.id);
     if (!entry || asset.type !== "image") {
@@ -130,12 +144,13 @@ export async function renderCloudScenePreview(input: {
 
   const rendered = await renderHeadlessScene({
     adapter: createDawnNodeAdapter(),
-    display: { resolutionPx: { width: resolution.width, height: resolution.height }, diagonalInches: DEFAULT_DISPLAY.diagonalInches },
+    display: { resolutionPx: { width: renderWidth, height: renderHeight }, diagonalInches: DEFAULT_DISPLAY.diagonalInches },
     profile: "output",
     scene: document,
     shaders: browserSceneShaders,
     showGrid,
-    size: [resolution.width, resolution.height],
+    ...(mode === "dm" ? { fogOpacity: 0.42 } : {}),
+    size: [renderWidth, renderHeight],
     time: 0,
     uploads,
   });
@@ -150,8 +165,11 @@ export async function renderCloudScenePreview(input: {
       })
     : null;
   let image = sharp(Buffer.from(rendered.pixels), {
-    raw: { width: resolution.width, height: resolution.height, channels: 4 },
+    raw: { width: renderWidth, height: renderHeight, channels: 4 },
   });
+  if (renderWidth !== resolution.width || renderHeight !== resolution.height) {
+    image = image.resize(resolution.width, resolution.height, { kernel: "lanczos3" });
+  }
   if (overlaySvg) {
     image = image.composite([{
       input: Buffer.from(overlaySvg, "utf8"),
@@ -210,13 +228,13 @@ function buildPreviewOverlaySvg(input: {
     const maxX = Math.floor(projection.tableMaxGrid.x);
     const minY = Math.ceil(projection.tableMinGrid.y);
     const maxY = Math.floor(projection.tableMaxGrid.y);
-    const textStyle = `font-family="ui-monospace,SFMono-Regular,Menlo,monospace" font-size="${Math.max(9, labelSize - 2)}" fill="#f8fafc" stroke="#020617" stroke-width="3" paint-order="stroke"`;
+    const coordinateSize = Math.max(9, labelSize - 2);
     for (let x = minX; x <= maxX; x += 1) {
       if (x % step !== 0) continue;
       const topLeft = px({ x, y: projection.tableMinGrid.y });
       const topY = Math.max(12, topLeft.y - 5);
       if (topLeft.x >= 0 && topLeft.x <= width) {
-        parts.push(`<text x="${roundSvg(topLeft.x)}" y="${roundSvg(topY)}" text-anchor="middle" ${textStyle}>${x}</text>`);
+        appendFontText(parts, { text: String(x), x: topLeft.x, y: topY, size: coordinateSize, fill: "#f8fafc", anchor: "middle", outline: 3 });
       }
     }
     for (let y = minY; y <= maxY; y += 1) {
@@ -224,7 +242,7 @@ function buildPreviewOverlaySvg(input: {
       const topLeft = px({ x: projection.tableMinGrid.x, y });
       const leftX = Math.max(12, topLeft.x - 6);
       if (topLeft.y >= 0 && topLeft.y <= height) {
-        parts.push(`<text x="${roundSvg(leftX)}" y="${roundSvg(topLeft.y + 4)}" text-anchor="middle" ${textStyle}>${y}</text>`);
+        appendFontText(parts, { text: String(y), x: leftX, y: topLeft.y + 4, size: coordinateSize, fill: "#f8fafc", anchor: "middle", outline: 3 });
       }
     }
   }
@@ -289,7 +307,7 @@ function buildPreviewOverlaySvg(input: {
       const label = legend[index + 1]!;
       const cy = y + 14 + (index / 2) * rowHeight;
       parts.push(`<line x1="${x + 8}" y1="${cy}" x2="${x + 26}" y2="${cy}" stroke="${color}" stroke-width="3" />`);
-      parts.push(`<text x="${x + 32}" y="${cy + 4}" font-family="ui-monospace,SFMono-Regular,Menlo,monospace" font-size="11" fill="#e2e8f0">${escapeSvgText(label)}</text>`);
+      appendFontText(parts, { text: label, x: x + 32, y: cy + 4, size: 11, fill: "#e2e8f0", anchor: "start", outline: 0 });
     }
   }
   parts.push("</svg>");
@@ -314,7 +332,7 @@ function drawLightOverlay(
   }
   parts.push(`<circle cx="${roundSvg(center.x)}" cy="${roundSvg(center.y)}" r="4" fill="#fef08a" stroke="#020617" stroke-width="1.5" />`);
   if (light.name) {
-    parts.push(`<text x="${roundSvg(center.x + 8)}" y="${roundSvg(center.y - 8)}" font-family="ui-monospace,SFMono-Regular,Menlo,monospace" font-size="${labelSize}" fill="#fef9c3" stroke="#020617" stroke-width="3" paint-order="stroke">${escapeSvgText(light.name)}</text>`);
+    appendFontText(parts, { text: light.name, x: center.x + 8, y: center.y - 8, size: labelSize, fill: "#fef9c3", anchor: "start", outline: 3 });
   }
 }
 
@@ -330,7 +348,50 @@ function appendOverlayLabel(
   const projected = vertices.map(project);
   const x = projected.reduce((sum, point) => sum + point.x, 0) / projected.length;
   const y = projected.reduce((sum, point) => sum + point.y, 0) / projected.length;
-  parts.push(`<text x="${roundSvg(x)}" y="${roundSvg(y)}" text-anchor="middle" font-family="ui-monospace,SFMono-Regular,Menlo,monospace" font-size="${labelSize}" fill="${color}" stroke="#020617" stroke-width="3" paint-order="stroke">${escapeSvgText(label)}</text>`);
+  appendFontText(parts, { text: label, x, y, size: labelSize, fill: color, anchor: "middle", outline: 3 });
+}
+
+let previewFont: ReturnType<typeof parseFont> | null | undefined;
+
+function getPreviewFont(): ReturnType<typeof parseFont> | null {
+  if (previewFont !== undefined) return previewFont;
+  try {
+    const bytes = readFileSync(path.join(process.cwd(), "vendor", "fonts", "JetBrainsMono-Regular.ttf"));
+    const buffer = bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength) as ArrayBuffer;
+    previewFont = parseFont(buffer);
+  } catch {
+    previewFont = null;
+  }
+  return previewFont;
+}
+
+function appendFontText(
+  parts: string[],
+  input: {
+    readonly text: string;
+    readonly x: number;
+    readonly y: number;
+    readonly size: number;
+    readonly fill: string;
+    readonly anchor: "start" | "middle";
+    readonly outline: number;
+  }
+): void {
+  if (!input.text) return;
+  const font = getPreviewFont();
+  if (!font) {
+    const anchor = input.anchor === "middle" ? "middle" : "start";
+    parts.push(`<text x="${roundSvg(input.x)}" y="${roundSvg(input.y)}" text-anchor="${anchor}" font-family="monospace" font-size="${input.size}" fill="${input.fill}">${escapeSvgText(input.text)}</text>`);
+    return;
+  }
+  const width = font.getAdvanceWidth(input.text, input.size);
+  const startX = input.anchor === "middle" ? input.x - width / 2 : input.x;
+  const data = font.getPath(input.text, startX, input.y, input.size).toPathData(2);
+  if (!data) return;
+  if (input.outline > 0) {
+    parts.push(`<path d="${data}" fill="#020617" stroke="#020617" stroke-width="${roundSvg(input.outline)}" stroke-linejoin="round" />`);
+  }
+  parts.push(`<path d="${data}" fill="${input.fill}" />`);
 }
 
 function escapeSvgText(value: string): string {

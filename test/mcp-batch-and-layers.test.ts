@@ -10,7 +10,12 @@ import {
   mcpUploadPath,
   type CloudCampaignManifest,
 } from "../src/cloud/contracts";
-import { getUserCloudCampaignManifest, saveUserCloudCampaignManifest } from "../src/cloud/server/campaigns";
+import {
+  getUserCloudCampaignManifest,
+  getUserCloudScene,
+  putUserCloudScene,
+  saveUserCloudCampaignManifest,
+} from "../src/cloud/server/campaigns";
 import {
   addCloudSceneAsset,
   addCloudSceneAssetFromLibrary,
@@ -30,6 +35,7 @@ import {
   updateCloudSceneWall,
 } from "../src/cloud/server/scene-overlays";
 import { completeCloudSceneAssetUpload } from "../src/cloud/server/scene-upload";
+import { decodeV1Scene, encodeV1Scene } from "../src/persistence/v1/scene-codec";
 import { MemoryCloudBlobStore } from "./support/memory-blob-store";
 
 const USER_ID = "batch-user";
@@ -336,6 +342,51 @@ test("apply_scene_operations supports dry-run, optimistic concurrency, atomic ro
   assert.equal(replay.version, finalVersion);
   assert.equal((replay.results as unknown[]).length, 5);
   assert.equal((await getCloudSceneState(store, USER_ID, sceneKey)).version, finalVersion);
+});
+
+test("saving a scene from an older client without geometry metadata preserves stored ids and names", async () => {
+  const store = await seedCampaign();
+  const scene = await createCloudScene({ store, userId: USER_ID, campaignId: CAMPAIGN_ID, name: "Legacy Client Scene" });
+  await applyCloudSceneOperations({
+    store,
+    userId: USER_ID,
+    sceneKey: scene.sceneKey,
+    operations: [
+      { op: "add_wall", id: "wall-legacy", name: "Legacy Wall", vertices: [{ x: 1, y: 1 }, { x: 5, y: 1 }] },
+      { op: "add_light", id: "light-legacy", name: "Legacy Light", position: { x: 3, y: 3 } },
+    ],
+  });
+  const storedBytes = await getUserCloudScene(store, USER_ID, CAMPAIGN_ID, scene.sceneKey);
+  assert.ok(storedBytes);
+  const current = decodeV1Scene(storedBytes);
+  const stripped = {
+    ...current,
+    version: current.version + 1,
+    layers: current.layers.map((layer) => layer.fogLayer ? {
+      fogLayer: {
+        ...layer.fogLayer,
+        obstructionPolygons: layer.fogLayer.obstructionPolygons.map((polygon) => ({
+          type: polygon.type,
+          verticies: polygon.verticies,
+          visibleOnTable: polygon.visibleOnTable,
+        })),
+        lightSources: layer.fogLayer.lightSources.map((light) => ({
+          position: light.position,
+          brightLightDistance: light.brightLightDistance,
+          dimLightDistance: light.dimLightDistance,
+          color: light.color,
+        })),
+      },
+    } : layer),
+  };
+  await putUserCloudScene(store, USER_ID, CAMPAIGN_ID, scene.sceneKey, encodeV1Scene(stripped));
+  const screenshot = decodeV1Scene((await getUserCloudScene(store, USER_ID, CAMPAIGN_ID, scene.sceneKey))!);
+  const fog = screenshot.layers.find((layer) => layer.fogLayer)?.fogLayer;
+  assert.equal(screenshot.version, current.version + 1);
+  assert.equal(fog?.obstructionPolygons[0]?.id, "wall-legacy");
+  assert.equal(fog?.obstructionPolygons[0]?.name, "Legacy Wall");
+  assert.equal(fog?.lightSources[0]?.id, "light-legacy");
+  assert.equal(fog?.lightSources[0]?.name, "Legacy Light");
 });
 
 test("campaign asset library supports listing, reuse across scenes, and finalized direct uploads", async () => {

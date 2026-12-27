@@ -8,6 +8,7 @@ const nextConfig: NextConfig = {
       "./node_modules/webgpu/dist/linux-x64.dawn.node",
       "./node_modules/webgpu/dist/darwin-universal.dawn.node",
       "./vendor/lavapipe/*",
+      "./vendor/fonts/*",
     ],
   },
   turbopack: {

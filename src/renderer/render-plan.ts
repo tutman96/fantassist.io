@@ -41,14 +41,14 @@ export function compileSceneLayerOperations(scene: SceneDocument): readonly Scen
 
 export function createRenderPlan(
   profile: RenderProfile,
-  options: { readonly showGrid?: boolean } = {}
+  options: { readonly showGrid?: boolean; readonly fogOpacity?: number; readonly particleDensityScale?: number } = {}
 ): RenderPlan {
   return Object.freeze({
     profile,
     passes: SCENE_PASS_ORDER,
     showEditorGrid: profile === "editor",
     showGrid: options.showGrid ?? profile === "editor",
-    fogOpacity: profile === "editor" ? 0.58 : 1,
-    particleDensityScale: profile === "editor" ? 0.5 : 1,
+    fogOpacity: options.fogOpacity ?? (profile === "editor" ? 0.58 : 1),
+    particleDensityScale: options.particleDensityScale ?? (profile === "editor" ? 0.5 : 1),
   });
 }

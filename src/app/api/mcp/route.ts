@@ -42,7 +42,7 @@ import {
 import { renderCloudScenePreview } from "@/cloud/server/scene-preview";
 
 export const runtime = "nodejs";
-export const maxDuration = 60;
+export const maxDuration = 300;
 
 const SERVER_INSTRUCTIONS = [
   "Fantassist is a virtual tabletop. Campaigns contain scenes rendered onto a physical player table. All scene geometry uses normal scene grid coordinates — NOT preview pixel coordinates: x increases right, y increases down, and 1 grid unit = one 5 ft × 5 ft square at table scale 1. Asset transforms and fog/wall/light/effect vertices all share this same scene coordinate space. Use `get_scene` to read `table.bounds` (the default visible table area in grid units), existing asset transforms, and existing overlay indexes before placing geometry; align fog, walls, lights, and effects to the placed map's coordinates.",
@@ -699,7 +699,7 @@ const layerMoveFields = {
   relativeLayerId: z.string().optional().describe("Required when position is 'above' or 'below'."),
 };
 
-const sceneBatchOperationSchema = z.discriminatedUnion("op", [
+const sceneBatchOperationSchema = z.union([
   z.object({
     op: z.literal("add_fog_polygon"),
     collection: z.enum(["fog", "clear"]),

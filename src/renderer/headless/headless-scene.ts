@@ -28,6 +28,7 @@ export interface HeadlessRenderOptions {
   readonly iterations?: number;
   readonly profile: RenderProfile;
   readonly showGrid?: boolean;
+  readonly fogOpacity?: number;
   readonly shaders: SceneShaders;
   readonly size: readonly [number, number];
   readonly time: number;
@@ -73,6 +74,7 @@ export async function renderHeadlessScene(options: HeadlessRenderOptions): Promi
     const display = normalizeDisplayConfiguration(options.display ?? DEFAULT_DISPLAY);
     const plan = createRenderPlan(options.profile, {
       showGrid: options.showGrid ?? (options.profile === "editor" ? true : table.displayGrid),
+      ...(options.fogOpacity !== undefined ? { fogOpacity: options.fogOpacity } : {}),
     });
     const viewportCss = { width: options.size[0], height: options.size[1] };
     const view: RenderView = options.profile === "editor"
