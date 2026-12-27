@@ -1879,9 +1879,9 @@ export function createSceneEngine(initialScene = createSampleSceneDocument()): S
         y: pointGrid.y - interaction.grabOffset.y,
       };
       const asset = findAsset(committedScene, preview.command.assetId);
-      if (committedScene.table.displayGrid && asset?.calibration) {
-        const snapped = snapCalibratedAssetTransform(nextTransform, asset.calibration);
-        preview.gridSnapPoint = snapped === nextTransform ? undefined : calibratedAssetGridPoint(snapped, asset.calibration);
+      if (committedScene.table.displayGrid && asset) {
+        const snapped = snapAssetTransformToGrid(nextTransform, asset.calibration);
+        preview.gridSnapPoint = snapped === nextTransform ? undefined : assetGridSnapPoint(snapped, asset.calibration);
         nextTransform = snapped;
       } else {
         preview.gridSnapPoint = undefined;
@@ -2092,18 +2092,18 @@ export function pickLight(scene: SceneDocument, pointGrid: GridPoint, cssPixelsP
   return null;
 }
 
-export function snapCalibratedAssetTransform(
+export function snapAssetTransformToGrid(
   transform: AssetTransform,
-  calibration: AssetCalibration,
+  calibration?: AssetCalibration,
   threshold = GRID_SNAP_THRESHOLD
 ): AssetTransform {
   if (!Number.isFinite(threshold) || threshold < 0) return transform;
   const quarterTurn = Math.round(transform.rotation / 90);
   if (Math.abs(transform.rotation - quarterTurn * 90) > 1e-8) return transform;
-  const calibrationPoint = calibratedAssetGridPoint(transform, calibration);
+  const snapPoint = assetGridSnapPoint(transform, calibration);
   const delta = {
-    x: Math.round(calibrationPoint.x) - calibrationPoint.x,
-    y: Math.round(calibrationPoint.y) - calibrationPoint.y,
+    x: Math.round(snapPoint.x) - snapPoint.x,
+    y: Math.round(snapPoint.y) - snapPoint.y,
   };
   return Math.hypot(delta.x, delta.y) <= threshold
     ? {
@@ -2112,6 +2112,14 @@ export function snapCalibratedAssetTransform(
         y: Math.round((transform.y + delta.y) * 1e12) / 1e12,
       }
     : transform;
+}
+
+export function snapCalibratedAssetTransform(
+  transform: AssetTransform,
+  calibration: AssetCalibration,
+  threshold = GRID_SNAP_THRESHOLD
+): AssetTransform {
+  return snapAssetTransformToGrid(transform, calibration, threshold);
 }
 
 export function snapPointToGrid(point: GridPoint, threshold = GRID_SNAP_THRESHOLD): GridPoint {
@@ -2142,13 +2150,13 @@ export function snapFogPolygonTranslation(
   };
 }
 
-function calibratedAssetGridPoint(transform: AssetTransform, calibration: AssetCalibration): GridPoint {
+function assetGridSnapPoint(transform: AssetTransform, calibration?: AssetCalibration): GridPoint {
   const center = transformCenter(transform);
-  const localCalibrationPoint = {
-    x: calibration.xOffset / calibration.ppiX - transform.width / 2,
-    y: calibration.yOffset / calibration.ppiY - transform.height / 2,
+  const localSnapPoint = {
+    x: (calibration ? calibration.xOffset / calibration.ppiX : 0) - transform.width / 2,
+    y: (calibration ? calibration.yOffset / calibration.ppiY : 0) - transform.height / 2,
   };
-  return addPoint(center, rotatePoint(localCalibrationPoint, Math.round(transform.rotation / 90) * 90));
+  return addPoint(center, rotatePoint(localSnapPoint, Math.round(transform.rotation / 90) * 90));
 }
 
 function findAsset(scene: SceneDocument, assetId: string): ImageAsset | undefined {
