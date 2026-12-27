@@ -34,7 +34,6 @@ export async function POST(request: NextRequest) {
     requireCloudConfiguration();
     const user = await completePasskeyRegistration(createVercelBlobStore(), {
       userId: challenge.userId,
-      displayName: challenge.displayName,
       response,
       expectedChallenge: challenge.challenge,
       expectedOrigin: requestOrigin(request),

@@ -1,5 +1,5 @@
 export class CloudNotConfiguredError extends Error {
-  constructor(message = "Cloud sync is not configured on this deployment. Connect a private Vercel Blob store and set FANTASSIST_AUTH_SECRET.") {
+  constructor(message = "Cloud sync is not configured on this deployment.") {
     super(message);
     this.name = "CloudNotConfiguredError";
   }
@@ -33,6 +33,6 @@ export function resolveAuthSecret(): string | null {
 
 export function requireAuthSecret(): string {
   const secret = resolveAuthSecret();
-  if (!secret) throw new CloudNotConfiguredError("Cloud authentication requires FANTASSIST_AUTH_SECRET.");
+  if (!secret) throw new CloudNotConfiguredError("Cloud sync is not configured on this deployment.");
   return secret;
 }

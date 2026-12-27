@@ -8,7 +8,6 @@ const BASE64URL = /^[A-Za-z0-9_-]{1,2048}$/;
 
 export interface CloudUser {
   readonly id: string;
-  readonly displayName: string;
 }
 
 export interface CloudSessionResponse {

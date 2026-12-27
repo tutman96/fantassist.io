@@ -5,6 +5,7 @@ import { useRouter } from "next/navigation";
 import { LoaderCircle, Orbit } from "lucide-react";
 
 import { CampaignObservatory } from "@/features/campaigns/campaign-observatory";
+import { useCloudSync } from "@/features/cloud/cloud-context";
 import { EditorShell } from "@/features/editor/editor-shell";
 import { useEditorScene } from "@/features/scenes/editor-scene-context";
 
@@ -14,26 +15,35 @@ export function CampaignIndexRoute() {
   return <CampaignObservatory />;
 }
 
-export function CampaignRoute({ campaignId }: { readonly campaignId: string }) {
+export function CampaignRoute({ campaignId, justCreated = false }: {
+  readonly campaignId: string;
+  readonly justCreated?: boolean;
+}) {
   const router = useRouter();
   const editorScene = useEditorScene();
-  const exists = editorScene?.campaigns.some((campaign) => campaign.id === campaignId) ?? false;
+  const cloud = useCloudSync();
+  const localExists = editorScene?.campaigns.some((campaign) => campaign.id === campaignId) ?? false;
+  const cloudExists = cloud.cloudCampaigns.some((campaign) => campaign.id === campaignId);
+  const cloudPending = !cloud.sessionChecked || (Boolean(cloud.session) && !cloud.cloudListLoaded);
+  const exists = localExists || cloudExists;
 
   useEffect(() => {
     if (!editorScene || editorScene.status === "loading") return;
+    if (!localExists && cloudPending) return;
     if (!exists) {
       router.replace("/campaigns");
       return;
     }
-    if (editorScene.activeCampaignId !== campaignId) {
+    if (localExists && editorScene.activeCampaignId !== campaignId) {
       void editorScene.selectCampaign(campaignId).catch(() => router.replace("/campaigns"));
     }
-  }, [campaignId, editorScene, exists, router]);
+  }, [campaignId, editorScene, localExists, cloudPending, exists, router]);
 
   if (!editorScene || editorScene.status === "loading" || !exists) {
+    if (editorScene && !localExists && cloudPending) return <RouteLoading label="Checking cloud campaigns" />;
     return <RouteLoading label="Opening campaign atlas" />;
   }
-  return <CampaignObservatory campaignId={campaignId} />;
+  return <CampaignObservatory campaignId={campaignId} justCreated={justCreated} />;
 }
 
 export function SceneEditorRoute({ campaignId, sceneId }: {

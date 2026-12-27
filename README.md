@@ -27,8 +27,10 @@ Fantassist uses an engine-owned scene model and a GPU renderer powered by [**vgp
 
 ### Optional cloud sync
 
-- Sign in with passkeys (Face ID, Touch ID, Windows Hello, or a security key) — no passwords.
-- Mark a whole campaign for cloud sync; scenes and referenced media then back up automatically to private Vercel Blob storage.
+- Sign in with passkeys (Face ID, Touch ID, Windows Hello, or a security key) — no passwords or account names.
+- New campaigns offer an opt-in cloud sync prompt; marked campaigns back up scenes and referenced media automatically to private cloud storage.
+- The campaign list merges local and cloud campaigns, and cloud-only campaigns can be restored directly from their campaign page.
+- A sync status indicator appears next to the scene name in the editor while the active campaign is synced.
 - Restore cloud campaigns into another browser with the same IDs, scene versions, and media.
 - Unmark a campaign to remove its cloud copy; local data and existing `.scene` export remain unchanged.
 
@@ -120,7 +122,7 @@ Next.js routes and React features
 - `src/renderer` owns vgpu resources, projections, render plans, media uploads, and WGSL passes.
 - `src/features` owns React workflow composition and renderer lifecycle.
 - `src/persistence` owns local storage and scene serialization.
-- `src/cloud` owns passkey auth, cloud campaign sync, and Vercel Blob storage contracts.
+- `src/cloud` owns passkey auth, cloud campaign sync, and cloud storage contracts.
 - `src/components` contains application-owned shadcn primitives.
 - `scripts` owns Dawn-backed headless rendering and diagnostics.
 - `docs/adr` records accepted architecture and product decisions.
@@ -142,7 +144,7 @@ Run Fantassist at `http://localhost:3000`.
 
 ### Optional cloud sync configuration
 
-Local Fantassist works without any environment variables. To enable passkey sign-in and Vercel Blob campaign sync, connect a private Vercel Blob store to the deployment and configure:
+Local Fantassist works without any environment variables. To enable passkey sign-in and cloud campaign sync, connect a private blob store to the deployment and configure:
 
 ```bash
 BLOB_READ_WRITE_TOKEN=...

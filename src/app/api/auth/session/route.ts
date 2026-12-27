@@ -24,7 +24,7 @@ export async function GET(request: NextRequest) {
   try {
     const user = await getStoredUser(createVercelBlobStore(), userId);
     return NextResponse.json({
-      user: user ? { id: user.id, displayName: user.displayName } : null,
+      user: user ? { id: user.id } : null,
       cloudConfigured: true,
     } satisfies CloudSessionResponse);
   } catch (error) {

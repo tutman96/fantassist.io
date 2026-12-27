@@ -37,11 +37,12 @@ interface CloudSyncContextValue {
   readonly configurationMessage: string | null;
   readonly cloudCampaigns: readonly CloudCampaignSummary[];
   readonly cloudListLoading: boolean;
+  readonly cloudListLoaded: boolean;
   readonly cloudListError: string | null;
   readonly syncState: CampaignCloudSyncState;
   readonly syncing: Readonly<Record<string, boolean>>;
   readonly syncErrors: Readonly<Record<string, string | null>>;
-  register(displayName: string): Promise<void>;
+  register(): Promise<void>;
   signIn(): Promise<void>;
   signOut(): Promise<void>;
   refreshCloudCampaigns(): Promise<void>;
@@ -60,6 +61,7 @@ export function CloudSyncProvider({ children }: { readonly children: React.React
   const [configurationMessage, setConfigurationMessage] = useState<string | null>(null);
   const [cloudCampaigns, setCloudCampaigns] = useState<readonly CloudCampaignSummary[]>([]);
   const [cloudListLoading, setCloudListLoading] = useState(false);
+  const [cloudListLoaded, setCloudListLoaded] = useState(false);
   const [cloudListError, setCloudListError] = useState<string | null>(null);
   const [syncStateStore] = useState(createCloudSyncStateStore);
   const [syncState, setSyncState] = useState<CampaignCloudSyncState>({});
@@ -92,13 +94,16 @@ export function CloudSyncProvider({ children }: { readonly children: React.React
 
   const refreshCloudCampaigns = useCallback(async () => {
     setCloudListLoading(true);
+    setCloudListLoaded(false);
     setCloudListError(null);
     try {
       const campaigns = await listCloudCampaigns();
       setCloudCampaigns(campaigns);
+      setCloudListLoaded(true);
     } catch (cause) {
       const message = errorMessage(cause, "Unable to load cloud campaigns");
       setCloudListError(message);
+      setCloudListLoaded(true);
       throw new Error(message);
     } finally {
       setCloudListLoading(false);
@@ -236,14 +241,16 @@ export function CloudSyncProvider({ children }: { readonly children: React.React
   }, [editorScene?.catalogReady, editorScene?.campaigns, session, syncStateLoaded, updateSyncState]);
 
   const applySignedInUser = async (user: CloudUser) => {
+    sessionRef.current = user;
+    latest.current = { ...latest.current, session: user };
     setSession(user);
     setConfigurationMessage(null);
     await refreshCloudCampaigns().catch(() => undefined);
   };
 
-  const register = async (displayName: string) => {
+  const register = async () => {
     if (!browserSupportsWebAuthn()) throw new Error("This browser does not support passkeys");
-    const options = await beginCloudRegistration(displayName);
+    const options = await beginCloudRegistration();
     let response;
     try {
       response = await startRegistration({ optionsJSON: options });
@@ -271,6 +278,7 @@ export function CloudSyncProvider({ children }: { readonly children: React.React
     await logoutCloud();
     setSession(null);
     setCloudCampaigns([]);
+    setCloudListLoaded(true);
     setCloudListError(null);
     lastAutoSyncKey.current = null;
   };
@@ -352,6 +360,7 @@ export function CloudSyncProvider({ children }: { readonly children: React.React
       configurationMessage,
       cloudCampaigns,
       cloudListLoading,
+      cloudListLoaded,
       cloudListError,
       syncState,
       syncing,

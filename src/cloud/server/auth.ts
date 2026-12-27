@@ -43,12 +43,16 @@ export interface StoredUser extends CloudUser {
   readonly passkeys: readonly StoredPasskey[];
 }
 
+interface LegacyStoredUser extends Partial<StoredUser> {
+  readonly displayName?: unknown;
+}
+
 interface CredentialIndex {
   readonly userId: string;
 }
 
 export type ChallengePayload =
-  | { readonly purpose: "register"; readonly userId: string; readonly displayName: string; readonly challenge: string }
+  | { readonly purpose: "register"; readonly userId: string; readonly challenge: string }
   | { readonly purpose: "login"; readonly challenge: string };
 
 interface SignedPayload<T> {
@@ -74,33 +78,36 @@ export function verifyChallengeToken(token: string, secret: string, now = Date.n
   const data = verifySignedPayload<Record<string, unknown>>(token, secret, now);
   if (!data || typeof data.challenge !== "string") return null;
   if (data.purpose === "login") return { purpose: "login", challenge: data.challenge };
-  if (data.purpose === "register" && typeof data.userId === "string" && typeof data.displayName === "string") {
-    return { purpose: "register", userId: data.userId, displayName: data.displayName, challenge: data.challenge };
+  if (data.purpose === "register" && typeof data.userId === "string") {
+    return { purpose: "register", userId: data.userId, challenge: data.challenge };
   }
   return null;
 }
 
 export async function getStoredUser(store: CloudBlobStore, userId: string): Promise<StoredUser | null> {
-  const value = await store.getJson<StoredUser>(authUserPath(userId));
+  const value = await store.getJson<LegacyStoredUser>(authUserPath(userId));
   if (!value) return null;
-  if (value.id !== userId || typeof value.displayName !== "string" || !Array.isArray(value.passkeys)) {
+  if (value.id !== userId || !Array.isArray(value.passkeys)) {
     throw new Error("Stored cloud user record is invalid");
   }
-  return value;
+  return {
+    id: value.id,
+    createdAt: typeof value.createdAt === "string" ? value.createdAt : new Date().toISOString(),
+    passkeys: value.passkeys,
+  };
 }
 
 export async function beginPasskeyRegistration(
   store: CloudBlobStore,
-  input: { readonly displayName: string; readonly rpID: string; readonly userId?: string }
+  input: { readonly rpID: string; readonly userId?: string }
 ): Promise<{ readonly options: Awaited<ReturnType<typeof generateRegistrationOptions>>; readonly userId: string }> {
-  const displayName = normalizeDisplayName(input.displayName);
   const userId = input.userId ?? crypto.randomUUID();
   const existing = await getStoredUser(store, userId);
   const options = await generateRegistrationOptions({
     rpName: RP_NAME,
     rpID: input.rpID,
-    userName: displayName,
-    userDisplayName: displayName,
+    userName: `fantassist-${userId.slice(0, 8)}`,
+    userDisplayName: "Fantassist",
     userID: new TextEncoder().encode(userId),
     attestationType: "none",
     authenticatorSelection: {
@@ -119,7 +126,6 @@ export async function completePasskeyRegistration(
   store: CloudBlobStore,
   input: {
     readonly userId: string;
-    readonly displayName: string;
     readonly response: RegistrationResponseJSON;
     readonly expectedChallenge: string;
     readonly expectedOrigin: string;
@@ -147,7 +153,6 @@ export async function completePasskeyRegistration(
   };
   const user: StoredUser = {
     id: input.userId,
-    displayName: existing?.displayName ?? normalizeDisplayName(input.displayName),
     createdAt: existing?.createdAt ?? new Date().toISOString(),
     passkeys: [
       ...(existing?.passkeys ?? []).filter((candidate) => candidate.credentialId !== passkey.credentialId),
@@ -156,7 +161,7 @@ export async function completePasskeyRegistration(
   };
   await store.putJson(credentialIndexPath(passkey.credentialId), { userId: user.id } satisfies CredentialIndex);
   await store.putJson(authUserPath(user.id), user);
-  return { id: user.id, displayName: user.displayName };
+  return { id: user.id };
 }
 
 export async function beginPasskeyLogin(rpID: string) {
@@ -207,15 +212,7 @@ export async function completePasskeyLogin(
       : candidate),
   };
   await store.putJson(authUserPath(user.id), updated);
-  return { id: updated.id, displayName: updated.displayName };
-}
-
-export function normalizeDisplayName(value: unknown): string {
-  if (typeof value !== "string") throw new Error("A name is required to create a passkey");
-  const trimmed = value.trim();
-  if (!trimmed) throw new Error("A name is required to create a passkey");
-  if (trimmed.length > 80) throw new Error("Passkey name must be 80 characters or fewer");
-  return trimmed;
+  return { id: updated.id };
 }
 
 function signPayload<T>(data: T, ttlMs: number, secret: string, now: number): string {

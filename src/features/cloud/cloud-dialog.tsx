@@ -5,16 +5,14 @@ import { Cloud, HardDriveDownload, KeyRound, LogOut, RefreshCw } from "lucide-re
 
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
-import { Input } from "@/components/ui/input";
-import { Label } from "@/components/ui/label";
 import { useCloudSync } from "./cloud-context";
 
-export function CloudDialog({ open, onOpenChange }: {
+export function CloudDialog({ open, onOpenChange, onAuthenticated }: {
   readonly open: boolean;
   readonly onOpenChange: (open: boolean) => void;
+  readonly onAuthenticated?: () => void;
 }) {
   const cloud = useCloudSync();
-  const [displayName, setDisplayName] = useState("");
   const [busy, setBusy] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
@@ -39,15 +37,6 @@ export function CloudDialog({ open, onOpenChange }: {
     }
   };
 
-  const register = (event: React.FormEvent) => {
-    event.preventDefault();
-    void run("register", async () => {
-      await cloud.register(displayName);
-      setDisplayName("");
-      setNotice("Passkey created. You are signed in to Fantassist Cloud.");
-    });
-  };
-
   return (
     <Dialog open={open} onOpenChange={(next) => { if (!busy) onOpenChange(next); }}>
       <DialogContent className="max-h-[85svh] overflow-y-auto rounded-none border border-violet-200/15 bg-[#0c0b1d]/98 text-white shadow-[0_30px_100px_rgba(0,0,0,0.7)] sm:max-w-lg" showCloseButton={!busy}>
@@ -55,10 +44,10 @@ export function CloudDialog({ open, onOpenChange }: {
           <p className="font-mono text-[8px] tracking-[0.24em] text-blue-200/60 uppercase">Fantassist cloud</p>
           <DialogTitle className="flex items-center gap-2 font-heading text-3xl text-amber-50">
             <Cloud className="size-6 text-blue-200/75" strokeWidth={1.4} aria-hidden="true" />
-            Passkey cloud sync
+            Cloud sync
           </DialogTitle>
           <DialogDescription className="text-violet-100/50">
-            Scenes stay in this browser until you mark a campaign for cloud sync. Sign in with a passkey to keep marked campaigns backed up in Vercel Blob.
+            Scenes stay in this browser until you mark a campaign for cloud sync. Sign in to keep marked campaigns backed up.
           </DialogDescription>
         </DialogHeader>
 
@@ -75,7 +64,7 @@ export function CloudDialog({ open, onOpenChange }: {
             <div className="flex items-center justify-between gap-3 border border-violet-200/12 bg-black/20 px-3 py-3">
               <div className="min-w-0">
                 <p className="font-mono text-[8px] tracking-[0.18em] text-violet-200/45 uppercase">Signed in</p>
-                <p className="truncate font-heading text-xl text-amber-50">{cloud.session.displayName}</p>
+                <p className="truncate font-heading text-xl text-amber-50">Cloud sync is connected</p>
               </div>
               <Button
                 type="button"
@@ -144,34 +133,28 @@ export function CloudDialog({ open, onOpenChange }: {
           </div>
         ) : (
           <div className="grid gap-5">
-            <form onSubmit={register} className="grid gap-3 border border-violet-200/12 bg-black/15 p-4">
+            <div className="grid gap-3 border border-violet-200/12 bg-black/15 p-4">
               <div className="flex items-center gap-2">
                 <KeyRound className="size-4 text-blue-200/70" strokeWidth={1.4} aria-hidden="true" />
-                <h3 className="font-heading text-xl text-amber-50">Create a passkey</h3>
+                <h3 className="font-heading text-xl text-amber-50">Set up cloud sync</h3>
               </div>
               <p className="text-xs leading-5 text-violet-100/50">Use Face ID, Touch ID, Windows Hello, or a security key. No password is stored.</p>
-              <div className="grid gap-1.5">
-                <Label htmlFor="cloud-passkey-name" className="font-mono text-[9px] tracking-[0.16em] text-violet-200/55 uppercase">Account name</Label>
-                <Input
-                  id="cloud-passkey-name"
-                  value={displayName}
-                  onChange={(event) => setDisplayName(event.target.value)}
-                  maxLength={80}
-                  placeholder="Your name"
-                  className="rounded-none border-violet-200/15 bg-black/25 text-violet-50"
-                />
-              </div>
               <Button
-                type="submit"
+                type="button"
                 className="rounded-none border border-blue-200/20 bg-blue-500/75 text-blue-50 hover:bg-blue-400/80"
-                disabled={Boolean(busy) || !displayName.trim()}
+                disabled={Boolean(busy)}
+                onClick={() => void run("register", async () => {
+                  await cloud.register();
+                  setNotice("Cloud sync is ready on this browser.");
+                  onAuthenticated?.();
+                })}
               >
-                <KeyRound aria-hidden="true" /> {busy === "register" ? "Creating passkey..." : "Create passkey"}
+                <KeyRound aria-hidden="true" /> {busy === "register" ? "Creating passkey..." : "Continue"}
               </Button>
-            </form>
+            </div>
 
             <div className="flex items-center gap-3 text-[9px] tracking-[0.2em] text-violet-200/35 uppercase">
-              <span className="h-px flex-1 bg-violet-200/10" /> Already have a passkey? <span className="h-px flex-1 bg-violet-200/10" />
+              <span className="h-px flex-1 bg-violet-200/10" /> Already set up? <span className="h-px flex-1 bg-violet-200/10" />
             </div>
 
             <Button
@@ -181,10 +164,11 @@ export function CloudDialog({ open, onOpenChange }: {
               disabled={Boolean(busy)}
               onClick={() => void run("signin", async () => {
                 await cloud.signIn();
-                setNotice("Signed in to Fantassist Cloud.");
+                setNotice("Cloud sync is connected on this browser.");
+                onAuthenticated?.();
               })}
             >
-              <Cloud aria-hidden="true" /> {busy === "signin" ? "Waiting for passkey..." : "Sign in with a passkey"}
+              <Cloud aria-hidden="true" /> {busy === "signin" ? "Waiting for passkey..." : "Sign in"}
             </Button>
           </div>
         )}

@@ -16,12 +16,8 @@ export async function fetchCloudSession(): Promise<CloudSessionResponse> {
   return requestJson<CloudSessionResponse>("/api/auth/session");
 }
 
-export async function beginCloudRegistration(displayName: string): Promise<PublicKeyCredentialCreationOptionsJSON> {
-  return requestJson<PublicKeyCredentialCreationOptionsJSON>("/api/auth/register/options", {
-    method: "POST",
-    headers: { "content-type": "application/json" },
-    body: JSON.stringify({ displayName }),
-  });
+export async function beginCloudRegistration(): Promise<PublicKeyCredentialCreationOptionsJSON> {
+  return requestJson<PublicKeyCredentialCreationOptionsJSON>("/api/auth/register/options", { method: "POST" });
 }
 
 export async function finishCloudRegistration(response: RegistrationResponseJSON): Promise<CloudUser> {

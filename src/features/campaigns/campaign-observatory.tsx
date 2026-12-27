@@ -3,8 +3,8 @@
 import Image from "next/image";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { useEffect, useRef, useState } from "react";
-import { ArrowLeft, ArrowRight, BookOpen, ChevronDown, Cloud, Download, FilePlus2, FolderOpen, GitFork, Pencil, Plus, Search, Trash2, Upload } from "lucide-react";
+import { useEffect, useMemo, useRef, useState } from "react";
+import { ArrowLeft, ArrowRight, BookOpen, ChevronDown, Cloud, Download, FilePlus2, FolderOpen, GitFork, HardDriveDownload, Pencil, Plus, RefreshCw, Search, Sparkles, Trash2, Upload } from "lucide-react";
 
 import appIcon from "@/app/icon-full-dark.png";
 import { Button } from "@/components/ui/button";
@@ -21,30 +21,55 @@ import { SceneCardThumbnail } from "./scene-card-thumbnail";
 type CreationMode = "campaign" | "scene" | null;
 type RenameTarget = { readonly type: "campaign"; readonly id: string; readonly name: string } | { readonly type: "scene"; readonly key: string; readonly name: string };
 type DeleteTarget = { readonly type: "campaign"; readonly id: string; readonly name: string } | { readonly type: "scene"; readonly key: string; readonly name: string };
+interface CampaignListItem {
+  readonly id: string;
+  readonly name: string;
+  readonly cloudOnly: boolean;
+}
 
-export function CampaignObservatory({ campaignId, initialCreationMode = null, landing = false }: {
+export function CampaignObservatory({ campaignId, initialCreationMode = null, landing = false, justCreated = false }: {
   readonly campaignId?: string;
   readonly initialCreationMode?: CreationMode;
   readonly landing?: boolean;
+  readonly justCreated?: boolean;
 }) {
   const router = useRouter();
   const editorScene = useEditorScene();
   const cloud = useCloudSync();
   const importInput = useRef<HTMLInputElement>(null);
   const [cloudOpen, setCloudOpen] = useState(false);
+  const [cloudPromptOpen, setCloudPromptOpen] = useState(justCreated);
+  const [cloudPromptBusy, setCloudPromptBusy] = useState(false);
+  const [cloudPromptError, setCloudPromptError] = useState<string | null>(null);
+  const [pendingEnableCampaignId, setPendingEnableCampaignId] = useState<string | null>(null);
   const sceneGrid = useRef<HTMLDivElement>(null);
   const [creationMode, setCreationMode] = useState<CreationMode>(initialCreationMode);
   const activeCreationMode = creationMode;
   const [name, setName] = useState("");
   const [busy, setBusy] = useState(false);
+  const [restoringCampaignId, setRestoringCampaignId] = useState<string | null>(null);
   const [localError, setLocalError] = useState<string | null>(null);
   const [renameTarget, setRenameTarget] = useState<RenameTarget | null>(null);
   const [renameName, setRenameName] = useState("");
   const [deleteTarget, setDeleteTarget] = useState<DeleteTarget | null>(null);
   const [sceneQuery, setSceneQuery] = useState("");
   const [hasMoreScenes, setHasMoreScenes] = useState(false);
-  const campaigns = editorScene?.campaigns ?? [];
-  const activeCampaign = campaigns.find((campaign) => campaign.id === (campaignId ?? editorScene?.activeCampaignId)) ?? null;
+  const localCampaigns = editorScene?.campaigns;
+  const campaigns = useMemo<readonly CampaignListItem[]>(() => {
+    const byId = new Map<string, CampaignListItem>();
+    for (const campaign of localCampaigns ?? []) {
+      byId.set(campaign.id, { id: campaign.id, name: campaign.name, cloudOnly: false });
+    }
+    for (const campaign of cloud.cloudCampaigns) {
+      if (!byId.has(campaign.id)) {
+        byId.set(campaign.id, { id: campaign.id, name: campaign.name, cloudOnly: true });
+      }
+    }
+    return [...byId.values()].sort((a, b) => a.name.localeCompare(b.name));
+  }, [localCampaigns, cloud.cloudCampaigns]);
+  const activeCampaign = campaigns.find((campaign) => campaign.id === (campaignId ?? editorScene?.activeCampaignId))
+    ?? (campaignId ? null : campaigns[0] ?? null);
+  const activeCloudCampaign = cloud.cloudCampaigns.find((campaign) => campaign.id === activeCampaign?.id) ?? null;
   const campaignScenes = (editorScene?.scenes ?? []).filter((scene) => scene.campaignId === activeCampaign?.id);
   const visibleScenes = campaignScenes.filter((scene) => scene.name.toLocaleLowerCase().includes(sceneQuery.trim().toLocaleLowerCase()));
   const isEmptyArchive = campaigns.length === 0;
@@ -74,7 +99,7 @@ export function CampaignObservatory({ campaignId, initialCreationMode = null, la
     try {
       if (activeCreationMode === "campaign") {
         const id = await editorScene.createCampaign(name);
-        router.push(`/campaigns/${encodeURIComponent(id)}`);
+        router.push(`/campaigns/${encodeURIComponent(id)}?created=1`);
       } else {
         const key = await editorScene.createScene(name);
         router.push(sceneHref(key));
@@ -140,6 +165,64 @@ export function CampaignObservatory({ campaignId, initialCreationMode = null, la
       setDeleteTarget(null);
     });
   };
+  const restoreCloudCampaign = async (id: string) => {
+    if (!cloud.session) {
+      setCloudOpen(true);
+      return;
+    }
+    setRestoringCampaignId(id);
+    setLocalError(null);
+    try {
+      await cloud.pullCampaign(id);
+    } catch (cause) {
+      setLocalError(cause instanceof Error ? cause.message : "Unable to restore this campaign");
+    } finally {
+      setRestoringCampaignId(null);
+    }
+  };
+  const closeCloudPrompt = () => {
+    if (cloudPromptBusy) return;
+    setCloudPromptOpen(false);
+    setCloudPromptError(null);
+    const id = campaignId ?? activeCampaign?.id;
+    if (justCreated && id) router.replace(`/campaigns/${encodeURIComponent(id)}`);
+  };
+  const enableCloudSyncFromPrompt = async () => {
+    if (!activeCampaign) return;
+    if (!cloud.session) {
+      setPendingEnableCampaignId(activeCampaign.id);
+      setCloudPromptOpen(false);
+      setCloudOpen(true);
+      if (justCreated) router.replace(`/campaigns/${encodeURIComponent(activeCampaign.id)}`);
+      return;
+    }
+    setCloudPromptBusy(true);
+    setCloudPromptError(null);
+    try {
+      await cloud.toggleCampaignSync(activeCampaign.id);
+      setCloudPromptOpen(false);
+      if (justCreated) router.replace(`/campaigns/${encodeURIComponent(activeCampaign.id)}`);
+    } catch (cause) {
+      setCloudPromptError(cause instanceof Error ? cause.message : "Unable to enable cloud sync");
+    } finally {
+      setCloudPromptBusy(false);
+    }
+  };
+  const finishCloudSetupForCampaign = () => {
+    const pendingId = pendingEnableCampaignId;
+    if (!pendingId) return;
+    setPendingEnableCampaignId(null);
+    void (async () => {
+      try {
+        await cloud.toggleCampaignSync(pendingId);
+        setCloudOpen(false);
+        setCloudPromptOpen(false);
+        if (justCreated) router.replace(`/campaigns/${encodeURIComponent(pendingId)}`);
+      } catch (cause) {
+        setLocalError(cause instanceof Error ? cause.message : "Unable to enable cloud sync");
+      }
+    })();
+  };
 
   return (
     <main className="relative isolate min-h-svh overflow-x-hidden text-white lg:h-svh lg:overflow-hidden">
@@ -163,11 +246,11 @@ export function CampaignObservatory({ campaignId, initialCreationMode = null, la
               variant="ghost"
               size="sm"
               className="rounded-none px-2 text-violet-100/65 hover:bg-violet-300/10 hover:text-violet-50"
-              aria-label={cloud.session ? `Cloud account: ${cloud.session.displayName}` : "Cloud account and passkey sign in"}
+              aria-label="Cloud sync settings"
               onClick={() => setCloudOpen(true)}
             >
               <Cloud aria-hidden="true" />
-              <span className="hidden sm:inline">{cloud.session ? cloud.session.displayName : "Cloud"}</span>
+              <span className="hidden sm:inline">Cloud</span>
             </Button>
             <Button asChild variant={landing ? "ghost" : "outline"} className={`rounded-none text-violet-50 hover:bg-violet-300/10 ${landing ? "text-violet-100/55 hover:text-violet-50" : "border-violet-200/15 bg-black/15"}`}>
               <Link href="/campaigns/new"><Plus aria-hidden="true" /> New<span className="hidden sm:inline"> campaign</span></Link>
@@ -232,7 +315,9 @@ export function CampaignObservatory({ campaignId, initialCreationMode = null, la
               <div className="mt-7 grid gap-2 lg:min-h-0 lg:flex-1 lg:content-start lg:overflow-y-auto lg:pr-2 [scrollbar-color:rgba(167,139,250,0.28)_transparent] [scrollbar-width:thin] [&::-webkit-scrollbar]:w-1 [&::-webkit-scrollbar-track]:bg-transparent [&::-webkit-scrollbar-thumb]:bg-violet-300/25" aria-label="Campaigns">
                 {campaigns.map((campaign, index) => {
                   const selected = campaign.id === activeCampaign?.id;
-                  const sceneCount = editorScene?.scenes.filter((scene) => scene.campaignId === campaign.id).length ?? 0;
+                  const sceneCount = campaign.cloudOnly
+                    ? cloud.cloudCampaigns.find((item) => item.id === campaign.id)?.sceneCount ?? 0
+                    : editorScene?.scenes.filter((scene) => scene.campaignId === campaign.id).length ?? 0;
                   return (
                     <Button
                       key={campaign.id}
@@ -247,7 +332,7 @@ export function CampaignObservatory({ campaignId, initialCreationMode = null, la
                         <span className="block truncate font-heading text-base text-amber-50/90">{campaign.name}</span>
                         <span className="block font-mono text-[8px] tracking-[0.14em] text-violet-200/45 uppercase">
                           {sceneCount} {sceneCount === 1 ? "scene" : "scenes"}
-                          {cloud.syncState[campaign.id]?.enabled ? " · Cloud" : ""}
+                          {cloud.syncState[campaign.id]?.enabled ? " · Cloud" : campaign.cloudOnly ? " · Cloud only" : ""}
                         </span>
                       </span>
                       <ArrowRight className={`size-3.5 transition ${selected ? "text-blue-200" : "-translate-x-1 text-violet-200/20 group-hover:translate-x-0"}`} aria-hidden="true" />
@@ -268,22 +353,35 @@ export function CampaignObservatory({ campaignId, initialCreationMode = null, la
                       <h2 id="campaign-scenes-title" className="mt-2 truncate font-heading text-3xl text-amber-50 sm:text-4xl">{activeCampaign.name}</h2>
                     </div>
                     <div className="flex min-w-0 flex-wrap justify-end gap-2">
-                      <Button variant="ghost" size="icon" className="rounded-none text-violet-100/60" aria-label={`Rename ${activeCampaign.name}`} onClick={() => beginRename({ type: "campaign", id: activeCampaign.id, name: activeCampaign.name })} disabled={busy}>
-                        <Pencil aria-hidden="true" />
-                      </Button>
-                      <CloudSyncButton campaignId={activeCampaign.id} onRequireSignIn={() => setCloudOpen(true)} />
-                      <Button variant="outline" className="rounded-none border-violet-200/15 bg-violet-200/5 text-violet-50 hover:bg-violet-200/10" onClick={() => void runAction(() => editorScene!.exportCampaign(activeCampaign.id))} disabled={busy || campaignScenes.length === 0}>
-                        <Download aria-hidden="true" /> Export campaign
-                      </Button>
-                      <Button variant="outline" className="rounded-none border-violet-200/15 bg-violet-200/5 text-violet-50 hover:bg-violet-200/10" onClick={() => importInput.current?.click()} disabled={busy}>
-                        <Upload aria-hidden="true" /> Import .scene
-                      </Button>
-                      <Button className="rounded-none border border-blue-200/20 bg-blue-500/70 text-blue-50 hover:bg-blue-400/80" onClick={() => startCreation("scene")} disabled={busy}>
-                        <FilePlus2 aria-hidden="true" /> New scene
-                      </Button>
-                      <Button variant="destructive" size="icon" className="rounded-none" aria-label={`Delete ${activeCampaign.name}`} onClick={() => setDeleteTarget({ type: "campaign", id: activeCampaign.id, name: activeCampaign.name })} disabled={busy}>
-                        <Trash2 aria-hidden="true" />
-                      </Button>
+                      {activeCampaign.cloudOnly ? (
+                        <Button
+                          className="rounded-none border border-blue-200/20 bg-blue-500/75 text-blue-50 hover:bg-blue-400/80"
+                          disabled={restoringCampaignId === activeCampaign.id}
+                          onClick={() => void restoreCloudCampaign(activeCampaign.id)}
+                        >
+                          <HardDriveDownload aria-hidden="true" />
+                          {restoringCampaignId === activeCampaign.id ? "Restoring..." : "Restore campaign"}
+                        </Button>
+                      ) : (
+                        <>
+                          <Button variant="ghost" size="icon" className="rounded-none text-violet-100/60" aria-label={`Rename ${activeCampaign.name}`} onClick={() => beginRename({ type: "campaign", id: activeCampaign.id, name: activeCampaign.name })} disabled={busy}>
+                            <Pencil aria-hidden="true" />
+                          </Button>
+                          <CloudSyncButton campaignId={activeCampaign.id} onRequireSignIn={() => setCloudOpen(true)} />
+                          <Button variant="outline" className="rounded-none border-violet-200/15 bg-violet-200/5 text-violet-50 hover:bg-violet-200/10" onClick={() => void runAction(() => editorScene!.exportCampaign(activeCampaign.id))} disabled={busy || campaignScenes.length === 0}>
+                            <Download aria-hidden="true" /> Export campaign
+                          </Button>
+                          <Button variant="outline" className="rounded-none border-violet-200/15 bg-violet-200/5 text-violet-50 hover:bg-violet-200/10" onClick={() => importInput.current?.click()} disabled={busy}>
+                            <Upload aria-hidden="true" /> Import .scene
+                          </Button>
+                          <Button className="rounded-none border border-blue-200/20 bg-blue-500/70 text-blue-50 hover:bg-blue-400/80" onClick={() => startCreation("scene")} disabled={busy}>
+                            <FilePlus2 aria-hidden="true" /> New scene
+                          </Button>
+                          <Button variant="destructive" size="icon" className="rounded-none" aria-label={`Delete ${activeCampaign.name}`} onClick={() => setDeleteTarget({ type: "campaign", id: activeCampaign.id, name: activeCampaign.name })} disabled={busy}>
+                            <Trash2 aria-hidden="true" />
+                          </Button>
+                        </>
+                      )}
                     </div>
                   </div>
 
@@ -301,7 +399,43 @@ export function CampaignObservatory({ campaignId, initialCreationMode = null, la
                     </div>
                   ) : null}
 
-                  {campaignScenes.length === 0 ? (
+                  {activeCampaign.cloudOnly ? (
+                    <div className="relative grid min-h-[23rem] flex-1 place-items-center overflow-y-auto text-center">
+                      <div className="max-w-lg">
+                        <div className="mx-auto grid size-16 place-items-center border border-dashed border-blue-200/25 bg-blue-200/5">
+                          <Cloud className="size-7 text-blue-100/60" strokeWidth={1.2} aria-hidden="true" />
+                        </div>
+                        <h3 className="mt-5 font-heading text-2xl text-amber-50">This campaign is stored in the cloud.</h3>
+                        <p className="mx-auto mt-2 max-w-md text-sm leading-6 text-violet-100/50">
+                          Restore it to this browser to edit its {activeCloudCampaign?.sceneCount ?? 0} {(activeCloudCampaign?.sceneCount ?? 0) === 1 ? "scene" : "scenes"} and media. It is not on this computer yet.
+                        </p>
+                        {activeCloudCampaign && activeCloudCampaign.scenes.length > 0 ? (
+                          <div className="mt-4 flex flex-wrap justify-center gap-2">
+                            {activeCloudCampaign.scenes.slice(0, 6).map((scene) => (
+                              <span key={scene.key} className="border border-violet-200/12 bg-black/20 px-2.5 py-1 font-mono text-[9px] tracking-[0.08em] text-violet-100/60 uppercase">
+                                {scene.name}
+                              </span>
+                            ))}
+                            {activeCloudCampaign.scenes.length > 6 ? (
+                              <span className="px-1 py-1 font-mono text-[9px] tracking-[0.08em] text-violet-200/40 uppercase">
+                                +{activeCloudCampaign.scenes.length - 6} more
+                              </span>
+                            ) : null}
+                          </div>
+                        ) : null}
+                        <div className="mt-6 flex justify-center">
+                          <Button
+                            className="rounded-none border border-blue-200/20 bg-blue-500/75 text-blue-50 hover:bg-blue-400/80"
+                            disabled={restoringCampaignId === activeCampaign.id}
+                            onClick={() => void restoreCloudCampaign(activeCampaign.id)}
+                          >
+                            <HardDriveDownload aria-hidden="true" />
+                            {restoringCampaignId === activeCampaign.id ? "Restoring..." : "Restore campaign"}
+                          </Button>
+                        </div>
+                      </div>
+                    </div>
+                  ) : campaignScenes.length === 0 ? (
                     <div className="relative grid min-h-[23rem] flex-1 place-items-center overflow-y-auto text-center">
                       <div>
                         <div className="mx-auto grid size-16 place-items-center border border-dashed border-violet-200/20 bg-violet-200/5">
@@ -367,7 +501,52 @@ export function CampaignObservatory({ campaignId, initialCreationMode = null, la
 
       <input ref={importInput} type="file" accept=".scene,application/octet-stream" className="sr-only" aria-label="Import Fantassist scene" onChange={(event) => void importFile(event.target.files?.[0])} />
 
-      <CloudDialog open={cloudOpen} onOpenChange={setCloudOpen} />
+      <Dialog open={cloudPromptOpen && Boolean(activeCampaign)} onOpenChange={(open) => { if (!open) closeCloudPrompt(); }}>
+        <DialogContent className="rounded-none border border-violet-200/15 bg-[#0c0b1d]/98 text-white shadow-[0_30px_100px_rgba(0,0,0,0.7)] sm:max-w-lg" showCloseButton={!cloudPromptBusy}>
+          <DialogHeader>
+            <p className="font-mono text-[8px] tracking-[0.24em] text-blue-200/60 uppercase">Cloud sync</p>
+            <DialogTitle className="flex items-center gap-2 font-heading text-3xl text-amber-50">
+              <Cloud className="size-6 text-blue-200/75" strokeWidth={1.4} aria-hidden="true" />
+              Sync {activeCampaign?.name ?? "this campaign"}?
+            </DialogTitle>
+            <DialogDescription className="text-violet-100/50">
+              Cloud sync is off for this new campaign. Turn it on to keep it with you.
+            </DialogDescription>
+          </DialogHeader>
+          <ul className="mt-5 grid gap-3">
+            <li className="flex gap-3 border border-violet-200/12 bg-black/20 p-3">
+              <RefreshCw className="mt-0.5 size-5 shrink-0 text-blue-200/75" strokeWidth={1.4} aria-hidden="true" />
+              <div>
+                <p className="font-heading text-lg text-amber-50">Synchronize off this computer</p>
+                <p className="mt-1 text-xs leading-5 text-violet-100/55">Keep this campaign synced off this computer so you can move between devices and pick up where you left off.</p>
+              </div>
+            </li>
+            <li className="flex gap-3 border border-violet-200/12 bg-black/20 p-3">
+              <Sparkles className="mt-0.5 size-5 shrink-0 text-amber-200/75" strokeWidth={1.4} aria-hidden="true" />
+              <div>
+                <p className="font-heading text-lg text-amber-50">Cloud-only features are coming</p>
+                <p className="mt-1 text-xs leading-5 text-violet-100/55">Cloud sync unlocks upcoming features like MCP integration, coming soon.</p>
+              </div>
+            </li>
+          </ul>
+          {cloudPromptError ? <p role="alert" className="mt-4 border border-red-300/20 bg-red-500/8 px-3 py-2 text-xs text-red-200">{cloudPromptError}</p> : null}
+          <DialogFooter className="-mx-4 -mb-4 rounded-none border-violet-200/10 bg-violet-200/4">
+            <Button type="button" variant="ghost" className="rounded-none" disabled={cloudPromptBusy} onClick={closeCloudPrompt}>Not now</Button>
+            <Button type="button" className="rounded-none border border-blue-200/20 bg-blue-500/75 text-blue-50 hover:bg-blue-400/80" disabled={cloudPromptBusy || !activeCampaign} onClick={() => void enableCloudSyncFromPrompt()}>
+              <Cloud aria-hidden="true" /> {cloudPromptBusy ? "Enabling..." : "Enable cloud sync"}
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+
+      <CloudDialog
+        open={cloudOpen}
+        onOpenChange={(open) => {
+          setCloudOpen(open);
+          if (!open) setPendingEnableCampaignId(null);
+        }}
+        onAuthenticated={finishCloudSetupForCampaign}
+      />
 
       <Dialog open={activeCreationMode !== null && !inlineOnboarding} onOpenChange={(open) => {
         if (!open && !busy) {
