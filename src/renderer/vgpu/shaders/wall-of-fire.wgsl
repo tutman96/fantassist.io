@@ -1,4 +1,9 @@
+import { blackbodyChroma, blackbodyLuminance } from "./blackbody-color.wgsl";
 import { procedural_fbm3, procedural_gradient_noise } from "./procedural-noise.wgsl";
+
+// The flame palette follows the temperature/soot model from the vgpu `example:campfire`
+// (adapted MIT, Copyright (c) 2025 Vercel, Inc.): gas cools from a bright core toward a dark,
+// smoky edge, with colour and luminance driven by blackbody temperature in kelvin.
 
 struct Params {
   target_size: vec2f,
@@ -51,32 +56,59 @@ struct VertexOutput {
   let signed_side = select(-1.0, 1.0, input.lateral >= 0.0);
   let radius = abs(input.lateral);
   let phase = params.time * params.speed;
-  let base = vec2f(input.path_distance * 0.68 + signed_side * 11.7, radius * 2.55 - phase * 1.18);
-  let warp = vec2f(
-    procedural_gradient_noise(base * 0.43 + vec2f(4.3, phase * 0.21), params.seed, 19u),
-    procedural_gradient_noise(base * 0.43 + vec2f(17.1, -phase * 0.24), params.seed, 47u),
+  let turbulence = clamp(params.turbulence, 0.0, 1.0);
+  let seed_phase = f32(params.seed & 1023u) * 0.00613592315;
+  let along = input.path_distance;
+  let heat_wave = 0.5 + 0.5 * sin(along * 0.42 + seed_phase * 7.0 - phase * 0.85 + signed_side * 0.6);
+  let flow = vec2f(
+    along * 0.65 + signed_side * 7.13 + seed_phase * 1.7,
+    radius * 0.55 - phase * 0.8 + signed_side * 2.3,
   );
-  let warped = base + warp * params.turbulence * vec2f(0.52, 0.76);
-  let flame_noise = procedural_fbm3(warped, params.seed, 79u);
-  let detail = procedural_gradient_noise(warped * 3.17 + vec2f(0.0, -phase * 1.7), params.seed, 157u);
-  let erosion = 0.61 - radius + flame_noise * mix(0.1, 0.3, params.turbulence) + detail * 0.08 * params.turbulence;
-  let support = 1.0 - smoothstep(0.88, 0.99, radius);
-  let aa = max(fwidth(erosion) * 1.2, 0.008);
+  // Advected gas circulation: slow billows warp the path, while narrow fingers lick outward.
+  let swirl = vec2f(
+    procedural_gradient_noise(flow * 0.5 + vec2f(4.3, phase * 0.23), params.seed, 19u),
+    procedural_gradient_noise(flow * 0.5 + vec2f(17.1, -phase * 0.27), params.seed, 47u),
+  );
+  let along_warped = along + swirl.x * turbulence * 1.2;
+  let radial_warped = radius + swirl.y * turbulence * 0.25;
+  let finger_coord = vec2f(
+    along_warped * 1.15 + signed_side * 5.3 + seed_phase * 3.0,
+    radial_warped * 0.72 - phase * 0.95 + signed_side * 1.7,
+  );
+  let finger = procedural_gradient_noise(finger_coord, params.seed, 131u);
+  let finger_fine = procedural_gradient_noise(finger_coord * vec2f(2.15, 1.25) + vec2f(8.7, -phase * 0.55), params.seed, 163u);
+  let billow = procedural_fbm3(
+    vec2f(along_warped * 0.42 + signed_side * 3.1, radial_warped * 0.8 - phase * 0.35),
+    params.seed,
+    79u,
+  );
+  let flame_height = 0.44 - radius
+    + (finger * 1.35 + finger_fine * 0.65 + billow * 0.9) * mix(0.55, 1.25, turbulence)
+    + (heat_wave - 0.5) * 0.16;
+  // The root keeps the flame attached along its center; tongues stretch out across the width.
+  let root = 1.0 - smoothstep(0.09, 0.26, radius + abs(finger) * 0.025);
+  let erosion = flame_height + root * 0.22;
+  let support = 1.0 - smoothstep(0.88, 0.995, radius);
+  let aa = max(fwidth(erosion) * 1.25, 0.008);
   var outer = smoothstep(-aa, aa, erosion) * support;
-  let root = 1.0 - smoothstep(0.13, 0.28, radius);
-  outer = max(outer, root);
-  let glow = smoothstep(-0.14, 0.01, erosion) * (1.0 - outer) * support * 0.16;
-  let heat = clamp((erosion + 0.1) * 1.15 + (1.0 - radius) * 0.22, 0.0, 1.0);
-  let dark_edge_color = params.color * vec3f(0.22, 0.07, 0.035);
-  let shifted_edge_color = min(params.color * vec3f(0.68, 0.38, 0.2), vec3f(1.0));
-  let middle_color = params.color;
-  let center_color = min(params.color * vec3f(1.1, 2.05, 1.35), vec3f(1.0));
-  var flame_color = mix(dark_edge_color, shifted_edge_color, smoothstep(0.01, 0.2, heat));
-  flame_color = mix(flame_color, middle_color, smoothstep(0.2, 0.56, heat));
-  flame_color = mix(flame_color, center_color, smoothstep(0.58, 0.98, heat));
-  let flicker = 0.78 + 0.22 * clamp(flame_noise * 0.5 + 0.5, 0.0, 1.0);
+  // Soot/smoke extinction just outside the flame, dark and warm.
+  let smoke = smoothstep(-0.16, -0.01, erosion) * (1.0 - outer) * support * mix(0.08, 0.2, turbulence);
+  outer = max(outer, root * support);
+  let core_boil = clamp(0.5 + 0.5 * billow + 0.15 * finger, 0.0, 1.0);
+  let heat = clamp(erosion * 0.75 + core_boil * 0.18 + root * 0.22, 0.0, 1.0);
+  let temperature_heat = smoothstep(0.18, 0.95, heat * mix(0.85, 1.05, core_boil));
+  let kelvin = mix(900.0, 2250.0, temperature_heat);
+  let reference = 1700.0;
+  let reference_chroma = max(blackbodyChroma(reference), vec3f(0.0001));
+  let chroma = clamp(blackbodyChroma(kelvin) / reference_chroma, vec3f(0.28), vec3f(1.5));
+  let luminance = clamp(blackbodyLuminance(kelvin, reference), 0.25, 1.35);
+  let hot_color = min(params.color * chroma * luminance, vec3f(1.0));
+  let ember_color = params.color * vec3f(0.34, 0.11, 0.045);
+  let smoke_color = params.color * vec3f(0.1, 0.055, 0.035);
+  let flame_color = mix(ember_color, hot_color, smoothstep(0.0, 0.35, temperature_heat));
+  let flicker = 0.78 + 0.22 * clamp(billow * 0.5 + 0.5, 0.0, 1.0);
   let strength = params.opacity * params.intensity * params.transition * flicker;
-  let alpha = clamp((outer + glow) * strength, 0.0, 0.96);
-  let visible_color = flame_color * outer + dark_edge_color * glow;
+  let alpha = clamp((outer + smoke) * strength, 0.0, 0.96);
+  let visible_color = flame_color * outer + smoke_color * smoke;
   return vec4f(visible_color * strength, alpha);
 }
