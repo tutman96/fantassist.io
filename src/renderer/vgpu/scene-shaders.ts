@@ -21,6 +21,7 @@ export interface SceneShaders {
   readonly fireflies: ShaderSource;
   readonly cloud: ShaderSource;
   readonly acidPool: ShaderSource;
+  readonly lavaPool: ShaderSource;
   readonly wallOfFire: ShaderSource;
   readonly wallOfFireGlow: ShaderSource;
   readonly sceneCopy: ShaderSource;

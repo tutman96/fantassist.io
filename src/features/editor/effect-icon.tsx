@@ -1,4 +1,4 @@
-import { Cloud, CloudRain, Droplets, Flame, Sparkles } from "lucide-react";
+import { Cloud, CloudRain, Droplets, Flame, Sparkles, Volcano } from "lucide-react";
 
 import type { EffectTool } from "@/features/editor/editor-tool";
 
@@ -9,6 +9,7 @@ export function EffectIcon({ effect, ...props }: { readonly effect: EffectTool }
     case "fireflies": return <Sparkles {...props} />;
     case "cloud": return <Cloud {...props} />;
     case "acid-pool": return <Droplets {...props} />;
+    case "lava-pool": return <Volcano {...props} />;
     case "wall-of-fire": return <Flame {...props} />;
     default: return assertNever(effect);
   }

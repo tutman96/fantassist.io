@@ -125,6 +125,7 @@ export type CloudEffectState =
   | (CloudEffectStateBase & { readonly kind: "fireflies"; readonly density: number; readonly speed: number; readonly particleSize: number })
   | (CloudEffectStateBase & { readonly kind: "cloud"; readonly coverage: number; readonly speed: number; readonly scale: number; readonly turbulence: number })
   | (CloudEffectStateBase & { readonly kind: "acid-pool"; readonly bubbles: number; readonly speed: number; readonly scale: number; readonly turbulence: number })
+  | (CloudEffectStateBase & { readonly kind: "lava-pool"; readonly crust: number; readonly speed: number; readonly scale: number; readonly turbulence: number; readonly minTemperature: number; readonly maxTemperature: number })
   | (CloudEffectStateBase & { readonly kind: "wall-of-fire"; readonly width: number; readonly intensity: number; readonly speed: number; readonly turbulence: number });
 
 export type CloudSceneLayerState =
@@ -353,7 +354,7 @@ function fogLayerState(layer: V1FogLayer, index: number): CloudSceneLayerState {
 }
 
 function effectState(effect: V1Effect, layerId: string): CloudEffectState | null {
-  const base = effect.rain ?? effect.embers ?? effect.fireflies ?? effect.cloud ?? effect.acidPool ?? effect.wallOfFire;
+  const base = effect.rain ?? effect.embers ?? effect.fireflies ?? effect.cloud ?? effect.acidPool ?? effect.lavaPool ?? effect.wallOfFire;
   if (!base) return null;
   const common = {
     layerId,
@@ -396,6 +397,18 @@ function effectState(effect: V1Effect, layerId: string): CloudEffectState | null
       speed: effect.acidPool.speed,
       scale: effect.acidPool.scale,
       turbulence: effect.acidPool.turbulence,
+    };
+  }
+  if (effect.lavaPool) {
+    return {
+      ...common,
+      kind: "lava-pool",
+      crust: effect.lavaPool.crust,
+      speed: effect.lavaPool.speed,
+      scale: effect.lavaPool.scale,
+      turbulence: effect.lavaPool.turbulence,
+      minTemperature: effect.lavaPool.minTemperature,
+      maxTemperature: effect.lavaPool.maxTemperature,
     };
   }
   if (effect.wallOfFire) {
