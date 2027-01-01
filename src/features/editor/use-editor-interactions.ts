@@ -11,7 +11,7 @@ import type { SceneLight } from "@/engine/scene-document";
 import type { TableSession } from "@/engine/table-session";
 import type { EditorTool, EffectTool } from "@/features/editor/editor-tool";
 import { ensureEffectsLayer, ensureFogLayer } from "@/features/editor/editor-tool";
-import { createDefaultEffect } from "@/features/editor/effect-definitions";
+import { createDefaultEffect, editorEffectDefinition } from "@/features/editor/effect-definitions";
 import type { RenderProfile } from "@/renderer/scene-renderer";
 
 type PointerDrag =
@@ -223,7 +223,14 @@ export function useEditorInteractions({
         if (isGeometryDrawingTool(tool)) {
           const pointGrid = pointerGrid(event, session);
           if (tool === "effects") {
-            if (effectDraft.current) engine.appendEffectVertex(effectDraft.current, pointGrid);
+            if (editorEffectDefinition(effectTool).geometry === "point") {
+              if (effectDraft.current) {
+                engine.updateEffectCursor(effectDraft.current, pointGrid);
+                if (engine.commitEffect(effectDraft.current).ok) effectDraft.current = null;
+              } else {
+                effectDraft.current = engine.beginEffect(effectsLayerId ?? ensureEffectsLayer(engine), createDefaultEffect(effectTool), pointGrid);
+              }
+            } else if (effectDraft.current) engine.appendEffectVertex(effectDraft.current, pointGrid);
             else effectDraft.current = engine.beginEffect(effectsLayerId ?? ensureEffectsLayer(engine), createDefaultEffect(effectTool), pointGrid);
           } else if (fogDraft.current) {
             engine.appendFogPolygonVertex(fogDraft.current, pointGrid);
@@ -278,7 +285,14 @@ export function useEditorInteractions({
         if (isGeometryDrawingTool(tool)) {
           const pointGrid = pointerGrid(event, session);
           if (tool === "effects") {
-            if (effectDraft.current) engine.appendEffectVertex(effectDraft.current, pointGrid);
+            if (editorEffectDefinition(effectTool).geometry === "point") {
+              if (effectDraft.current) {
+                engine.updateEffectCursor(effectDraft.current, pointGrid);
+                if (engine.commitEffect(effectDraft.current).ok) effectDraft.current = null;
+              } else {
+                effectDraft.current = engine.beginEffect(effectsLayerId ?? ensureEffectsLayer(engine), createDefaultEffect(effectTool), pointGrid);
+              }
+            } else if (effectDraft.current) engine.appendEffectVertex(effectDraft.current, pointGrid);
             else effectDraft.current = engine.beginEffect(effectsLayerId ?? ensureEffectsLayer(engine), createDefaultEffect(effectTool), pointGrid);
           } else if (fogDraft.current) {
             engine.appendFogPolygonVertex(fogDraft.current, pointGrid);

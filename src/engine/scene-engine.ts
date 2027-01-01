@@ -240,7 +240,8 @@ interface ActivePreview {
   lightMove?: { readonly grabOffset: GridPoint };
   effectDrawing?: { readonly fixedVertices: readonly GridPoint[] };
   effectVertex?: { readonly vertexIndex: number };
-  effectMove?: { readonly initialPointer: GridPoint; readonly initialVertices: readonly GridPoint[] };
+  effectMove?: { readonly initialPointer: GridPoint; readonly initialVertices: readonly GridPoint[]; readonly initialPosition?: GridPoint };
+  effectRadius?: boolean;
   effectCursorPoint?: GridPoint;
 }
 
@@ -1493,12 +1494,26 @@ export function createSceneEngine(initialScene = createSampleSceneDocument()): S
       if (!isFinitePoint(pointGrid)) throw new Error("Effect vertices must contain finite numbers");
       const layer = committedScene.layers.find((candidate) => candidate.id === layerId);
       if (layer?.type !== "effects") throw new Error(`Unknown effects layer '${layerId}'`);
-      if (effect.vertices.length > 0) throw new Error("A new effect must not contain vertices");
-      const baseError = validateEffect(effect, true);
-      if (baseError) throw new Error(baseError);
       const snapped = committedScene.table.displayGrid ? snapPointToGrid(pointGrid) : pointGrid;
       hoverEffectCursorPoint = null;
       hoverGridSnapPoint = null;
+      if (effect.kind === "portal") {
+        const drawingEffect = { ...effect, position: Object.freeze({ ...snapped }) };
+        const baseError = validateEffect(drawingEffect, true);
+        if (baseError) throw new Error(baseError);
+        const token = engine.beginPreview({ type: "effect.insert", layerId, effect: drawingEffect });
+        if (preview) preview = {
+          ...preview,
+          effectDrawing: { fixedVertices: [] },
+          effectCursorPoint: Object.freeze({ ...snapped }),
+          gridSnapPoint: snapped === pointGrid ? undefined : Object.freeze({ ...snapped }),
+        };
+        publish("editor");
+        return token;
+      }
+      if (effect.vertices.length > 0) throw new Error("A new effect must not contain vertices");
+      const baseError = validateEffect(effect, true);
+      if (baseError) throw new Error(baseError);
       const drawingEffect = { ...effect, vertices: [snapped, snapped] };
       const token = engine.beginPreview({ type: "effect.insert", layerId, effect: drawingEffect });
       if (preview) preview = {
@@ -1512,6 +1527,7 @@ export function createSceneEngine(initialScene = createSampleSceneDocument()): S
     },
     appendEffectVertex(token, pointGrid) {
       if (!preview || preview.token.id !== token.id || !preview.effectDrawing || preview.command.type !== "effect.insert" || !isFinitePoint(pointGrid)) return;
+      if (preview.command.effect.kind === "portal") return;
       const snapped = committedScene.table.displayGrid ? snapPointToGrid(pointGrid) : pointGrid;
       const previous = preview.effectDrawing.fixedVertices.at(-1);
       const fixedVertices = previous && samePoint(previous, snapped)
@@ -1527,6 +1543,16 @@ export function createSceneEngine(initialScene = createSampleSceneDocument()): S
       const snapped = committedScene.table.displayGrid ? snapPointToGrid(pointGrid) : pointGrid;
       preview.effectCursorPoint = Object.freeze({ ...snapped });
       preview.gridSnapPoint = snapped === pointGrid ? undefined : Object.freeze({ ...snapped });
+      if (preview.command.effect.kind === "portal") {
+        const effect = preview.command.effect;
+        const rawRadius = Math.hypot(snapped.x - effect.position.x, snapped.y - effect.position.y);
+        const snappedRadius = snapPortalRadius(rawRadius, effect.position, committedScene.table.displayGrid);
+        preview.gridSnapPoint = snappedRadius.snapPoint
+          ? Object.freeze({ ...snappedRadius.snapPoint })
+          : snapped === pointGrid ? undefined : Object.freeze({ ...snapped });
+        engine.updatePreview(token, { ...preview.command, effect: { ...effect, radius: snappedRadius.radius } });
+        return;
+      }
       engine.updatePreview(token, {
         ...preview.command,
         effect: { ...preview.command.effect, vertices: [...preview.effectDrawing.fixedVertices, snapped] },
@@ -1536,15 +1562,17 @@ export function createSceneEngine(initialScene = createSampleSceneDocument()): S
       if (!preview || preview.token.id !== token.id || !preview.effectDrawing || preview.command.type !== "effect.insert") {
         return { ok: false, error: "Unknown preview token", revision };
       }
-      preview.command = {
-        ...preview.command,
-        effect: {
-          ...preview.command.effect,
-          vertices: effectGeometryKind(preview.command.effect) === "open-path"
-            ? preview.effectDrawing.fixedVertices
-            : dedupeClosingVertex(preview.effectDrawing.fixedVertices),
-        },
-      };
+      if (preview.command.effect.kind !== "portal") {
+        preview.command = {
+          ...preview.command,
+          effect: {
+            ...preview.command.effect,
+            vertices: effectGeometryKind(preview.command.effect) === "open-path"
+              ? preview.effectDrawing.fixedVertices
+              : dedupeClosingVertex(preview.effectDrawing.fixedVertices),
+          },
+        };
+      }
       const error = validateEffect(preview.command.effect);
       if (error) return { ok: false, error, revision };
       return engine.commitPreview(token);
@@ -1563,30 +1591,53 @@ export function createSceneEngine(initialScene = createSampleSceneDocument()): S
           ? layer.effects.find((candidate) => candidate.id === selectedEffect?.effectId && candidate.visible)
           : undefined;
         if (effect) {
-          const vertexIndex = pickClosedPolygonVertex(effect.vertices, pointGrid, cssPixelsPerGrid);
-          if (vertexIndex >= 0) {
-            const token = engine.beginPreview({ type: "effect.update", ...selectedEffect, effect });
-            if (preview) preview = {
-              ...preview,
-              effectVertex: { vertexIndex },
-              effectCursorPoint: Object.freeze({ ...effect.vertices[vertexIndex] }),
-            };
-            publish("editor");
-            return { handled: true, token };
-          }
-          const moveHit = effectGeometryKind(effect) === "open-path"
-            ? pointNearPolyline(pointGrid, effect.vertices, Math.max(8 / cssPixelsPerGrid, effect.kind === "wall-of-fire" ? effect.width / 2 : 0))
-            : pointInPolygon(pointGrid, effect.vertices);
-          if (moveHit) {
-            const token = engine.beginPreview({ type: "effect.update", ...selectedEffect, effect });
-            if (preview) preview = {
-              ...preview,
-              effectMove: {
-                initialPointer: Object.freeze({ ...pointGrid }),
-                initialVertices: Object.freeze(effect.vertices.map((vertex) => Object.freeze({ ...vertex }))),
-              },
-            };
-            return { handled: true, token };
+          const edgeTolerance = 8 / cssPixelsPerGrid;
+          if (effect.kind === "portal") {
+            const distance = Math.hypot(pointGrid.x - effect.position.x, pointGrid.y - effect.position.y);
+            if (Math.abs(distance - effect.radius) <= edgeTolerance) {
+              const token = engine.beginPreview({ type: "effect.update", ...selectedEffect, effect });
+              if (preview) preview = { ...preview, effectRadius: true };
+              publish("editor");
+              return { handled: true, token };
+            }
+            if (distance <= effect.radius + edgeTolerance) {
+              const token = engine.beginPreview({ type: "effect.update", ...selectedEffect, effect });
+              if (preview) preview = {
+                ...preview,
+                effectMove: {
+                  initialPointer: Object.freeze({ ...pointGrid }),
+                  initialVertices: Object.freeze([]),
+                  initialPosition: Object.freeze({ ...effect.position }),
+                },
+              };
+              return { handled: true, token };
+            }
+          } else {
+            const vertexIndex = pickClosedPolygonVertex(effect.vertices, pointGrid, cssPixelsPerGrid);
+            if (vertexIndex >= 0) {
+              const token = engine.beginPreview({ type: "effect.update", ...selectedEffect, effect });
+              if (preview) preview = {
+                ...preview,
+                effectVertex: { vertexIndex },
+                effectCursorPoint: Object.freeze({ ...effect.vertices[vertexIndex] }),
+              };
+              publish("editor");
+              return { handled: true, token };
+            }
+            const moveHit = effectGeometryKind(effect) === "open-path"
+              ? pointNearPolyline(pointGrid, effect.vertices, Math.max(edgeTolerance, effect.kind === "wall-of-fire" ? effect.width / 2 : 0))
+              : pointInPolygon(pointGrid, effect.vertices);
+            if (moveHit) {
+              const token = engine.beginPreview({ type: "effect.update", ...selectedEffect, effect });
+              if (preview) preview = {
+                ...preview,
+                effectMove: {
+                  initialPointer: Object.freeze({ ...pointGrid }),
+                  initialVertices: Object.freeze(effect.vertices.map((vertex) => Object.freeze({ ...vertex }))),
+                },
+              };
+              return { handled: true, token };
+            }
           }
         }
       }
@@ -1600,6 +1651,28 @@ export function createSceneEngine(initialScene = createSampleSceneDocument()): S
     },
     updateEffectSelectionInteraction(token, pointGrid) {
       if (!preview || preview.token.id !== token.id || preview.command.type !== "effect.update" || !isFinitePoint(pointGrid)) return;
+      if (preview.command.effect.kind === "portal") {
+        const effect = preview.command.effect;
+        if (preview.effectRadius) {
+          const rawRadius = Math.hypot(pointGrid.x - effect.position.x, pointGrid.y - effect.position.y);
+          const snappedRadius = snapPortalRadius(rawRadius, effect.position, committedScene.table.displayGrid);
+          preview.gridSnapPoint = snappedRadius.snapPoint ? Object.freeze({ ...snappedRadius.snapPoint }) : undefined;
+          engine.updatePreview(token, { ...preview.command, effect: { ...effect, radius: snappedRadius.radius } });
+          return;
+        }
+        if (preview.effectMove) {
+          const delta = {
+            x: pointGrid.x - preview.effectMove.initialPointer.x,
+            y: pointGrid.y - preview.effectMove.initialPointer.y,
+          };
+          const initial = preview.effectMove.initialPosition ?? effect.position;
+          const raw = { x: initial.x + delta.x, y: initial.y + delta.y };
+          const snapped = committedScene.table.displayGrid ? snapPointToGrid(raw) : raw;
+          preview.gridSnapPoint = snapped === raw ? undefined : Object.freeze({ ...snapped });
+          engine.updatePreview(token, { ...preview.command, effect: { ...effect, position: snapped } });
+        }
+        return;
+      }
       let vertices: readonly GridPoint[];
       if (preview.effectVertex) {
         const snapped = committedScene.table.displayGrid ? snapPointToGrid(pointGrid) : pointGrid;
@@ -2120,6 +2193,22 @@ export function snapCalibratedAssetTransform(
   threshold = GRID_SNAP_THRESHOLD
 ): AssetTransform {
   return snapAssetTransformToGrid(transform, calibration, threshold);
+}
+
+function snapPortalRadius(
+  radius: number,
+  center: GridPoint,
+  displayGrid: boolean,
+): { readonly radius: number; readonly snapPoint: GridPoint | null } {
+  const clamped = Math.max(0.5, Math.min(20, radius));
+  if (!displayGrid) return { radius: clamped, snapPoint: null };
+  const handle = { x: center.x + clamped, y: center.y };
+  const snapped = snapPointToGrid(handle);
+  if (snapped.x === handle.x && snapped.y === handle.y) return { radius: clamped, snapPoint: null };
+  return {
+    radius: Math.max(0.5, Math.min(20, snapped.x - center.x)),
+    snapPoint: snapped,
+  };
 }
 
 export function snapPointToGrid(point: GridPoint, threshold = GRID_SNAP_THRESHOLD): GridPoint {
@@ -2645,6 +2734,12 @@ function pickEffectEdge(
     for (let effectIndex = layer.effects.length - 1; effectIndex >= 0; effectIndex--) {
       const effect = layer.effects[effectIndex];
       if (!effect.visible) continue;
+      if (effect.kind === "portal") {
+        if (Math.hypot(pointGrid.x - effect.position.x, pointGrid.y - effect.position.y) <= effect.radius + tolerance) {
+          return { layerId: layer.id, effectId: effect.id };
+        }
+        continue;
+      }
       const effectTolerance = effect.kind === "wall-of-fire" ? Math.max(tolerance, effect.width / 2) : tolerance;
       const segmentCount = effectGeometryKind(effect) === "open-path" ? Math.max(0, effect.vertices.length - 1) : effect.vertices.length;
       for (let vertexIndex = 0; vertexIndex < segmentCount; vertexIndex++) {
@@ -2747,18 +2842,23 @@ function validateLight(light: SceneLight): string | null {
 }
 
 function validateEffect(effect: SceneEffect, preview = false): string | null {
-  if (!effect || (effect.kind !== "rain" && effect.kind !== "embers" && effect.kind !== "fireflies" && effect.kind !== "cloud" && effect.kind !== "acid-pool" && effect.kind !== "lava-pool" && effect.kind !== "ice-field" && effect.kind !== "vortex" && effect.kind !== "wall-of-fire")) return "Unsupported effect kind";
+  if (!effect || (effect.kind !== "rain" && effect.kind !== "embers" && effect.kind !== "fireflies" && effect.kind !== "cloud" && effect.kind !== "acid-pool" && effect.kind !== "lava-pool" && effect.kind !== "ice-field" && effect.kind !== "vortex" && effect.kind !== "portal" && effect.kind !== "wall-of-fire")) return "Unsupported effect kind";
   if (typeof effect.id !== "string" || !effect.id.trim()) return "Effect ID is required";
   const name = normalizeName(effect.name, "Effect");
   if ("error" in name) return name.error;
   if (typeof effect.visible !== "boolean") return "Effect visibility must be a boolean";
-  if (!Array.isArray(effect.vertices) || !effect.vertices.every(isFinitePoint)) return "Effect vertices must contain finite numbers";
-  const vertices = effectGeometryKind(effect) === "open-path" ? effect.vertices : dedupeClosingVertex(effect.vertices);
-  if (!preview && vertices.length < (effectGeometryKind(effect) === "open-path" ? 2 : 3)) {
-    return effectGeometryKind(effect) === "open-path" ? "Effect paths require at least two vertices" : "Effects require at least three vertices";
-  }
-  if (!preview && effectGeometryKind(effect) === "open-path" && !vertices.slice(1).some((vertex, index) => !samePoint(vertex, vertices[index]))) {
-    return "Effect paths require at least one nonzero segment";
+  if (effect.kind === "portal") {
+    if (!isFinitePoint(effect.position)) return "Portal position must contain finite numbers";
+    if (!Number.isFinite(effect.radius) || effect.radius < 0.5 || effect.radius > 20) return "Portal radius must be between 0.5 and 20 grid units";
+  } else {
+    if (!Array.isArray(effect.vertices) || !effect.vertices.every(isFinitePoint)) return "Effect vertices must contain finite numbers";
+    const vertices = effectGeometryKind(effect) === "open-path" ? effect.vertices : dedupeClosingVertex(effect.vertices);
+    if (!preview && vertices.length < (effectGeometryKind(effect) === "open-path" ? 2 : 3)) {
+      return effectGeometryKind(effect) === "open-path" ? "Effect paths require at least two vertices" : "Effects require at least three vertices";
+    }
+    if (!preview && effectGeometryKind(effect) === "open-path" && !vertices.slice(1).some((vertex, index) => !samePoint(vertex, vertices[index]))) {
+      return "Effect paths require at least one nonzero segment";
+    }
   }
   if (!Number.isInteger(effect.seed) || effect.seed < 0 || effect.seed > 0xffffffff) return "Effect seed must be a uint32";
   if (!effect.color || ![effect.color.r, effect.color.g, effect.color.b].every((value) => Number.isInteger(value) && value >= 0 && value <= 255)) {
@@ -2766,6 +2866,13 @@ function validateEffect(effect: SceneEffect, preview = false): string | null {
   }
   if (!Number.isFinite(effect.opacity) || effect.opacity < 0 || effect.opacity > 1) return "Effect opacity must be between 0 and 1";
   if (!Number.isFinite(effect.speed) || effect.speed <= 0) return "Effect speed must be a positive finite number";
+  if (effect.kind === "portal") {
+    if (!Number.isFinite(effect.swirl) || effect.swirl < 0 || effect.swirl > 1) return "Portal swirl must be between 0 and 1";
+    if (!Number.isFinite(effect.rim) || effect.rim < 0 || effect.rim > 1) return "Portal rim must be between 0 and 1";
+    if (effect.speed < 0.02 || effect.speed > 2.5) return "Portal speed must be between 0.02 and 2.5";
+    if (!Number.isFinite(effect.turbulence) || effect.turbulence < 0 || effect.turbulence > 1) return "Portal turbulence must be between 0 and 1";
+    return null;
+  }
   if (effect.kind === "cloud") {
     if (!Number.isFinite(effect.coverage) || effect.coverage < 0 || effect.coverage > 1) return "Cloud coverage must be between 0 and 1";
     if (effect.speed > 2.5) return "Cloud speed must not exceed 2.5 grid units per second";
@@ -2821,32 +2928,43 @@ function validateEffect(effect: SceneEffect, preview = false): string | null {
 
 function sameEffect(left: SceneEffect, right: SceneEffect): boolean {
   if (left.kind !== right.kind) return false;
-  const sameKindParameters = left.kind === "rain"
-    ? left.density === (right as typeof left).density && left.speed === (right as typeof left).speed && left.dropSize === (right as typeof left).dropSize
-    : left.kind === "embers" || left.kind === "fireflies"
-      ? left.density === (right as typeof left).density && left.speed === (right as typeof left).speed && left.particleSize === (right as typeof left).particleSize
-      : left.kind === "cloud"
-        ? left.coverage === (right as typeof left).coverage && left.speed === (right as typeof left).speed && left.scale === (right as typeof left).scale && left.turbulence === (right as typeof left).turbulence
-        : left.kind === "acid-pool"
-          ? left.bubbles === (right as typeof left).bubbles && left.speed === (right as typeof left).speed && left.scale === (right as typeof left).scale && left.turbulence === (right as typeof left).turbulence
-          : left.kind === "lava-pool"
-            ? left.crust === (right as typeof left).crust && left.speed === (right as typeof left).speed && left.scale === (right as typeof left).scale && left.turbulence === (right as typeof left).turbulence
-              && left.minTemperature === (right as typeof left).minTemperature && left.maxTemperature === (right as typeof left).maxTemperature
-            : left.kind === "ice-field"
-              ? left.frost === (right as typeof left).frost && left.speed === (right as typeof left).speed && left.scale === (right as typeof left).scale && left.turbulence === (right as typeof left).turbulence
-              : left.kind === "vortex"
-                ? left.swirl === (right as typeof left).swirl && left.speed === (right as typeof left).speed && left.eyeSize === (right as typeof left).eyeSize && left.clockwise === (right as typeof left).clockwise && left.turbulence === (right as typeof left).turbulence
-                : left.width === (right as typeof left).width && left.intensity === (right as typeof left).intensity && left.speed === (right as typeof left).speed && left.turbulence === (right as typeof left).turbulence;
-  return left.id === right.id && left.name === right.name &&
-    left.visible === right.visible && left.seed === right.seed &&
-    left.color.r === right.color.r && left.color.g === right.color.g && left.color.b === right.color.b &&
-    left.opacity === right.opacity && sameKindParameters &&
-    left.vertices.length === right.vertices.length &&
-    left.vertices.every((vertex, index) => samePoint(vertex, right.vertices[index]));
+  if (left.id !== right.id || left.name !== right.name || left.visible !== right.visible || left.seed !== right.seed ||
+    left.color.r !== right.color.r || left.color.g !== right.color.g || left.color.b !== right.color.b ||
+    left.opacity !== right.opacity) return false;
+  if (left.kind === "portal") {
+    if (right.kind !== "portal") return false;
+    return samePoint(left.position, right.position) && left.radius === right.radius &&
+      left.swirl === right.swirl && left.rim === right.rim &&
+      left.speed === right.speed && left.turbulence === right.turbulence;
+  }
+  if (right.kind === "portal") return false;
+  if (left.vertices.length !== right.vertices.length ||
+    !left.vertices.every((vertex, index) => samePoint(vertex, right.vertices[index]))) return false;
+  switch (left.kind) {
+    case "rain":
+      return right.kind === "rain" && left.density === right.density && left.speed === right.speed && left.dropSize === right.dropSize;
+    case "embers":
+    case "fireflies":
+      return (right.kind === "embers" || right.kind === "fireflies") && left.density === right.density && left.speed === right.speed && left.particleSize === right.particleSize;
+    case "cloud":
+      return right.kind === "cloud" && left.coverage === right.coverage && left.speed === right.speed && left.scale === right.scale && left.turbulence === right.turbulence;
+    case "acid-pool":
+      return right.kind === "acid-pool" && left.bubbles === right.bubbles && left.speed === right.speed && left.scale === right.scale && left.turbulence === right.turbulence;
+    case "lava-pool":
+      return right.kind === "lava-pool" && left.crust === right.crust && left.speed === right.speed && left.scale === right.scale && left.turbulence === right.turbulence
+        && left.minTemperature === right.minTemperature && left.maxTemperature === right.maxTemperature;
+    case "ice-field":
+      return right.kind === "ice-field" && left.frost === right.frost && left.speed === right.speed && left.scale === right.scale && left.turbulence === right.turbulence;
+    case "vortex":
+      return right.kind === "vortex" && left.swirl === right.swirl && left.speed === right.speed && left.eyeSize === right.eyeSize
+        && left.clockwise === right.clockwise && left.turbulence === right.turbulence;
+    case "wall-of-fire":
+      return right.kind === "wall-of-fire" && left.width === right.width && left.intensity === right.intensity && left.speed === right.speed && left.turbulence === right.turbulence;
+  }
 }
 
-function effectGeometryKind(effect: SceneEffect): "polygon" | "open-path" {
-  return effect.kind === "wall-of-fire" ? "open-path" : "polygon";
+function effectGeometryKind(effect: SceneEffect): "polygon" | "open-path" | "point" {
+  return effect.kind === "wall-of-fire" ? "open-path" : effect.kind === "portal" ? "point" : "polygon";
 }
 
 function isLayerEmpty(layer: SceneLayer): boolean {

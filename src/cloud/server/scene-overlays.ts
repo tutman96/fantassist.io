@@ -32,7 +32,7 @@ import {
 } from "./scene-editing";
 
 export type FogPolygonCollection = "fog" | "clear";
-export type EffectKind = "rain" | "embers" | "fireflies" | "cloud" | "acid-pool" | "lava-pool" | "ice-field" | "vortex" | "wall-of-fire";
+export type EffectKind = "rain" | "embers" | "fireflies" | "cloud" | "acid-pool" | "lava-pool" | "ice-field" | "vortex" | "portal" | "wall-of-fire";
 
 export interface GridPointInput {
   readonly x: number;
@@ -58,7 +58,8 @@ export interface LightInput {
 
 export interface EffectInput {
   readonly kind: EffectKind;
-  readonly vertices: readonly GridPointInput[];
+  readonly vertices?: readonly GridPointInput[];
+  readonly position?: GridPointInput;
   readonly name?: string;
   readonly visible?: boolean;
   readonly color?: RgbColorInput;
@@ -77,6 +78,8 @@ export interface EffectInput {
   readonly swirl?: number;
   readonly eyeSize?: number;
   readonly clockwise?: boolean;
+  readonly radius?: number;
+  readonly rim?: number;
   readonly scale?: number;
   readonly turbulence?: number;
   readonly width?: number;
@@ -85,6 +88,7 @@ export interface EffectInput {
 
 export interface UpdateEffectInput {
   readonly vertices?: readonly GridPointInput[];
+  readonly position?: GridPointInput;
   readonly name?: string;
   readonly visible?: boolean;
   readonly color?: RgbColorInput;
@@ -103,6 +107,8 @@ export interface UpdateEffectInput {
   readonly swirl?: number;
   readonly eyeSize?: number;
   readonly clockwise?: boolean;
+  readonly radius?: number;
+  readonly rim?: number;
   readonly scale?: number;
   readonly turbulence?: number;
   readonly width?: number;
@@ -118,6 +124,7 @@ const EFFECT_PARAMS: Readonly<Record<EffectKind, readonly (keyof UpdateEffectInp
   "lava-pool": ["crust", "minTemperature", "maxTemperature", "speed", "scale", "turbulence"],
   "ice-field": ["frost", "speed", "scale", "turbulence"],
   vortex: ["swirl", "eyeSize", "clockwise", "speed", "turbulence"],
+  portal: ["position", "radius", "swirl", "rim", "speed", "turbulence"],
   "wall-of-fire": ["width", "intensity", "speed", "turbulence"],
 };
 
@@ -138,6 +145,8 @@ const EFFECT_DEFAULTS: Readonly<Record<EffectKind, {
   readonly swirl?: number;
   readonly eyeSize?: number;
   readonly clockwise?: boolean;
+  readonly radius?: number;
+  readonly rim?: number;
   readonly scale?: number;
   readonly turbulence?: number;
   readonly width?: number;
@@ -151,6 +160,7 @@ const EFFECT_DEFAULTS: Readonly<Record<EffectKind, {
   "lava-pool": { name: "Lava Pool", color: { r: 255, g: 94, b: 24 }, opacity: 0.95, crust: 0.58, minTemperature: 400, maxTemperature: 6000, speed: 0.22, scale: 2.6, turbulence: 0.65 },
   "ice-field": { name: "Ice Field", color: { r: 146, g: 218, b: 255 }, opacity: 0.88, frost: 0.55, speed: 0.24, scale: 2.8, turbulence: 0.58 },
   vortex: { name: "Vortex", color: { r: 111, g: 190, b: 255 }, opacity: 0.9, swirl: 0.65, eyeSize: 0.16, clockwise: true, speed: 0.34, turbulence: 0.64 },
+  portal: { name: "Portal", color: { r: 112, g: 62, b: 255 }, opacity: 0.92, swirl: 0.7, rim: 0.55, speed: 0.35, turbulence: 0.6 },
   "wall-of-fire": { name: "Wall of Fire", color: { r: 255, g: 91, b: 24 }, opacity: 0.9, width: 1.2, intensity: 0.86, speed: 1.3, turbulence: 0.78 },
 };
 
@@ -1171,6 +1181,9 @@ async function applyBatchOperation(input: {
           swirl: operation.swirl,
           eyeSize: operation.eyeSize,
           clockwise: operation.clockwise,
+          position: operation.position,
+          radius: operation.radius,
+          rim: operation.rim,
           scale: operation.scale,
           turbulence: operation.turbulence,
           width: operation.width,
@@ -1202,6 +1215,9 @@ async function applyBatchOperation(input: {
           swirl: operation.swirl,
           eyeSize: operation.eyeSize,
           clockwise: operation.clockwise,
+          position: operation.position,
+          radius: operation.radius,
+          rim: operation.rim,
           scale: operation.scale,
           turbulence: operation.turbulence,
           width: operation.width,
@@ -1456,17 +1472,33 @@ function normalizeNewEffect(input: EffectInput): V1Effect {
   const seed = input.seed !== undefined ? validateSeed(input.seed) : randomBytes(4).readUInt32BE(0);
   const color = input.color !== undefined ? normalizeRgbColor(input.color, "Effect color") : { ...defaults.color };
   const opacity = readRange(input.opacity, defaults.opacity, 0, 1, "opacity");
-  const vertices = kind === "wall-of-fire"
-    ? normalizeOpenPath(input.vertices, "Wall of Fire path", true)
-    : normalizeClosedPolygon(input.vertices, "Effect polygon");
-  const common = {
+  const commonBase = {
     id,
     name,
     visible: input.visible ?? true,
-    vertices,
     seed,
     color,
     opacity,
+  };
+  if (kind === "portal") {
+    return {
+      portal: {
+        ...commonBase,
+        position: normalizePoint(input.position, "Portal position"),
+        radius: readRange(input.radius, 2.5, 0.5, 20, "radius"),
+        swirl: readRange(input.swirl, defaults.swirl ?? 0.7, 0, 1, "swirl"),
+        rim: readRange(input.rim, defaults.rim ?? 0.55, 0, 1, "rim"),
+        speed: readRange(input.speed, defaults.speed, 0.02, 2.5, "speed"),
+        turbulence: readRange(input.turbulence, defaults.turbulence ?? 0.6, 0, 1, "turbulence"),
+      },
+    };
+  }
+  const vertices = kind === "wall-of-fire"
+    ? normalizeOpenPath(input.vertices ?? [], "Wall of Fire path", true)
+    : normalizeClosedPolygon(input.vertices ?? [], "Effect polygon");
+  const common = {
+    ...commonBase,
+    vertices,
   };
   if (kind === "rain") {
     return {
@@ -1573,7 +1605,8 @@ function normalizeNewEffect(input: EffectInput): V1Effect {
 function mergeEffect(current: V1Effect, update: UpdateEffectInput): V1Effect {
   const kind = effectKindOf(current);
   if (!kind) throw new Error("Stored effect has an unsupported kind");
-  const currentBase = current.rain ?? current.embers ?? current.fireflies ?? current.cloud ?? current.acidPool ?? current.lavaPool ?? current.iceField ?? current.vortex ?? current.wallOfFire;
+  const existingPortal = current.portal;
+  const currentBase = existingPortal ?? current.rain ?? current.embers ?? current.fireflies ?? current.cloud ?? current.acidPool ?? current.lavaPool ?? current.iceField ?? current.vortex ?? current.wallOfFire;
   if (!currentBase) throw new Error("Stored effect is malformed");
   const defaults = EFFECT_DEFAULTS[kind];
   const id = currentBase.id;
@@ -1586,12 +1619,29 @@ function mergeEffect(current: V1Effect, update: UpdateEffectInput): V1Effect {
     b: currentBase.color?.b ?? defaults.color.b,
   };
   const opacity = readRange(update.opacity, currentBase.opacity, 0, 1, "opacity");
+  const commonBase = { id, name, visible, seed, color, opacity };
+  if (kind === "portal") {
+    const existing = current.portal!;
+    return {
+      portal: {
+        ...commonBase,
+        position: update.position !== undefined ? normalizePoint(update.position, "Portal position") : copyVector(existing.position),
+        radius: readRange(update.radius, existing.radius, 0.5, 20, "radius"),
+        swirl: readRange(update.swirl, existing.swirl, 0, 1, "swirl"),
+        rim: readRange(update.rim, existing.rim, 0, 1, "rim"),
+        speed: readRange(update.speed, existing.speed, 0.02, 2.5, "speed"),
+        turbulence: readRange(update.turbulence, existing.turbulence, 0, 1, "turbulence"),
+      },
+    };
+  }
+  const polygonBase = current.rain ?? current.embers ?? current.fireflies ?? current.cloud ?? current.acidPool ?? current.lavaPool ?? current.iceField ?? current.vortex ?? current.wallOfFire;
+  if (!polygonBase) throw new Error("Stored effect is malformed");
   const vertices = update.vertices !== undefined
     ? (kind === "wall-of-fire"
       ? normalizeOpenPath(update.vertices, "Wall of Fire path", true)
       : normalizeClosedPolygon(update.vertices, "Effect polygon"))
-    : currentBase.vertices.map(copyVector);
-  const common = { id, name, visible, vertices, seed, color, opacity };
+    : polygonBase.vertices.map(copyVector);
+  const common = { ...commonBase, vertices };
   if (kind === "rain") {
     const existing = current.rain!;
     return {
@@ -1705,7 +1755,7 @@ function mergeEffect(current: V1Effect, update: UpdateEffectInput): V1Effect {
 
 function validateEffectParamKeys(input: UpdateEffectInput | EffectInput, kind: EffectKind): void {
   const allowed = new Set<string>(EFFECT_PARAMS[kind]);
-  for (const key of ["density", "speed", "dropSize", "particleSize", "coverage", "bubbles", "crust", "minTemperature", "maxTemperature", "frost", "swirl", "eyeSize", "clockwise", "scale", "turbulence", "width", "intensity"] as const) {
+  for (const key of ["density", "speed", "dropSize", "particleSize", "coverage", "bubbles", "crust", "minTemperature", "maxTemperature", "frost", "swirl", "eyeSize", "clockwise", "radius", "rim", "position", "scale", "turbulence", "width", "intensity"] as const) {
     if ((input as Record<string, unknown>)[key] !== undefined && !allowed.has(key)) {
       throw new Error(`${key} is not valid for ${kind} effects`);
     }
@@ -1721,16 +1771,17 @@ function effectKindOf(effect: V1Effect): EffectKind | null {
   if (effect.lavaPool) return "lava-pool";
   if (effect.iceField) return "ice-field";
   if (effect.vortex) return "vortex";
+  if (effect.portal) return "portal";
   if (effect.wallOfFire) return "wall-of-fire";
   return null;
 }
 
 function effectIdOf(effect: V1Effect): string | null {
-  return (effect.rain ?? effect.embers ?? effect.fireflies ?? effect.cloud ?? effect.acidPool ?? effect.lavaPool ?? effect.iceField ?? effect.vortex ?? effect.wallOfFire)?.id ?? null;
+  return (effect.rain ?? effect.embers ?? effect.fireflies ?? effect.cloud ?? effect.acidPool ?? effect.lavaPool ?? effect.iceField ?? effect.vortex ?? effect.portal ?? effect.wallOfFire)?.id ?? null;
 }
 
 function isEffectKind(value: unknown): value is EffectKind {
-  return value === "rain" || value === "embers" || value === "fireflies" || value === "cloud" || value === "acid-pool" || value === "lava-pool" || value === "ice-field" || value === "vortex" || value === "wall-of-fire";
+  return value === "rain" || value === "embers" || value === "fireflies" || value === "cloud" || value === "acid-pool" || value === "lava-pool" || value === "ice-field" || value === "vortex" || value === "portal" || value === "wall-of-fire";
 }
 
 function findEffectState(state: CloudSceneState, layerId: string, effectId: string): CloudEffectState {

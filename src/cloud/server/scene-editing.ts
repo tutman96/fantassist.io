@@ -128,6 +128,7 @@ export type CloudEffectState =
   | (CloudEffectStateBase & { readonly kind: "lava-pool"; readonly crust: number; readonly speed: number; readonly scale: number; readonly turbulence: number; readonly minTemperature: number; readonly maxTemperature: number })
   | (CloudEffectStateBase & { readonly kind: "ice-field"; readonly frost: number; readonly speed: number; readonly scale: number; readonly turbulence: number })
   | (CloudEffectStateBase & { readonly kind: "vortex"; readonly swirl: number; readonly speed: number; readonly eyeSize: number; readonly clockwise: boolean; readonly turbulence: number })
+  | { readonly layerId: string; readonly id: string; readonly name: string; readonly visible: boolean; readonly seed: number; readonly color: { readonly r: number; readonly g: number; readonly b: number }; readonly opacity: number; readonly kind: "portal"; readonly position: { readonly x: number; readonly y: number }; readonly radius: number; readonly swirl: number; readonly rim: number; readonly speed: number; readonly turbulence: number }
   | (CloudEffectStateBase & { readonly kind: "wall-of-fire"; readonly width: number; readonly intensity: number; readonly speed: number; readonly turbulence: number });
 
 export type CloudSceneLayerState =
@@ -356,14 +357,13 @@ function fogLayerState(layer: V1FogLayer, index: number): CloudSceneLayerState {
 }
 
 function effectState(effect: V1Effect, layerId: string): CloudEffectState | null {
-  const base = effect.rain ?? effect.embers ?? effect.fireflies ?? effect.cloud ?? effect.acidPool ?? effect.lavaPool ?? effect.iceField ?? effect.vortex ?? effect.wallOfFire;
+  const base = effect.rain ?? effect.embers ?? effect.fireflies ?? effect.cloud ?? effect.acidPool ?? effect.lavaPool ?? effect.iceField ?? effect.vortex ?? effect.portal ?? effect.wallOfFire;
   if (!base) return null;
-  const common = {
+  const baseCommon = {
     layerId,
     id: base.id,
     name: base.name,
     visible: base.visible,
-    vertices: base.vertices.map((vertex) => ({ x: vertex.x, y: vertex.y })),
     seed: base.seed,
     color: {
       r: base.color?.r ?? 255,
@@ -371,6 +371,24 @@ function effectState(effect: V1Effect, layerId: string): CloudEffectState | null
       b: base.color?.b ?? 255,
     },
     opacity: base.opacity,
+  };
+  if (effect.portal) {
+    return {
+      ...baseCommon,
+      kind: "portal",
+      position: { x: effect.portal.position.x, y: effect.portal.position.y },
+      radius: effect.portal.radius,
+      swirl: effect.portal.swirl,
+      rim: effect.portal.rim,
+      speed: effect.portal.speed,
+      turbulence: effect.portal.turbulence,
+    };
+  }
+  const polygonBase = effect.rain ?? effect.embers ?? effect.fireflies ?? effect.cloud ?? effect.acidPool ?? effect.lavaPool ?? effect.iceField ?? effect.vortex ?? effect.wallOfFire;
+  if (!polygonBase) return null;
+  const common = {
+    ...baseCommon,
+    vertices: polygonBase.vertices.map((vertex) => ({ x: vertex.x, y: vertex.y })),
   };
   if (effect.rain) {
     return { ...common, kind: "rain", density: effect.rain.density, speed: effect.rain.speed, dropSize: effect.rain.dropSize };

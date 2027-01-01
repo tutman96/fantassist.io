@@ -6,13 +6,13 @@ import type { ParticleEmitter } from "../particles/particle-emitter";
 import type { SceneEngineSnapshot } from "../../engine/scene-engine";
 import type { SceneEffect, SceneLight } from "../../engine/scene-document";
 import { advanceEffectTransitions, createInitialEffectTransitions, effectTransitionIntensity, hasEffectAnimationDemand, reconcileEffectTransitions } from "../effect-transitions";
-import { fogHandleVertices, outlineFogPolygons, outlinePolygon, outlineWallPolygons, polygonHandleVertices, tessellateFogPolygons, tessellatePolygon, wallSegmentVertices } from "../fog-geometry";
+import { fogHandleVertices, outlineCircle, outlineFogPolygons, outlinePolygon, outlineWallPolygons, polygonHandleVertices, tessellateFogPolygons, tessellatePolygon, wallSegmentVertices } from "../fog-geometry";
 import { createFallbackImageUpload } from "../image-texture";
 import type { MediaTextureUpload } from "../image-texture";
 import { compileSceneLayerOperations, FOG_EDGE_SPREAD_GRID } from "../render-plan";
 import type { RenderPlan, SceneLayerOperation } from "../render-plan";
 import { effectRendererDefinition, isParticleEffect } from "../effect-renderer-definitions";
-import type { AcidPoolEffectDefinition, AcidPoolSceneEffect, CloudEffectDefinition, CloudSceneEffect, EffectRendererDefinition, IceFieldEffectDefinition, IceFieldSceneEffect, LavaPoolEffectDefinition, LavaPoolSceneEffect, ParticleEffectDefinition, ParticleSceneEffect, PathEffectDefinition, VortexEffectDefinition, VortexSceneEffect, WallOfFireSceneEffect } from "../effect-renderer-definitions";
+import type { AcidPoolEffectDefinition, AcidPoolSceneEffect, CloudEffectDefinition, CloudSceneEffect, EffectRendererDefinition, IceFieldEffectDefinition, IceFieldSceneEffect, LavaPoolEffectDefinition, LavaPoolSceneEffect, ParticleEffectDefinition, ParticleSceneEffect, PathEffectDefinition, PortalEffectDefinition, PortalSceneEffect, VortexEffectDefinition, VortexSceneEffect, WallOfFireSceneEffect } from "../effect-renderer-definitions";
 import { buildOpenPathMesh, outlineOpenPath } from "../path-geometry";
 import { compileEffectPerspective } from "../effect-perspective";
 import { compileProjection, projectionUniforms } from "../projection";
@@ -145,7 +145,12 @@ interface PathEffectDrawEntry extends EffectDrawEntryBase {
   readonly glowDrawable?: Draw;
 }
 
-type EffectDrawEntry = ParticleEffectDrawEntry | CloudEffectDrawEntry | AcidPoolEffectDrawEntry | PathEffectDrawEntry;
+interface PointEffectDrawEntry extends EffectDrawEntryBase {
+  readonly family: "procedural-point";
+  readonly definition: PortalEffectDefinition;
+}
+
+type EffectDrawEntry = ParticleEffectDrawEntry | CloudEffectDrawEntry | AcidPoolEffectDrawEntry | PathEffectDrawEntry | PointEffectDrawEntry;
 
 function isParticleEntry(entry: EffectDrawEntry): entry is ParticleEffectDrawEntry {
   return entry.family === "particle";
@@ -195,6 +200,12 @@ function radianceLightData(lights: readonly SceneLight[]): Float32Array<ArrayBuf
 }
 
 function effectEmitterGeometry(sceneEffect: SceneEffect) {
+  if (sceneEffect.kind === "portal") {
+    const min = [sceneEffect.position.x - sceneEffect.radius, sceneEffect.position.y - sceneEffect.radius] as const;
+    const max = [sceneEffect.position.x + sceneEffect.radius, sceneEffect.position.y + sceneEffect.radius] as const;
+    const area = Math.PI * sceneEffect.radius * sceneEffect.radius;
+    return { min, max, boundsArea: Math.max(0, max[0] - min[0]) * Math.max(0, max[1] - min[1]), polygonArea: area };
+  }
   if (sceneEffect.vertices.length === 0) return { min: [0, 0] as const, max: [0, 0] as const, boundsArea: 0, polygonArea: 0 };
   const xs = sceneEffect.vertices.map((vertex) => vertex.x);
   const ys = sceneEffect.vertices.map((vertex) => vertex.y);
@@ -205,6 +216,12 @@ function effectEmitterGeometry(sceneEffect: SceneEffect) {
     return sum + vertex.x * next.y - next.x * vertex.y;
   }, 0)) / 2;
   return { min, max, boundsArea: Math.max(0, max[0] - min[0]) * Math.max(0, max[1] - min[1]), polygonArea };
+}
+
+function effectDrawGeometryKey(sceneEffect: SceneEffect): string {
+  return JSON.stringify(sceneEffect.kind === "portal"
+    ? [sceneEffect.kind, sceneEffect.position, sceneEffect.radius, sceneEffect.seed]
+    : [sceneEffect.kind, sceneEffect.vertices, sceneEffect.seed]);
 }
 
 function effectPoolCapacity(emissionRate: number, maxLifetime: number): number {
@@ -402,6 +419,24 @@ export function createSceneExecutor(
     turbulence: sceneEffect.turbulence,
     transition,
     polygon_vertex_count: polygonVertexCount,
+  });
+  const portalEffectParams = (
+    sceneEffect: PortalSceneEffect,
+    time: number,
+    transition: number,
+  ) => ({
+    ...effectSpatialParams(),
+    time,
+    seed: sceneEffect.seed,
+    color: [sceneEffect.color.r / 255, sceneEffect.color.g / 255, sceneEffect.color.b / 255],
+    opacity: sceneEffect.opacity,
+    center: [sceneEffect.position.x, sceneEffect.position.y],
+    radius: sceneEffect.radius,
+    swirl: sceneEffect.swirl,
+    rim: sceneEffect.rim,
+    speed: sceneEffect.speed,
+    turbulence: sceneEffect.turbulence,
+    transition,
   });
   const wallOfFireParams = (sceneEffect: WallOfFireSceneEffect, time: number, transition: number) => ({
     ...effectSpatialParams(),
@@ -670,25 +705,31 @@ export function createSceneExecutor(
   const createEffectEntry = (layerId: string, sceneEffect: SceneEffect, steadyState = false): EffectDrawEntry | undefined => {
     const definition = effectRendererDefinition(sceneEffect);
     const emitterGeometry = effectEmitterGeometry(sceneEffect);
-    const polygonData = new Float32Array(sceneEffect.vertices.flatMap((vertex) => [vertex.x, vertex.y]));
+    const polygonData = new Float32Array(sceneEffect.kind === "portal" ? [] : sceneEffect.vertices.flatMap((vertex) => [vertex.x, vertex.y]));
     const polygonStorage = storage(gpu, Math.max(8, polygonData.byteLength)) as StorageBuffer & { destroy(): void };
     if (polygonData.byteLength > 0) polygonStorage.write(polygonData);
     const guideVertices = plan.showEditorGrid
-      ? definition.family === "procedural-path" ? outlineOpenPath(sceneEffect.vertices) : outlinePolygon(sceneEffect.vertices)
+      ? sceneEffect.kind === "portal" ? outlineCircle(sceneEffect.position, sceneEffect.radius)
+        : definition.family === "procedural-path" ? outlineOpenPath(sceneEffect.vertices) : outlinePolygon(sceneEffect.vertices)
       : null;
     const guideGeometry = guideVertices ? geometry(gpu, {
       buffers: [{ attributes: { point_grid: { format: "float32x2", location: 0 } }, data: guideVertices }],
       topology: "line-list",
       label: `${sceneEffect.kind}-guide:${sceneEffect.id}`,
     }) : undefined;
-    const handleGeometry = plan.showEditorGrid && sceneEffect.vertices.length > 0 ? geometry(gpu, {
+    const handleVertices = plan.showEditorGrid
+      ? sceneEffect.kind === "portal"
+        ? polygonHandleVertices([{ x: sceneEffect.position.x + sceneEffect.radius, y: sceneEffect.position.y }])
+        : sceneEffect.vertices.length > 0 ? polygonHandleVertices(sceneEffect.vertices) : null
+      : null;
+    const handleGeometry = handleVertices ? geometry(gpu, {
       buffers: [{
         attributes: {
           point_grid: { format: "float32x2", location: 0, offset: 0 },
           corner: { format: "float32x2", location: 1, offset: 8 },
         },
         stride: 16,
-        data: polygonHandleVertices(sceneEffect.vertices),
+        data: handleVertices,
       }],
       topology: "triangle-list",
       label: `${sceneEffect.kind}-handles:${sceneEffect.id}`,
@@ -701,8 +742,8 @@ export function createSceneExecutor(
       polygonStorage,
       emitterMin: emitterGeometry.min,
       emitterMax: emitterGeometry.max,
-      polygonVertexCount: sceneEffect.vertices.length,
-      geometryKey: JSON.stringify([sceneEffect.kind, sceneEffect.vertices, sceneEffect.seed]),
+      polygonVertexCount: sceneEffect.kind === "portal" ? 0 : sceneEffect.vertices.length,
+      geometryKey: effectDrawGeometryKey(sceneEffect),
       guide: guideGeometry ? draw(gpu, {
         shader: shaders.fogGuide,
         geometry: guideGeometry,
@@ -718,6 +759,32 @@ export function createSceneExecutor(
         set: { params: { ...spatialParamsWithCssScale(), color: definition.handleColor } },
       }) : undefined,
     };
+    if (definition.family === "procedural-point") {
+      if (sceneEffect.kind !== "portal") throw new Error(`Effect '${sceneEffect.kind}' does not match its renderer definition`);
+      const extent = 1.15;
+      const corners = new Float32Array([
+        -extent, -extent, extent, -extent, -extent, extent,
+        -extent, extent, extent, -extent, extent, extent,
+      ]);
+      const pointGeometry = geometry(gpu, {
+        buffers: [{ attributes: { local: { format: "float32x2", location: 0 } }, data: corners }],
+        topology: "triangle-list",
+        label: `portal:${sceneEffect.id}`,
+      });
+      return {
+        ...common,
+        family: "procedural-point",
+        definition,
+        geometries: [...common.geometries, pointGeometry],
+        drawable: draw(gpu, {
+          shader: definition.shader(shaders),
+          geometry: pointGeometry,
+          blend: definition.blend,
+          label: `portal:${sceneEffect.id}`,
+          set: { params: portalEffectParams(sceneEffect, 0, 1) },
+        }),
+      };
+    }
     if (definition.family === "procedural-path") {
       if (sceneEffect.kind !== "wall-of-fire") throw new Error(`Effect '${sceneEffect.kind}' does not match its renderer definition`);
       const pathMesh = buildOpenPathMesh(sceneEffect.vertices);
@@ -1157,7 +1224,7 @@ export function createSceneExecutor(
       const nextTransitions = reconcileEffectTransitions(effectTransitions, nextSnapshot.scene);
       const replacedEntries: EffectDrawEntry[] = [];
       const nextEntries = nextTransitions.entries.flatMap((transition) => {
-        const geometryKey = JSON.stringify([transition.effect.kind, transition.effect.vertices, transition.effect.seed]);
+        const geometryKey = effectDrawGeometryKey(transition.effect);
         const existing = effectEntries.find((entry) =>
           entry.layerId === transition.layerId && entry.effectId === transition.effect.id && entry.geometryKey === geometryKey
         );
@@ -1388,6 +1455,12 @@ export function createSceneExecutor(
                             effectTransitionIntensity(transition.progress),
                             entry.polygonVertexCount,
                           ) });
+                } else if (entry.family === "procedural-point" && transition.effect.kind === "portal") {
+                  entry.drawable.set({ params: portalEffectParams(
+                    transition.effect,
+                    time,
+                    effectTransitionIntensity(transition.progress),
+                  ) });
                 } else if (entry.family === "procedural-path" && transition.effect.kind === "wall-of-fire") {
                   entry.glowDrawable?.set({ params: wallOfFireGlowParams(
                     transition.effect,
@@ -1500,8 +1573,8 @@ export function createSceneExecutor(
               if (layer?.type !== "effects" || !layer.visible) continue;
               const selected = snapshot.selectedEffect?.layerId === entry.layerId && snapshot.selectedEffect.effectId === entry.effectId;
               const cursor = snapshot.effectCursorPoint;
-              const lastVertex = transition.effect.vertices.at(-1);
-              const drawing = Boolean(snapshot.effectDrawingActive && cursor && lastVertex && cursor.x === lastVertex.x && cursor.y === lastVertex.y);
+              const lastVertex = transition.effect.kind === "portal" ? undefined : transition.effect.vertices.at(-1);
+              const drawing = Boolean(snapshot.effectDrawingActive && cursor && (transition.effect.kind === "portal" || (lastVertex && cursor.x === lastVertex.x && cursor.y === lastVertex.y)));
               entry.guide?.set({ params: { ...spatialParams(), color: drawing ? entry.definition.drawingGuideColor : selected ? entry.definition.selectedGuideColor : entry.definition.guideColor } });
               entry.handles?.set({ params: { ...spatialParamsWithCssScale(), color: drawing ? entry.definition.drawingHandleColor : entry.definition.handleColor } });
               if (entry.guide) pass.draw(entry.guide);

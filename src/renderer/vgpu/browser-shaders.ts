@@ -24,6 +24,7 @@ import acidPool from "./shaders/acid-pool.wgsl";
 import lavaPool from "./shaders/lava-pool.wgsl";
 import iceField from "./shaders/ice-field.wgsl";
 import vortex from "./shaders/vortex.wgsl";
+import portal from "./shaders/portal.wgsl";
 import wallOfFire from "./shaders/wall-of-fire.wgsl";
 import wallOfFireGlow from "./shaders/wall-of-fire-glow.wgsl";
 import sceneCopy from "./shaders/scene-copy.wgsl";
@@ -57,6 +58,7 @@ export const browserSceneShaders = {
   lavaPool,
   iceField,
   vortex,
+  portal,
   wallOfFire,
   wallOfFireGlow,
   sceneCopy,

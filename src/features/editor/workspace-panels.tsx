@@ -82,7 +82,7 @@ export function WorkspacePanels({
         onOpenChange={setInspectorOpen}
         eyebrow="Inspector"
         title={assetSelected ? asset.name : selectedEffect ? selectedEffect.name : selectedLight && lightSelection ? (selectedLight.name?.trim() || `Light ${lightSelection.lightIndex + 1}`) : selectedFogPolygon && fogSelection ? (selectedFogPolygon.name?.trim() || `${fogSelection.collection === "fog" ? "Fog" : fogSelection.collection === "clear" ? "Clear" : "Wall"} ${fogSelection.collection === "wall" ? "" : "polygon "}${fogSelection.polygonIndex + 1}`) : sceneSnapshot.scene.name}
-        detail={assetSelected ? `${asset.type === "video" ? "Video" : "Image"} · revision ${sceneSnapshot.revision}` : selectedEffect && selectedEffectDefinition ? `${selectedEffectDefinition.label} ${selectedEffectDefinition.geometryNoun} · ${selectedEffect.vertices.length} points · revision ${sceneSnapshot.revision}` : selectedLight ? `Colored light · revision ${sceneSnapshot.revision}` : selectedFogPolygon ? `${selectedFogPolygon.vertices.length} points · revision ${sceneSnapshot.revision}` : `${sceneSnapshot.scene.assets.length} asset${sceneSnapshot.scene.assets.length === 1 ? "" : "s"} · ${sceneSnapshot.scene.layers.length} layer${sceneSnapshot.scene.layers.length === 1 ? "" : "s"}`}
+        detail={assetSelected ? `${asset.type === "video" ? "Video" : "Image"} · revision ${sceneSnapshot.revision}` : selectedEffect && selectedEffectDefinition ? `${selectedEffectDefinition.label} ${selectedEffectDefinition.geometryNoun} · ${selectedEffect.kind === "portal" ? `radius ${selectedEffect.radius.toFixed(1)}` : `${selectedEffect.vertices.length} points`} · revision ${sceneSnapshot.revision}` : selectedLight ? `Colored light · revision ${sceneSnapshot.revision}` : selectedFogPolygon ? `${selectedFogPolygon.vertices.length} points · revision ${sceneSnapshot.revision}` : `${sceneSnapshot.scene.assets.length} asset${sceneSnapshot.scene.assets.length === 1 ? "" : "s"} · ${sceneSnapshot.scene.layers.length} layer${sceneSnapshot.scene.layers.length === 1 ? "" : "s"}`}
         icon={assetSelected ? asset.type === "video" ? <Film /> : <ImageIcon /> : selectedEffect ? <EffectIcon effect={selectedEffect.kind} /> : selectedLight ? <Lightbulb /> : selectedFogPolygon ? fogSelection?.collection === "wall" ? <BrickWall /> : <CloudFog /> : <MousePointer2 />}
         className="top-20 right-3 left-3 max-h-[55%] sm:pointer-events-auto sm:relative sm:top-auto sm:right-auto sm:left-auto sm:flex sm:max-h-[55%] sm:w-full sm:shrink-0 sm:flex-col"
         contentClassName="max-h-[calc(55svh-5rem)] sm:h-full sm:max-h-none"
@@ -234,7 +234,7 @@ export function WorkspacePanels({
                             }}
                             className="h-7 min-w-0 flex-1 justify-start px-1 font-mono text-[9px] tracking-wide text-violet-100/60 uppercase hover:bg-transparent aria-pressed:text-cyan-100"
                           >
-                            <span className="truncate">{effect.name} · {effect.vertices.length} points</span>
+                            <span className="truncate">{effect.name} · {effect.kind === "portal" ? `r ${effect.radius.toFixed(1)}` : `${effect.vertices.length} points`}</span>
                           </Button>
                           <LayerIconButton
                             label={effect.visible ? `Hide ${effect.name}` : `Show ${effect.name}`}

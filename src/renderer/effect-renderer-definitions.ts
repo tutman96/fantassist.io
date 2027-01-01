@@ -11,6 +11,7 @@ export type AcidPoolSceneEffect = Extract<SceneEffect, { readonly kind: "acid-po
 export type LavaPoolSceneEffect = Extract<SceneEffect, { readonly kind: "lava-pool" }>;
 export type IceFieldSceneEffect = Extract<SceneEffect, { readonly kind: "ice-field" }>;
 export type VortexSceneEffect = Extract<SceneEffect, { readonly kind: "vortex" }>;
+export type PortalSceneEffect = Extract<SceneEffect, { readonly kind: "portal" }>;
 export type WallOfFireSceneEffect = Extract<SceneEffect, { readonly kind: "wall-of-fire" }>;
 
 interface EffectRendererDefinitionBase {
@@ -59,13 +60,18 @@ export interface VortexEffectDefinition extends EffectRendererDefinitionBase {
   readonly kind: "vortex";
 }
 
+export interface PortalEffectDefinition extends EffectRendererDefinitionBase {
+  readonly family: "procedural-point";
+  readonly kind: "portal";
+}
+
 export interface PathEffectDefinition extends EffectRendererDefinitionBase {
   readonly family: "procedural-path";
   readonly kind: "wall-of-fire";
   glowShader(shaders: SceneShaders): ShaderSource;
 }
 
-export type EffectRendererDefinition = ParticleEffectDefinition | CloudEffectDefinition | AcidPoolEffectDefinition | LavaPoolEffectDefinition | IceFieldEffectDefinition | VortexEffectDefinition | PathEffectDefinition;
+export type EffectRendererDefinition = ParticleEffectDefinition | CloudEffectDefinition | AcidPoolEffectDefinition | LavaPoolEffectDefinition | IceFieldEffectDefinition | VortexEffectDefinition | PortalEffectDefinition | PathEffectDefinition;
 
 interface ParticleEffectContextDefinition {
   readonly bytesPerParticle: number;
@@ -184,6 +190,17 @@ const DEFINITIONS: Readonly<Record<SceneEffect["kind"], EffectRendererDefinition
     handleColor: [0.3, 0.82, 1, 1],
     drawingHandleColor: [0.6, 0.96, 1, 1],
     shader: (shaders) => shaders.vortex,
+  },
+  portal: {
+    family: "procedural-point",
+    kind: "portal",
+    blend: "premultiplied",
+    guideColor: [0.34, 0.2, 0.58, 0.5],
+    selectedGuideColor: [0.72, 0.55, 1, 0.95],
+    drawingGuideColor: [0.84, 0.68, 1, 1],
+    handleColor: [0.72, 0.52, 1, 1],
+    drawingHandleColor: [0.9, 0.78, 1, 1],
+    shader: (shaders) => shaders.portal,
   },
   "wall-of-fire": {
     family: "procedural-path",
