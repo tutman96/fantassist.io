@@ -14,9 +14,11 @@ import {
   type CloudCampaignManifest,
   type CloudSceneEntry,
 } from "../contracts";
+import type { SceneEnvironment } from "../../engine/scene-document";
 import { DEFAULT_DISPLAY, getTableBounds } from "../../engine/table-camera";
 import { createBlankV1SceneRecord } from "../../persistence/v1/scene-lifecycle";
 import { decodeV1Scene, encodeV1Scene } from "../../persistence/v1/scene-codec";
+import { projectSceneEnvironment } from "../../persistence/v1/scene-environment";
 import type {
   V1Asset,
   V1AssetLayer,
@@ -70,6 +72,7 @@ export interface CloudSceneState {
       readonly height: number;
     };
   };
+  readonly environment: SceneEnvironment;
   readonly layers: readonly CloudSceneLayerState[];
   readonly assets: readonly {
     readonly id: string;
@@ -310,6 +313,7 @@ export function buildCloudSceneState(
         height: tableBounds.height,
       },
     },
+    environment: projectSceneEnvironment(scene.environment),
     layers,
     assets,
   };

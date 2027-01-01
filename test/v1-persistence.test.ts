@@ -4,6 +4,7 @@ import test from "node:test";
 import { TarReader } from "@gera2ld/tarjs";
 import "fake-indexeddb/auto";
 
+import { DEFAULT_SCENE_ENVIRONMENT } from "../src/engine/scene-document";
 import { decodeV1Scene, decodeV1SceneExport, encodeV1Scene, encodeV1SceneExport } from "../src/persistence/v1/scene-codec";
 import { applyAssetVisibilityMetadata, hydrateAssetDisplayNames, patchV1SceneTransforms, projectV1Scene } from "../src/persistence/v1/scene-adapter";
 import { prepareV1CampaignExport } from "../src/persistence/v1/campaign-export";
@@ -689,6 +690,40 @@ test("v1 repositories use exact stores and reject stale scene saves", async () =
     "scene_2",
     "settings",
   ]);
+});
+
+test("scene environment round-trips through the V1 proto and projects legacy defaults", () => {
+  const environment = {
+    grid: { color: { r: 255, g: 96, b: 12 }, opacity: 0 },
+    ambient: { color: { r: 180, g: 210, b: 255 }, intensity: 0.25 },
+  };
+  const withEnvironment: V1Scene = { ...fullScene, environment };
+  assert.deepEqual(decodeV1Scene(encodeV1Scene(withEnvironment)).environment, environment);
+
+  const autoGrid: V1Scene = { ...fullScene, environment: { grid: { opacity: 0.4 } } };
+  assert.deepEqual(decodeV1Scene(encodeV1Scene(autoGrid)).environment, { grid: { opacity: 0.4 } });
+
+  const exported = encodeV1SceneExport({ scene: withEnvironment, files: [] });
+  assert.deepEqual(decodeV1SceneExport(exported).scene.environment, environment);
+
+  assert.equal(decodeV1Scene(encodeV1Scene(fullScene)).environment, undefined);
+  assert.deepEqual(projectV1Scene(fullScene).environment, DEFAULT_SCENE_ENVIRONMENT);
+
+  const customDocument = projectV1Scene(withEnvironment);
+  assert.deepEqual(customDocument.environment, environment);
+  const patched = patchV1SceneTransforms(fullScene, customDocument, 8);
+  assert.deepEqual(patched.environment, environment);
+  assert.deepEqual(decodeV1Scene(encodeV1Scene(patched)).environment, environment);
+
+  const autoDocument = projectV1Scene(autoGrid);
+  assert.deepEqual(autoDocument.environment, {
+    grid: { color: null, opacity: 0.4 },
+    ambient: { color: { r: 255, g: 255, b: 255 }, intensity: 0.06 },
+  });
+  assert.deepEqual(patchV1SceneTransforms(fullScene, autoDocument, 8).environment, {
+    grid: { opacity: 0.4 },
+    ambient: { color: { r: 255, g: 255, b: 255 }, intensity: 0.06 },
+  });
 });
 
 function deleteDatabase(name: string): Promise<void> {

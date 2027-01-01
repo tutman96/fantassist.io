@@ -4,8 +4,19 @@ import type { V1Scene, V1SceneExport, V1SceneExportFile } from "./types";
 
 const SOURCE = `
 syntax = "proto3";
-message Scene { string id = 1; string name = 2; uint64 version = 3; TableOptions table = 4; repeated Layer layers = 5; }
+message Scene { string id = 1; string name = 2; uint64 version = 3; TableOptions table = 4; repeated Layer layers = 5; SceneEnvironment environment = 6; }
 message TableOptions { bool displayGrid = 1; Vector2d offset = 2; double rotation = 3; double scale = 4; }
+message SceneEnvironment { GridAppearance grid = 1; AmbientLight ambient = 2; }
+message GridAppearance {
+  Color color = 1;
+  optional double opacity = 2;
+  message Color { uint32 r = 1; uint32 g = 2; uint32 b = 3; }
+}
+message AmbientLight {
+  Color color = 1;
+  optional double intensity = 2;
+  message Color { uint32 r = 1; uint32 g = 2; uint32 b = 3; }
+}
 message Vector2d { double x = 1; double y = 2; }
 message Size { double width = 1; double height = 2; }
 message Layer {
@@ -204,12 +215,14 @@ function normalizeExportFile(value: unknown): V1SceneExportFile {
 function normalizeScene(value: Record<string, unknown>): V1Scene {
   const version = number(value.version);
   const table = record(value.table);
+  const environment = record(value.environment);
   if (!Number.isSafeInteger(version) || version < 0) throw new Error("Scene version must be a nonnegative safe integer");
   return {
     id: string(value.id),
     name: string(value.name),
     version,
     ...(table ? { table: normalizeTable(table) } : {}),
+    ...(environment ? { environment: normalizeEnvironment(environment) } : {}),
     layers: array(value.layers)
       .map(record)
       .filter((layer): layer is Record<string, unknown> => layer !== null)
@@ -226,6 +239,35 @@ function normalizeTable(value: Record<string, unknown>) {
     rotation: number(value.rotation),
     scale: number(value.scale),
   };
+}
+
+function normalizeEnvironment(value: Record<string, unknown>) {
+  const grid = record(value.grid);
+  const ambient = record(value.ambient);
+  return {
+    ...(grid ? { grid: normalizeGridAppearance(grid) } : {}),
+    ...(ambient ? { ambient: normalizeAmbientLight(ambient) } : {}),
+  };
+}
+
+function normalizeGridAppearance(value: Record<string, unknown>) {
+  const color = record(value.color);
+  return {
+    ...(color ? { color: rgbColor(color) } : {}),
+    ...(has(value, "opacity") ? { opacity: number(value.opacity) } : {}),
+  };
+}
+
+function normalizeAmbientLight(value: Record<string, unknown>) {
+  const color = record(value.color);
+  return {
+    ...(color ? { color: rgbColor(color) } : {}),
+    ...(has(value, "intensity") ? { intensity: number(value.intensity) } : {}),
+  };
+}
+
+function rgbColor(value: Record<string, unknown>) {
+  return { r: number(value.r), g: number(value.g), b: number(value.b) };
 }
 
 function normalizeLayer(value: Record<string, unknown>) {

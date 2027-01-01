@@ -221,11 +221,33 @@ export interface V1TableOptions {
   readonly scale: number;
 }
 
+export interface V1RgbColor {
+  readonly r: number;
+  readonly g: number;
+  readonly b: number;
+}
+
+export interface V1GridAppearance {
+  readonly color?: V1RgbColor;
+  readonly opacity?: number;
+}
+
+export interface V1AmbientLight {
+  readonly color?: V1RgbColor;
+  readonly intensity?: number;
+}
+
+export interface V1SceneEnvironment {
+  readonly grid?: V1GridAppearance;
+  readonly ambient?: V1AmbientLight;
+}
+
 export interface V1Scene {
   readonly id: string;
   readonly name: string;
   readonly version: number;
   readonly table?: V1TableOptions;
+  readonly environment?: V1SceneEnvironment;
   readonly layers: readonly V1Layer[];
 }
 

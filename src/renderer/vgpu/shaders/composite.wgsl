@@ -22,6 +22,9 @@ struct Params {
   interaction_wall: f32,
   interaction_effect: f32,
   snap_active: f32,
+  grid_color: vec4f,
+  grid_opacity: f32,
+  grid_auto: f32,
 }
 
 @group(0) @binding(0) var scene: texture_2d<f32>;
@@ -49,7 +52,10 @@ fn box_distance(point: vec2f, center: vec2f, half_size: vec2f) -> f32 {
     min(fract(world.y), 1.0 - fract(world.y))
   ) * params.pixels_per_grid;
   let grid = (1.0 - smoothstep(0.25 * css_scale, 0.75 * css_scale, grid_distance)) * params.show_grid * mix(1.0, 0.05, outside_table * params.show_editor);
-  color = mix(color, vec3f(1.0) - clamp(color, vec3f(0.0), vec3f(1.0)), grid * mix(0.3, 0.12, params.show_editor));
+  let grid_alpha = grid * params.grid_opacity * mix(1.0, 0.4, params.show_editor);
+  let auto_grid_target = vec3f(1.0) - clamp(color, vec3f(0.0), vec3f(1.0));
+  let grid_target = mix(params.grid_color.rgb, auto_grid_target, params.grid_auto);
+  color = mix(color, grid_target, grid_alpha);
 
   let table_edge_distance = min(
     min(abs(world.x - params.table_min.x), abs(world.x - params.table_max.x)),

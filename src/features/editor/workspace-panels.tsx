@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
-import { BrickWall, CloudFog, Eraser, Eye, EyeOff, Film, GripVertical, ImageIcon, Layers3, Lightbulb, MousePointer2, Pencil, Plus, Trash2, Volume2, VolumeX, WandSparkles } from "lucide-react";
+import { BrickWall, CloudFog, Eraser, Eye, EyeOff, Film, GripVertical, ImageIcon, Layers3, Lightbulb, Monitor, MousePointer2, Pencil, Plus, Trash2, Volume2, VolumeX, WandSparkles } from "lucide-react";
 
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle, DialogTrigger } from "@/components/ui/dialog";
@@ -12,8 +12,9 @@ import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover
 import { Separator } from "@/components/ui/separator";
 import type { PreviewToken, SceneEngine, SceneEngineSnapshot } from "@/engine/scene-engine";
 import type { LightSelection } from "@/engine/scene-engine";
-import type { SceneEffect, SceneLayer, SceneLight } from "@/engine/scene-document";
+import type { RgbColor, SceneEffect, SceneEnvironment, SceneLayer, SceneLight } from "@/engine/scene-document";
 import { EditorPanel, Metric } from "@/features/editor/editor-panel";
+import type { EditorTool } from "@/features/editor/editor-tool";
 import { CLOUD_PRESETS, editorEffectDefinition } from "@/features/editor/effect-definitions";
 import { EffectIcon } from "@/features/editor/effect-icon";
 import { AssetThumbnail } from "@/features/editor/asset-thumbnail";
@@ -23,9 +24,11 @@ import { useEditorScene } from "@/features/scenes/editor-scene-context";
 export function WorkspacePanels({
   engine,
   sceneSnapshot,
+  tool,
 }: {
   readonly engine: SceneEngine;
   readonly sceneSnapshot: SceneEngineSnapshot;
+  readonly tool: EditorTool;
 }) {
   const [inspectorOpen, setInspectorOpen] = useState(false);
   const [layersOpen, setLayersOpen] = useState(false);
@@ -56,6 +59,7 @@ export function WorkspacePanels({
     ? selectedEffectsLayer.effects.find((effect) => effect.id === effectSelection.effectId)
     : undefined;
   const selectedEffectDefinition = selectedEffect ? editorEffectDefinition(selectedEffect) : undefined;
+  const displayEditing = tool === "table";
 
   useEffect(() => {
     const media = window.matchMedia("(min-width: 640px)");
@@ -89,13 +93,15 @@ export function WorkspacePanels({
         open={inspectorOpen}
         onOpenChange={handleInspectorOpenChange}
         eyebrow="Inspector"
-        title={assetSelected ? asset.name : selectedEffect ? selectedEffect.name : selectedLight && lightSelection ? (selectedLight.name?.trim() || `Light ${lightSelection.lightIndex + 1}`) : selectedFogPolygon && fogSelection ? (selectedFogPolygon.name?.trim() || `${fogSelection.collection === "fog" ? "Fog" : fogSelection.collection === "clear" ? "Clear" : "Wall"} ${fogSelection.collection === "wall" ? "" : "polygon "}${fogSelection.polygonIndex + 1}`) : sceneSnapshot.scene.name}
-        detail={assetSelected ? `${asset.type === "video" ? "Video" : "Image"} · revision ${sceneSnapshot.revision}` : selectedEffect && selectedEffectDefinition ? `${selectedEffectDefinition.label} ${selectedEffectDefinition.geometryNoun} · ${selectedEffect.kind === "portal" ? `radius ${selectedEffect.radius.toFixed(1)}` : `${selectedEffect.vertices.length} points`} · revision ${sceneSnapshot.revision}` : selectedLight ? `Colored light · revision ${sceneSnapshot.revision}` : selectedFogPolygon ? `${selectedFogPolygon.vertices.length} points · revision ${sceneSnapshot.revision}` : `${sceneSnapshot.scene.assets.length} asset${sceneSnapshot.scene.assets.length === 1 ? "" : "s"} · ${sceneSnapshot.scene.layers.length} layer${sceneSnapshot.scene.layers.length === 1 ? "" : "s"}`}
-        icon={assetSelected ? asset.type === "video" ? <Film /> : <ImageIcon /> : selectedEffect ? <EffectIcon effect={selectedEffect.kind} /> : selectedLight ? <Lightbulb /> : selectedFogPolygon ? fogSelection?.collection === "wall" ? <BrickWall /> : <CloudFog /> : <MousePointer2 />}
+        title={displayEditing ? "Scene environment" : assetSelected ? asset.name : selectedEffect ? selectedEffect.name : selectedLight && lightSelection ? (selectedLight.name?.trim() || `Light ${lightSelection.lightIndex + 1}`) : selectedFogPolygon && fogSelection ? (selectedFogPolygon.name?.trim() || `${fogSelection.collection === "fog" ? "Fog" : fogSelection.collection === "clear" ? "Clear" : "Wall"} ${fogSelection.collection === "wall" ? "" : "polygon "}${fogSelection.polygonIndex + 1}`) : sceneSnapshot.scene.name}
+        detail={displayEditing ? `Display view · revision ${sceneSnapshot.revision}` : assetSelected ? `${asset.type === "video" ? "Video" : "Image"} · revision ${sceneSnapshot.revision}` : selectedEffect && selectedEffectDefinition ? `${selectedEffectDefinition.label} ${selectedEffectDefinition.geometryNoun} · ${selectedEffect.kind === "portal" ? `radius ${selectedEffect.radius.toFixed(1)}` : `${selectedEffect.vertices.length} points`} · revision ${sceneSnapshot.revision}` : selectedLight ? `Colored light · revision ${sceneSnapshot.revision}` : selectedFogPolygon ? `${selectedFogPolygon.vertices.length} points · revision ${sceneSnapshot.revision}` : `${sceneSnapshot.scene.assets.length} asset${sceneSnapshot.scene.assets.length === 1 ? "" : "s"} · ${sceneSnapshot.scene.layers.length} layer${sceneSnapshot.scene.layers.length === 1 ? "" : "s"}`}
+        icon={displayEditing ? <Monitor /> : assetSelected ? asset.type === "video" ? <Film /> : <ImageIcon /> : selectedEffect ? <EffectIcon effect={selectedEffect.kind} /> : selectedLight ? <Lightbulb /> : selectedFogPolygon ? fogSelection?.collection === "wall" ? <BrickWall /> : <CloudFog /> : <MousePointer2 />}
         className="top-20 right-3 left-3 max-h-[55%] sm:pointer-events-auto sm:relative sm:top-auto sm:right-auto sm:left-auto sm:flex sm:max-h-[55%] sm:w-full sm:shrink-0 sm:flex-col"
         contentClassName="max-h-[calc(55svh-5rem)] sm:h-full sm:max-h-none"
       >
-        {assetSelected ? (
+        {displayEditing ? (
+          <SceneEnvironmentInspector engine={engine} environment={sceneSnapshot.scene.environment} />
+        ) : assetSelected ? (
           <AssetInspector
             engine={engine}
             sceneSnapshot={sceneSnapshot}
@@ -974,6 +980,9 @@ function SceneInspector({ engine, sceneSnapshot }: { readonly engine: SceneEngin
       <p className="text-[10px] leading-4 text-violet-100/60">
         Select an image, video, light, wall, or fog polygon on the canvas or in the layer stack to inspect and edit it.
       </p>
+      <p className="mt-2 text-[10px] leading-4 text-violet-100/45">
+        Use the display view tool to position the player table and edit scene environment settings.
+      </p>
       <RenameDialog
         subject="scene"
         currentName={sceneSnapshot.scene.name}
@@ -981,6 +990,137 @@ function SceneInspector({ engine, sceneSnapshot }: { readonly engine: SceneEngin
         trigger={<Button variant="outline" className="mt-3 h-8 w-full text-[10px]"><Pencil aria-hidden="true" /> Rename scene</Button>}
       />
     </div>
+  );
+}
+
+function SceneEnvironmentInspector({ engine, environment }: {
+  readonly engine: SceneEngine;
+  readonly environment: SceneEnvironment;
+}) {
+  return (
+    <div className="space-y-3 p-2.5">
+      <p className="text-[10px] leading-4 text-violet-100/60">
+        Grid and ambient light are saved with the scene and follow it to the player table, exports, and previews.
+      </p>
+      <SceneEnvironmentControls engine={engine} environment={environment} />
+    </div>
+  );
+}
+
+function SceneEnvironmentControls({ engine, environment }: {
+  readonly engine: SceneEngine;
+  readonly environment: SceneEnvironment;
+}) {
+  const previewToken = useRef<PreviewToken | null>(null);
+  const beginPreview = () => {
+    if (previewToken.current) return;
+    const current = engine.getCommittedSnapshot().scene.environment;
+    previewToken.current = engine.beginPreview({ type: "scene.environment.update", environment: current });
+  };
+  const update = (next: SceneEnvironment) => {
+    beginPreview();
+    if (previewToken.current) {
+      engine.updatePreview(previewToken.current, { type: "scene.environment.update", environment: next });
+    }
+  };
+  const commit = () => {
+    if (!previewToken.current) return;
+    engine.commitPreview(previewToken.current);
+    previewToken.current = null;
+  };
+  useEffect(() => () => {
+    if (previewToken.current) engine.cancelPreview(previewToken.current);
+  }, [engine]);
+  return (
+    <>
+      <fieldset className="space-y-2 border border-violet-300/12 bg-black/15 p-2">
+        <legend className="px-1 font-mono text-[9px] tracking-[0.12em] text-violet-100/55 uppercase">Grid</legend>
+        <div className="flex items-center justify-between gap-2">
+          <span className="font-mono text-[8px] tracking-[0.08em] text-violet-100/45 uppercase">Line color</span>
+          <Button
+            type="button"
+            variant="outline"
+            aria-pressed={environment.grid.color === null}
+            onClick={() => {
+              update({
+                ...environment,
+                grid: { ...environment.grid, color: environment.grid.color === null ? { r: 255, g: 255, b: 255 } : null },
+              });
+              queueMicrotask(commit);
+            }}
+            className="h-6 px-2 text-[9px]"
+          >
+            {environment.grid.color === null ? "Auto contrast" : "Custom color"}
+          </Button>
+        </div>
+        {environment.grid.color ? (
+          <RgbColorField
+            label="Grid color"
+            value={environment.grid.color}
+            onChange={(color) => update({ ...environment, grid: { ...environment.grid, color } })}
+            onCommit={commit}
+          />
+        ) : (
+          <p className="text-[9px] leading-4 text-violet-100/45">Grid lines invert map colors for contrast.</p>
+        )}
+        <EffectSlider
+          label="Opacity"
+          value={environment.grid.opacity * 100}
+          min={0}
+          max={100}
+          step={1}
+          display={`${Math.round(environment.grid.opacity * 100)}%`}
+          onStart={beginPreview}
+          onCommit={commit}
+          onChange={(value) => update({ ...environment, grid: { ...environment.grid, opacity: value / 100 } })}
+        />
+      </fieldset>
+      <fieldset className="space-y-2 border border-violet-300/12 bg-black/15 p-2">
+        <legend className="px-1 font-mono text-[9px] tracking-[0.12em] text-violet-100/55 uppercase">Ambient light</legend>
+        <EffectSlider
+          label="Intensity"
+          value={environment.ambient.intensity * 100}
+          min={0}
+          max={100}
+          step={1}
+          display={`${Math.round(environment.ambient.intensity * 100)}%`}
+          onStart={beginPreview}
+          onCommit={commit}
+          onChange={(value) => update({ ...environment, ambient: { ...environment.ambient, intensity: value / 100 } })}
+        />
+        <RgbColorField
+          label="Ambient color"
+          value={environment.ambient.color}
+          onChange={(color) => update({ ...environment, ambient: { ...environment.ambient, color } })}
+          onCommit={commit}
+        />
+        <p className="text-[9px] leading-4 text-violet-100/45">Sets unlit baseline brightness when a fog layer contains lights. 6% matches the default.</p>
+      </fieldset>
+    </>
+  );
+}
+
+function RgbColorField({ label, value, onChange, onCommit }: {
+  readonly label: string;
+  readonly value: RgbColor;
+  readonly onChange: (color: RgbColor) => void;
+  readonly onCommit: () => void;
+}) {
+  return (
+    <label className="flex items-center justify-between gap-2 font-mono text-[8px] tracking-[0.08em] text-violet-100/45 uppercase">
+      <span>{label}</span>
+      <span className="flex items-center gap-1.5">
+        <span className="text-violet-100/65">{rgbHex(value).toUpperCase()}</span>
+        <input
+          type="color"
+          aria-label={label}
+          value={rgbHex(value)}
+          onChange={(event) => onChange(hexToRgb(event.currentTarget.value))}
+          onBlur={onCommit}
+          className="size-6 cursor-pointer border border-violet-300/20 bg-transparent p-0"
+        />
+      </span>
+    </label>
   );
 }
 
@@ -1038,6 +1178,15 @@ const LIGHT_PRESETS = [
 
 function rgbHex(color: { readonly r: number; readonly g: number; readonly b: number }): string {
   return `#${[color.r, color.g, color.b].map((value) => value.toString(16).padStart(2, "0")).join("")}`;
+}
+
+function hexToRgb(hex: string): RgbColor {
+  const value = /^#?([0-9a-f]{6})$/i.exec(hex)?.[1] ?? "ffffff";
+  return {
+    r: Number.parseInt(value.slice(0, 2), 16),
+    g: Number.parseInt(value.slice(2, 4), 16),
+    b: Number.parseInt(value.slice(4, 6), 16),
+  };
 }
 
 function formatFeet(gridDistance: number): string {

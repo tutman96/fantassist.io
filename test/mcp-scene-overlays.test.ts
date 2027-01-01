@@ -9,6 +9,7 @@ import {
   addCloudSceneFogPolygon,
   addCloudSceneLight,
   addCloudSceneWall,
+  applyCloudSceneOperations,
   removeCloudSceneEffect,
   removeCloudSceneFogPolygon,
   removeCloudSceneLight,
@@ -543,4 +544,73 @@ test("MCP effect tools create an effects layer, apply kind defaults/presets, upd
   const remaining = state.layers.find((layer) => layer.type === "effects");
   assert.ok(remaining && remaining.type === "effects");
   assert.deepEqual(remaining.effects.map((effect) => effect.name), ["Rain", "Wall of Fire"]);
+});
+
+test("MCP update_scene_environment persists scene environment in the V1 proto and validates ranges", async () => {
+  const { store, sceneKey } = await seedScene();
+  const initial = await getCloudSceneState(store, USER_ID, sceneKey);
+  assert.deepEqual(initial.environment, {
+    grid: { color: null, opacity: 0.3 },
+    ambient: { color: { r: 255, g: 255, b: 255 }, intensity: 0.06 },
+  });
+
+  const result = await applyCloudSceneOperations({
+    store,
+    userId: USER_ID,
+    sceneKey,
+    includeScene: true,
+    operations: [{
+      op: "update_scene_environment",
+      gridColor: { r: 255, g: 96, b: 12 },
+      gridOpacity: 0.45,
+      ambientColor: { r: 180, g: 210, b: 255 },
+      ambientIntensity: 0.15,
+    }],
+  });
+  const scene = result.scene as Awaited<ReturnType<typeof getCloudSceneState>>;
+  assert.equal(scene.version, 1);
+  assert.deepEqual(scene.environment, {
+    grid: { color: { r: 255, g: 96, b: 12 }, opacity: 0.45 },
+    ambient: { color: { r: 180, g: 210, b: 255 }, intensity: 0.15 },
+  });
+  const persisted = decodeV1Scene((await getUserCloudScene(store, USER_ID, CAMPAIGN_ID, sceneKey))!);
+  assert.deepEqual(persisted.environment, {
+    grid: { color: { r: 255, g: 96, b: 12 }, opacity: 0.45 },
+    ambient: { color: { r: 180, g: 210, b: 255 }, intensity: 0.15 },
+  });
+
+  const cleared = await applyCloudSceneOperations({
+    store,
+    userId: USER_ID,
+    sceneKey,
+    expectedVersion: 1,
+    includeScene: true,
+    operations: [{ op: "update_scene_environment", gridColor: null, ambientIntensity: 0 }],
+  });
+  const clearedScene = cleared.scene as Awaited<ReturnType<typeof getCloudSceneState>>;
+  assert.equal(clearedScene.version, 2);
+  assert.equal(clearedScene.environment.grid.color, null);
+  assert.equal(clearedScene.environment.grid.opacity, 0.45);
+  assert.equal(clearedScene.environment.ambient.intensity, 0);
+
+  const versionBeforeFailure = clearedScene.version;
+  await assert.rejects(
+    () => applyCloudSceneOperations({
+      store,
+      userId: USER_ID,
+      sceneKey,
+      operations: [{ op: "update_scene_environment", gridOpacity: 1.5 }],
+    }),
+    /gridOpacity must be between 0 and 1/
+  );
+  await assert.rejects(
+    () => applyCloudSceneOperations({
+      store,
+      userId: USER_ID,
+      sceneKey,
+      operations: [{ op: "update_scene_environment", ambientColor: { r: 300, g: 0, b: 0 } }],
+    }),
+    /ambientColor\.r must be an integer from 0 to 255/
+  );
+  assert.equal((await getCloudSceneState(store, USER_ID, sceneKey)).version, versionBeforeFailure);
 });

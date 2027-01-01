@@ -127,6 +127,7 @@ export function GpuViewport({ profile, engine: providedEngine, mediaLoader: prov
           <WorkspacePanels
             engine={engine}
             sceneSnapshot={sceneSnapshot}
+            tool={tool}
           />
            <EditorGestureHints effectTool={effectTool} tool={tool} />
           {status === "ready" ? (

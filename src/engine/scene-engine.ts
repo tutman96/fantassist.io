@@ -1,5 +1,5 @@
-import { createSampleSceneDocument, freezeSceneDocument } from "./scene-document";
-import type { AssetCalibration, AssetTransform, FogPolygon, ImageAsset, SceneDocument, SceneEffect, SceneLayer, SceneLight } from "./scene-document";
+import { createSampleSceneDocument, freezeSceneDocument, freezeSceneEnvironment, isValidRgbColor, normalizeSceneEnvironment } from "./scene-document";
+import type { AssetCalibration, AssetTransform, FogPolygon, ImageAsset, SceneDocument, SceneEffect, SceneEnvironment, SceneLayer, SceneLight } from "./scene-document";
 import { getTableBounds, MAX_TABLE_SCALE, MIN_TABLE_SCALE } from "./table-camera";
 import type { DisplayConfiguration, GridBounds, GridPoint, TableCamera } from "./table-camera";
 
@@ -42,6 +42,7 @@ export interface SceneEngineSnapshot extends EngineSnapshot<SceneDocument> {
 
 export type SceneCommand =
   | { readonly type: "scene.rename"; readonly name: string }
+  | { readonly type: "scene.environment.update"; readonly environment: SceneEnvironment }
   | {
       readonly type: "asset.transform";
       readonly assetId: string;
@@ -98,7 +99,7 @@ export type SceneCommand =
   | { readonly type: "selection.set"; readonly assetId: string | null };
 
 export type PreviewCommand = Extract<SceneCommand, {
-  readonly type: "asset.transform" | "table.camera" | "fog.polygon.insert" | "fog.polygon.update" | "fog.walls.update" | "light.insert" | "light.update" | "effect.insert" | "effect.update";
+  readonly type: "asset.transform" | "table.camera" | "scene.environment.update" | "fog.polygon.insert" | "fog.polygon.update" | "fog.walls.update" | "light.insert" | "light.update" | "effect.insert" | "effect.update";
 }>;
 export interface PreviewToken {
   readonly id: number;
@@ -170,6 +171,7 @@ export interface SceneEngine {
 
 type HistoryEntry =
   | { readonly kind: "scene-rename"; readonly before: string; readonly after: string }
+  | { readonly kind: "scene-environment"; readonly before: SceneEnvironment; readonly after: SceneEnvironment }
   | { readonly kind: "layer-rename"; readonly layerId: string; readonly before: string; readonly after: string }
   | { readonly kind: "transform"; readonly assetId: string; readonly before: AssetTransform; readonly after: AssetTransform }
   | {
@@ -370,6 +372,28 @@ export function createSceneEngine(initialScene = createSampleSceneDocument()): S
     }
     revision++;
     committedScene = applySceneName(committedScene, normalized.name, revision);
+    publish("all");
+    return { ok: true, changed: true, revision };
+  }
+
+  function environmentResult(
+    command: Extract<SceneCommand, { readonly type: "scene.environment.update" }>,
+    recordHistory: boolean,
+    publishUnchanged = false
+  ): CommandResult {
+    const error = validateEnvironment(command.environment);
+    if (error) return { ok: false, error, revision };
+    const environment = freezeSceneEnvironment(normalizeSceneEnvironment(command.environment));
+    if (sameEnvironment(committedScene.environment, environment)) {
+      if (publishUnchanged) publish("all");
+      return { ok: true, changed: false, revision };
+    }
+    if (recordHistory) {
+      undoStack = [...undoStack, { kind: "scene-environment", before: committedScene.environment, after: environment }];
+      redoStack = [];
+    }
+    revision++;
+    committedScene = applyEnvironment(committedScene, environment, revision);
     publish("all");
     return { ok: true, changed: true, revision };
   }
@@ -707,6 +731,7 @@ export function createSceneEngine(initialScene = createSampleSceneDocument()): S
     dispatch(command) {
       if (disposed) return { ok: false, error: "Scene engine is disposed", revision };
       if (command.type === "scene.rename") return sceneNameResult(command.name, true);
+      if (command.type === "scene.environment.update") return environmentResult(command, true);
       if (command.type === "layer.rename") return layerNameResult(command.layerId, command.name, true);
       if (command.type === "asset.transform") return transformResult(command, true);
       if (command.type === "asset.calibration") {
@@ -961,6 +986,8 @@ export function createSceneEngine(initialScene = createSampleSceneDocument()): S
         ? validateTransform(command.transform)
         : command.type === "table.camera"
           ? validateTable(command.table)
+          : command.type === "scene.environment.update"
+            ? validateEnvironment(command.environment)
           : command.type === "light.insert" || command.type === "light.update"
             ? validateLight(command.light)
             : command.type === "effect.insert" || command.type === "effect.update"
@@ -990,7 +1017,9 @@ export function createSceneEngine(initialScene = createSampleSceneDocument()): S
         token,
         command: command.type === "table.camera"
           ? { type: "table.camera", table: freezeTable(command.table) }
-          : command,
+          : command.type === "scene.environment.update"
+            ? { type: "scene.environment.update", environment: freezeSceneEnvironment(normalizeSceneEnvironment(command.environment)) }
+            : command,
       };
       publish("editor");
       return token;
@@ -1004,6 +1033,9 @@ export function createSceneEngine(initialScene = createSampleSceneDocument()): S
       } else if (command.type === "table.camera") {
         if (validateTable(command.table)) return;
         preview.command = { type: "table.camera", table: freezeTable(command.table) };
+      } else if (command.type === "scene.environment.update") {
+        if (validateEnvironment(command.environment)) return;
+        preview.command = { type: "scene.environment.update", environment: freezeSceneEnvironment(normalizeSceneEnvironment(command.environment)) };
       } else if (command.type === "light.insert" || command.type === "light.update") {
         if (preview.command.type !== command.type || preview.command.layerId !== command.layerId || validateLight(command.light)) return;
         if (command.type === "light.update" && (preview.command.type !== "light.update" || preview.command.lightIndex !== command.lightIndex)) return;
@@ -1038,6 +1070,7 @@ export function createSceneEngine(initialScene = createSampleSceneDocument()): S
       preview = undefined;
       if (command.type === "asset.transform") return transformResult(command, true, true);
       if (command.type === "table.camera") return tableResult(command, true, true);
+      if (command.type === "scene.environment.update") return environmentResult(command, true, true);
       if (command.type === "light.insert" || command.type === "light.update") return lightResult(command, true, true);
       if (command.type === "effect.insert" || command.type === "effect.update") return effectResult(command, true, true);
       if (command.type === "fog.walls.update") return wallResult(command, true, true);
@@ -1718,6 +1751,9 @@ export function createSceneEngine(initialScene = createSampleSceneDocument()): S
         return { ok: true, changed: true, revision };
       }
       if (entry.kind === "scene-rename") return sceneNameResult(entry.before, false);
+      if (entry.kind === "scene-environment") {
+        return environmentResult({ type: "scene.environment.update", environment: entry.before }, false);
+      }
       if (entry.kind === "layer-rename") return layerNameResult(entry.layerId, entry.before, false);
       if (entry.kind === "remove") {
         revision++;
@@ -1810,6 +1846,9 @@ export function createSceneEngine(initialScene = createSampleSceneDocument()): S
         return { ok: true, changed: true, revision };
       }
       if (entry.kind === "scene-rename") return sceneNameResult(entry.after, false);
+      if (entry.kind === "scene-environment") {
+        return environmentResult({ type: "scene.environment.update", environment: entry.after }, false);
+      }
       if (entry.kind === "layer-rename") return layerNameResult(entry.layerId, entry.after, false);
       if (entry.kind === "remove") {
         revision++;
@@ -2272,6 +2311,9 @@ function effectBySelection(scene: SceneDocument, selection: EffectSelection): Sc
 function applyPreview(scene: SceneDocument, command: PreviewCommand, version: number): SceneDocument {
   if (command.type === "asset.transform") return applyTransform(scene, command, version);
   if (command.type === "table.camera") return applyTable(scene, command.table, version);
+  if (command.type === "scene.environment.update") {
+    return applyEnvironment(scene, freezeSceneEnvironment(normalizeSceneEnvironment(command.environment)), version);
+  }
   if (command.type === "light.insert") return applyLight(scene, command.layerId, command.index ?? lightCollectionById(scene, command.layerId).length, command.light, version, true);
   if (command.type === "light.update") return applyLight(scene, command.layerId, command.lightIndex, command.light, version);
   if (command.type === "effect.insert") return applyEffect(scene, command.layerId, command.index ?? effectCollectionById(scene, command.layerId).length, command.effect, version, true);
@@ -2408,6 +2450,10 @@ function applyVolume(
 
 function applyTable(scene: SceneDocument, table: TableCamera, version: number): SceneDocument {
   return freezeSceneDocument({ ...scene, version, table });
+}
+
+function applyEnvironment(scene: SceneDocument, environment: SceneEnvironment, version: number): SceneDocument {
+  return freezeSceneDocument({ ...scene, version, environment });
 }
 
 function applyInsert(scene: SceneDocument, asset: ImageAsset, version: number): SceneDocument {
@@ -3099,6 +3145,36 @@ function sameTable(left: TableCamera, right: TableCamera): boolean {
     left.originGrid.y === right.originGrid.y &&
     left.scale === right.scale &&
     left.displayGrid === right.displayGrid
+  );
+}
+
+function validateEnvironment(environment: SceneEnvironment): string | null {
+  if (!environment || typeof environment !== "object") return "Scene environment is required";
+  if (!environment.grid || typeof environment.grid !== "object") return "Grid appearance is required";
+  if (!environment.ambient || typeof environment.ambient !== "object") return "Ambient light is required";
+  if (environment.grid.color !== null && !isValidRgbColor(environment.grid.color)) {
+    return "Grid color must be null (auto contrast) or RGB integers from 0 to 255";
+  }
+  if (!Number.isFinite(environment.grid.opacity) || environment.grid.opacity < 0 || environment.grid.opacity > 1) {
+    return "Grid opacity must be between 0 and 1";
+  }
+  if (!isValidRgbColor(environment.ambient.color)) {
+    return "Ambient light color must be RGB integers from 0 to 255";
+  }
+  if (!Number.isFinite(environment.ambient.intensity) || environment.ambient.intensity < 0 || environment.ambient.intensity > 1) {
+    return "Ambient light intensity must be between 0 and 1";
+  }
+  return null;
+}
+
+function sameEnvironment(left: SceneEnvironment, right: SceneEnvironment): boolean {
+  const sameRgb = (first: { readonly r: number; readonly g: number; readonly b: number } | null, second: { readonly r: number; readonly g: number; readonly b: number } | null) =>
+    first === second || Boolean(first && second && first.r === second.r && first.g === second.g && first.b === second.b);
+  return (
+    sameRgb(left.grid.color, right.grid.color) &&
+    left.grid.opacity === right.grid.opacity &&
+    sameRgb(left.ambient.color, right.ambient.color) &&
+    left.ambient.intensity === right.ambient.intensity
   );
 }
 
