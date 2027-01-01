@@ -127,6 +127,7 @@ export type CloudEffectState =
   | (CloudEffectStateBase & { readonly kind: "acid-pool"; readonly bubbles: number; readonly speed: number; readonly scale: number; readonly turbulence: number })
   | (CloudEffectStateBase & { readonly kind: "lava-pool"; readonly crust: number; readonly speed: number; readonly scale: number; readonly turbulence: number; readonly minTemperature: number; readonly maxTemperature: number })
   | (CloudEffectStateBase & { readonly kind: "ice-field"; readonly frost: number; readonly speed: number; readonly scale: number; readonly turbulence: number })
+  | (CloudEffectStateBase & { readonly kind: "vortex"; readonly swirl: number; readonly speed: number; readonly scale: number; readonly turbulence: number })
   | (CloudEffectStateBase & { readonly kind: "wall-of-fire"; readonly width: number; readonly intensity: number; readonly speed: number; readonly turbulence: number });
 
 export type CloudSceneLayerState =
@@ -355,7 +356,7 @@ function fogLayerState(layer: V1FogLayer, index: number): CloudSceneLayerState {
 }
 
 function effectState(effect: V1Effect, layerId: string): CloudEffectState | null {
-  const base = effect.rain ?? effect.embers ?? effect.fireflies ?? effect.cloud ?? effect.acidPool ?? effect.lavaPool ?? effect.iceField ?? effect.wallOfFire;
+  const base = effect.rain ?? effect.embers ?? effect.fireflies ?? effect.cloud ?? effect.acidPool ?? effect.lavaPool ?? effect.iceField ?? effect.vortex ?? effect.wallOfFire;
   if (!base) return null;
   const common = {
     layerId,
@@ -420,6 +421,16 @@ function effectState(effect: V1Effect, layerId: string): CloudEffectState | null
       speed: effect.iceField.speed,
       scale: effect.iceField.scale,
       turbulence: effect.iceField.turbulence,
+    };
+  }
+  if (effect.vortex) {
+    return {
+      ...common,
+      kind: "vortex",
+      swirl: effect.vortex.swirl,
+      speed: effect.vortex.speed,
+      scale: effect.vortex.scale,
+      turbulence: effect.vortex.turbulence,
     };
   }
   if (effect.wallOfFire) {

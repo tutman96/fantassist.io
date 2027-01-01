@@ -144,6 +144,13 @@ export interface V1IceFieldEffect extends V1EffectBase {
   readonly turbulence: number;
 }
 
+export interface V1VortexEffect extends V1EffectBase {
+  readonly swirl: number;
+  readonly speed: number;
+  readonly scale: number;
+  readonly turbulence: number;
+}
+
 export interface V1WallOfFireEffect extends V1EffectBase {
   readonly width: number;
   readonly intensity: number;
@@ -159,6 +166,7 @@ export interface V1Effect {
   readonly acidPool?: V1AcidPoolEffect;
   readonly lavaPool?: V1LavaPoolEffect;
   readonly iceField?: V1IceFieldEffect;
+  readonly vortex?: V1VortexEffect;
   readonly wallOfFire?: V1WallOfFireEffect;
 }
 

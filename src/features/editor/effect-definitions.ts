@@ -157,6 +157,23 @@ export const EDITOR_EFFECT_DEFINITIONS: Readonly<Record<EffectTool, EditorEffect
       color: { r: 146, g: 218, b: 255 }, opacity: 0.88, frost: 0.55, speed: 0.24, scale: 2.8, turbulence: 0.58,
     }),
   },
+  vortex: {
+    kind: "vortex",
+    label: "Vortex",
+    iconClassName: "size-3 text-sky-300/85",
+    geometry: "polygon",
+    geometryNoun: "area",
+    controls: [
+      effectControl("Swirl", 0, 100, 1, 0, "%", (effect) => effect.kind === "vortex" ? effect.swirl * 100 : 0, (effect, swirl) => effect.kind === "vortex" ? { ...effect, swirl: swirl / 100 } : effect),
+      effectControl("Spin speed", 0.02, 2.5, 0.02, 2, "", (effect) => effect.kind === "vortex" ? effect.speed : 0, (effect, speed) => effect.kind === "vortex" ? { ...effect, speed } : effect),
+      effectControl("Swirl scale", 0.25, 12, 0.25, 2, " grid", (effect) => effect.kind === "vortex" ? effect.scale : 0, (effect, scale) => effect.kind === "vortex" ? { ...effect, scale } : effect),
+      effectControl("Turbulence", 0, 100, 1, 0, "%", (effect) => effect.kind === "vortex" ? effect.turbulence * 100 : 0, (effect, turbulence) => effect.kind === "vortex" ? { ...effect, turbulence: turbulence / 100 } : effect),
+    ],
+    create: (id, seed) => ({
+      id, seed, kind: "vortex", name: "Vortex", visible: true, vertices: [],
+      color: { r: 111, g: 190, b: 255 }, opacity: 0.9, swirl: 0.65, speed: 0.34, scale: 2.4, turbulence: 0.64,
+    }),
+  },
   "wall-of-fire": {
     kind: "wall-of-fire",
     label: "Wall of Fire",

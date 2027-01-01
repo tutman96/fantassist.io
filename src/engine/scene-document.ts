@@ -114,6 +114,14 @@ export interface IceFieldEffect extends SceneEffectBase {
   readonly turbulence: number;
 }
 
+export interface VortexEffect extends SceneEffectBase {
+  readonly kind: "vortex";
+  readonly swirl: number;
+  readonly speed: number;
+  readonly scale: number;
+  readonly turbulence: number;
+}
+
 export interface WallOfFireEffect extends SceneEffectBase {
   readonly kind: "wall-of-fire";
   readonly width: number;
@@ -122,7 +130,7 @@ export interface WallOfFireEffect extends SceneEffectBase {
   readonly turbulence: number;
 }
 
-export type SceneEffect = RainEffect | EmbersEffect | FirefliesEffect | CloudEffect | AcidPoolEffect | LavaPoolEffect | IceFieldEffect | WallOfFireEffect;
+export type SceneEffect = RainEffect | EmbersEffect | FirefliesEffect | CloudEffect | AcidPoolEffect | LavaPoolEffect | IceFieldEffect | VortexEffect | WallOfFireEffect;
 
 interface SceneLayerBase {
   readonly id: string;

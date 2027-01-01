@@ -10,6 +10,7 @@ export type CloudSceneEffect = Extract<SceneEffect, { readonly kind: "cloud" }>;
 export type AcidPoolSceneEffect = Extract<SceneEffect, { readonly kind: "acid-pool" }>;
 export type LavaPoolSceneEffect = Extract<SceneEffect, { readonly kind: "lava-pool" }>;
 export type IceFieldSceneEffect = Extract<SceneEffect, { readonly kind: "ice-field" }>;
+export type VortexSceneEffect = Extract<SceneEffect, { readonly kind: "vortex" }>;
 export type WallOfFireSceneEffect = Extract<SceneEffect, { readonly kind: "wall-of-fire" }>;
 
 interface EffectRendererDefinitionBase {
@@ -53,13 +54,18 @@ export interface IceFieldEffectDefinition extends EffectRendererDefinitionBase {
   readonly kind: "ice-field";
 }
 
+export interface VortexEffectDefinition extends EffectRendererDefinitionBase {
+  readonly family: "procedural-pool";
+  readonly kind: "vortex";
+}
+
 export interface PathEffectDefinition extends EffectRendererDefinitionBase {
   readonly family: "procedural-path";
   readonly kind: "wall-of-fire";
   glowShader(shaders: SceneShaders): ShaderSource;
 }
 
-export type EffectRendererDefinition = ParticleEffectDefinition | CloudEffectDefinition | AcidPoolEffectDefinition | LavaPoolEffectDefinition | IceFieldEffectDefinition | PathEffectDefinition;
+export type EffectRendererDefinition = ParticleEffectDefinition | CloudEffectDefinition | AcidPoolEffectDefinition | LavaPoolEffectDefinition | IceFieldEffectDefinition | VortexEffectDefinition | PathEffectDefinition;
 
 interface ParticleEffectContextDefinition {
   readonly bytesPerParticle: number;
@@ -167,6 +173,17 @@ const DEFINITIONS: Readonly<Record<SceneEffect["kind"], EffectRendererDefinition
     handleColor: [0.48, 0.84, 0.98, 1],
     drawingHandleColor: [0.84, 0.97, 1, 1],
     shader: (shaders) => shaders.iceField,
+  },
+  vortex: {
+    family: "procedural-pool",
+    kind: "vortex",
+    blend: "premultiplied",
+    guideColor: [0.12, 0.32, 0.52, 0.5],
+    selectedGuideColor: [0.36, 0.86, 1, 0.95],
+    drawingGuideColor: [0.5, 0.94, 1, 1],
+    handleColor: [0.3, 0.82, 1, 1],
+    drawingHandleColor: [0.6, 0.96, 1, 1],
+    shader: (shaders) => shaders.vortex,
   },
   "wall-of-fire": {
     family: "procedural-path",
