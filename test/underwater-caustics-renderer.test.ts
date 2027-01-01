@@ -102,6 +102,42 @@ test("underwater caustics animate deterministically inside their polygon with br
   assert.ok(brightFilaments > 150, `${brightFilaments} pixels should show bright caustic filaments`);
 });
 
+test("underwater caustics keeps cell interiors transparent enough to overlay a map", { timeout: 60_000 }, async () => {
+  const sample = causticsScene();
+  const effect = sample.layers[0];
+  assert.equal(effect.type, "effects");
+  const map = createSampleSceneDocument();
+  const mapOnly = freezeSceneDocument({ ...map, layers: map.layers });
+  const overlaid = freezeSceneDocument({
+    ...map,
+    layers: [...map.layers, { id: "effects", name: "Effects", type: "effects", visible: true, effects: effect.effects }],
+  });
+  const size = [256, 144] as const;
+  const options = { adapter: "auto", profile: "output", size, time: 1.6 } as const;
+  const baseline = await renderHeadlessScene({ ...options, scene: mapOnly });
+  const composite = await renderHeadlessScene({ ...options, scene: overlaid });
+  const bounds = getTableBounds(map.table, DEFAULT_DISPLAY);
+  let transparentCells = 0;
+  let brightFilaments = 0;
+  for (let y = 0; y < size[1]; y++) for (let x = 0; x < size[0]; x++) {
+    const gridX = bounds.left + (x + 0.5) / size[0] * bounds.width;
+    const gridY = bounds.top + (y + 0.5) / size[1] * bounds.height;
+    if (gridX < 18 || gridX > 28 || gridY < 6 || gridY > 19) continue;
+    const offset = (y * size[0] + x) * 4;
+    if (Math.max(baseline.pixels[offset], baseline.pixels[offset + 1], baseline.pixels[offset + 2]) <= 15) continue;
+    const difference = Math.max(
+      Math.abs(composite.pixels[offset] - baseline.pixels[offset]),
+      Math.abs(composite.pixels[offset + 1] - baseline.pixels[offset + 1]),
+      Math.abs(composite.pixels[offset + 2] - baseline.pixels[offset + 2]),
+    );
+    const brightness = Math.max(composite.pixels[offset], composite.pixels[offset + 1], composite.pixels[offset + 2]);
+    if (difference <= 12) transparentCells++;
+    if (brightness > 140 && difference > 20) brightFilaments++;
+  }
+  assert.ok(transparentCells > 300, `${transparentCells} map pixels should remain visible through cell interiors`);
+  assert.ok(brightFilaments > 80, `${brightFilaments} pixels should show bright caustic filaments over the map`);
+});
+
 test("underwater caustics stay fixed in scene space while the light network moves in place", { timeout: 60_000 }, async () => {
   const scene = causticsScene();
   const size = [512, 288] as const;

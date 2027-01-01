@@ -155,8 +155,8 @@ fn caustic_cell(point: vec2f, seed: u32) -> vec3f {
   let authored_max = max(max(authored.r, authored.g), authored.b);
   let tint = authored / max(authored_max, 0.001);
   let rich = mix(authored, tint * tint * authored_max, 0.78);
-  let deep = rich * 0.26 + vec3f(0.006, 0.014, 0.028);
-  let body = rich * 0.82 + vec3f(0.02, 0.04, 0.07);
+  let deep = rich * 0.24 + vec3f(0.006, 0.014, 0.028);
+  let body = rich * 0.62 + vec3f(0.02, 0.04, 0.07);
   let glow_color = mix(rich, vec3f(1.0), 0.5);
   let core_color = mix(rich, vec3f(1.0), 0.9);
   let water_color = mix(deep, body, activity * 0.5 + ripple * 0.25);
@@ -165,10 +165,13 @@ fn caustic_cell(point: vec2f, seed: u32) -> vec3f {
   color += core_color * caustic * caustic * intensity * 0.22;
 
   // Fill the authored polygon right up to its boundary with a narrow antialiased edge.
+  // Cell interiors stay almost transparent so the caustic web overlays a map cleanly.
   let edge_distance = polygon_edge_distance(input.point_grid);
   let water_mask = smoothstep(0.0, 0.03, edge_distance);
   color = min(color, vec3f(1.0));
 
-  let alpha = clamp(params.opacity * params.transition * water_mask * (0.62 + 0.14 * activity + (glow * 0.25 + caustic * 0.4) * intensity), 0.0, 1.0);
+  let tint_alpha = 0.045 + 0.035 * activity;
+  let caustic_alpha = clamp(glow * 0.3 + caustic * 0.82, 0.0, 1.0) * intensity;
+  let alpha = clamp(params.opacity * params.transition * water_mask * (tint_alpha + caustic_alpha), 0.0, 1.0);
   return vec4f(color * alpha, alpha);
 }
