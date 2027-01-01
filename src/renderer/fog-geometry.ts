@@ -77,6 +77,21 @@ export function outlinePolygon(polygonVertices: readonly PolygonPoint[]): Float3
   return new Float32Array(vertices);
 }
 
+export function outlineCircle(center: PolygonPoint, radius: number, segments = 48): Float32Array<ArrayBuffer> {
+  const vertices: number[] = [];
+  for (let index = 0; index < segments; index++) {
+    const angleA = index / segments * Math.PI * 2;
+    const angleB = (index + 1) / segments * Math.PI * 2;
+    vertices.push(
+      center.x + Math.cos(angleA) * radius,
+      center.y + Math.sin(angleA) * radius,
+      center.x + Math.cos(angleB) * radius,
+      center.y + Math.sin(angleB) * radius,
+    );
+  }
+  return new Float32Array(vertices);
+}
+
 export function outlineWallPolygons(polygons: readonly FogPolygon[]): Float32Array<ArrayBuffer> | null {
   const vertices = wallSegmentVertices(polygons, false);
   return vertices.length > 0 ? vertices : null;

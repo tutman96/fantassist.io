@@ -101,6 +101,12 @@ export function projectV1Scene(scene: V1Scene): SceneDocument {
             vertices: effect.vortex.vertices.map((vertex) => ({ ...vertex })),
             color: { ...(effect.vortex.color ?? { r: 255, g: 255, b: 255 }) },
           }];
+          if (effect.portal) return [{
+            ...effect.portal,
+            kind: "portal" as const,
+            position: { ...effect.portal.position },
+            color: { ...(effect.portal.color ?? { r: 255, g: 255, b: 255 }) },
+          }];
           if (effect.wallOfFire) return [{
             ...effect.wallOfFire,
             kind: "wall-of-fire" as const,
@@ -290,21 +296,33 @@ function persistEffects(effects: readonly PersistableSceneEffect[]) {
       id: effect.id,
       name: effect.name,
       visible: effect.visible,
-      vertices: effect.vertices.map((vertex) => ({ ...vertex })),
       seed: effect.seed,
       color: { ...effect.color },
       opacity: effect.opacity,
     };
+    if (effect.kind === "portal") {
+      return { portal: {
+        ...common,
+        position: { ...effect.position },
+        radius: effect.radius,
+        swirl: effect.swirl,
+        rim: effect.rim,
+        speed: effect.speed,
+        turbulence: effect.turbulence,
+      } };
+    }
+    const vertices = effect.vertices.map((vertex) => ({ ...vertex }));
     switch (effect.kind) {
       case "rain":
-        return { rain: { ...common, density: effect.density, speed: effect.speed, dropSize: effect.dropSize } };
+        return { rain: { ...common, vertices, density: effect.density, speed: effect.speed, dropSize: effect.dropSize } };
       case "embers":
-        return { embers: { ...common, density: effect.density, speed: effect.speed, particleSize: effect.particleSize } };
+        return { embers: { ...common, vertices, density: effect.density, speed: effect.speed, particleSize: effect.particleSize } };
       case "fireflies":
-        return { fireflies: { ...common, density: effect.density, speed: effect.speed, particleSize: effect.particleSize } };
+        return { fireflies: { ...common, vertices, density: effect.density, speed: effect.speed, particleSize: effect.particleSize } };
       case "cloud":
         return { cloud: {
           ...common,
+          vertices,
           coverage: effect.coverage,
           speed: effect.speed,
           scale: effect.scale,
@@ -313,6 +331,7 @@ function persistEffects(effects: readonly PersistableSceneEffect[]) {
       case "acid-pool":
         return { acidPool: {
           ...common,
+          vertices,
           bubbles: effect.bubbles,
           speed: effect.speed,
           scale: effect.scale,
@@ -321,6 +340,7 @@ function persistEffects(effects: readonly PersistableSceneEffect[]) {
       case "lava-pool":
         return { lavaPool: {
           ...common,
+          vertices,
           crust: effect.crust,
           speed: effect.speed,
           scale: effect.scale,
@@ -331,6 +351,7 @@ function persistEffects(effects: readonly PersistableSceneEffect[]) {
       case "ice-field":
         return { iceField: {
           ...common,
+          vertices,
           frost: effect.frost,
           speed: effect.speed,
           scale: effect.scale,
@@ -339,6 +360,7 @@ function persistEffects(effects: readonly PersistableSceneEffect[]) {
       case "vortex":
         return { vortex: {
           ...common,
+          vertices,
           swirl: effect.swirl,
           speed: effect.speed,
           eyeSize: effect.eyeSize,
@@ -348,6 +370,7 @@ function persistEffects(effects: readonly PersistableSceneEffect[]) {
       case "wall-of-fire":
         return { wallOfFire: {
           ...common,
+          vertices,
           width: effect.width,
           intensity: effect.intensity,
           speed: effect.speed,

@@ -5,6 +5,7 @@ import test from "node:test";
 import { init, target } from "vgpu/node";
 
 import { createSampleSceneDocument, freezeSceneDocument } from "../src/engine/scene-document";
+import type { SceneEffect } from "../src/engine/scene-document";
 import { createSceneEngine } from "../src/engine/scene-engine";
 import { DEFAULT_DISPLAY, getTableBounds } from "../src/engine/table-camera";
 import { createRenderPlan } from "../src/renderer/render-plan";
@@ -77,6 +78,11 @@ test("top-down embers produce deterministic warm particles with planar convectio
   assert.ok(beyondSource > 10, `${beyondSource} pixels should convect beyond the source polygon`);
 });
 
+function verticesOf(effect: SceneEffect) {
+  if (effect.kind === "portal") throw new Error("Expected polygon effect");
+  return effect.vertices;
+}
+
 test("mixed rain and embers use shared resources while retaining kind-specific context", { timeout: 60_000 }, async () => {
   const scene = embersScene();
   const effectsLayer = scene.layers[0];
@@ -88,7 +94,7 @@ test("mixed rain and embers use shared resources while retaining kind-specific c
       kind: "rain",
       name: "Rain",
       visible: true,
-      vertices: effectsLayer.effects[0].vertices,
+      vertices: verticesOf(effectsLayer.effects[0]),
       seed: 42,
       color: { r: 180, g: 210, b: 255 },
       opacity: 0.6,
@@ -128,7 +134,7 @@ test("mixed rain and embers retain authored draw order", { timeout: 60_000 }, as
     kind: "rain" as const,
     name: "Rain",
     visible: true,
-    vertices: layer.effects[0].vertices,
+    vertices: verticesOf(layer.effects[0]),
     seed: 42,
     color: { r: 180, g: 210, b: 255 },
     opacity: 0.75,

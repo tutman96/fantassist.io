@@ -39,8 +39,8 @@ export interface EditorEffectDefinition {
   readonly kind: EffectTool;
   readonly label: string;
   readonly iconClassName: string;
-  readonly geometry: "polygon" | "open-path";
-  readonly geometryNoun: "area" | "path";
+  readonly geometry: "polygon" | "open-path" | "point";
+  readonly geometryNoun: "area" | "path" | "circle";
   readonly controls: readonly EditorEffectControl[];
   create(id: string, seed: number): SceneEffect;
 }
@@ -184,6 +184,24 @@ export const EDITOR_EFFECT_DEFINITIONS: Readonly<Record<EffectTool, EditorEffect
     create: (id, seed) => ({
       id, seed, kind: "vortex", name: "Vortex", visible: true, vertices: [],
       color: { r: 111, g: 190, b: 255 }, opacity: 0.9, swirl: 0.65, eyeSize: 0.16, clockwise: true, speed: 0.34, turbulence: 0.64,
+    }),
+  },
+  portal: {
+    kind: "portal",
+    label: "Portal",
+    iconClassName: "size-3 text-violet-300/85",
+    geometry: "point",
+    geometryNoun: "circle",
+    controls: [
+      effectControl("Radius", 0.5, 20, 0.25, 2, " grid", (effect) => effect.kind === "portal" ? effect.radius : 0, (effect, radius) => effect.kind === "portal" ? { ...effect, radius } : effect),
+      effectControl("Swirl", 0, 100, 1, 0, "%", (effect) => effect.kind === "portal" ? effect.swirl * 100 : 0, (effect, swirl) => effect.kind === "portal" ? { ...effect, swirl: swirl / 100 } : effect),
+      effectControl("Rim", 0, 100, 1, 0, "%", (effect) => effect.kind === "portal" ? effect.rim * 100 : 0, (effect, rim) => effect.kind === "portal" ? { ...effect, rim: rim / 100 } : effect),
+      effectControl("Spin speed", 0.02, 2.5, 0.02, 2, "", (effect) => effect.kind === "portal" ? effect.speed : 0, (effect, speed) => effect.kind === "portal" ? { ...effect, speed } : effect),
+      effectControl("Turbulence", 0, 100, 1, 0, "%", (effect) => effect.kind === "portal" ? effect.turbulence * 100 : 0, (effect, turbulence) => effect.kind === "portal" ? { ...effect, turbulence: turbulence / 100 } : effect),
+    ],
+    create: (id, seed) => ({
+      id, seed, kind: "portal", name: "Portal", visible: true, position: { x: 0, y: 0 }, radius: 2.5,
+      color: { r: 146, g: 108, b: 255 }, opacity: 0.92, swirl: 0.7, rim: 0.55, speed: 0.35, turbulence: 0.6,
     }),
   },
   "wall-of-fire": {

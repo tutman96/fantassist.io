@@ -91,13 +91,16 @@ export interface V1EffectBase {
   readonly id: string;
   readonly name: string;
   readonly visible: boolean;
-  readonly vertices: readonly V1Vector[];
   readonly seed: number;
   readonly color?: V1EffectColor;
   readonly opacity: number;
 }
 
-interface V1ParticleEffectBase extends V1EffectBase {
+export interface V1PolygonEffectBase extends V1EffectBase {
+  readonly vertices: readonly V1Vector[];
+}
+
+interface V1ParticleEffectBase extends V1PolygonEffectBase {
   readonly density: number;
   readonly speed: number;
 }
@@ -114,21 +117,21 @@ export interface V1FirefliesEffect extends V1ParticleEffectBase {
   readonly particleSize: number;
 }
 
-export interface V1CloudEffect extends V1EffectBase {
+export interface V1CloudEffect extends V1PolygonEffectBase {
   readonly coverage: number;
   readonly speed: number;
   readonly scale: number;
   readonly turbulence: number;
 }
 
-export interface V1AcidPoolEffect extends V1EffectBase {
+export interface V1AcidPoolEffect extends V1PolygonEffectBase {
   readonly bubbles: number;
   readonly speed: number;
   readonly scale: number;
   readonly turbulence: number;
 }
 
-export interface V1LavaPoolEffect extends V1EffectBase {
+export interface V1LavaPoolEffect extends V1PolygonEffectBase {
   readonly crust: number;
   readonly speed: number;
   readonly scale: number;
@@ -137,14 +140,14 @@ export interface V1LavaPoolEffect extends V1EffectBase {
   readonly maxTemperature: number;
 }
 
-export interface V1IceFieldEffect extends V1EffectBase {
+export interface V1IceFieldEffect extends V1PolygonEffectBase {
   readonly frost: number;
   readonly speed: number;
   readonly scale: number;
   readonly turbulence: number;
 }
 
-export interface V1VortexEffect extends V1EffectBase {
+export interface V1VortexEffect extends V1PolygonEffectBase {
   readonly swirl: number;
   readonly eyeSize: number;
   readonly clockwise: boolean;
@@ -152,9 +155,18 @@ export interface V1VortexEffect extends V1EffectBase {
   readonly turbulence: number;
 }
 
-export interface V1WallOfFireEffect extends V1EffectBase {
+export interface V1WallOfFireEffect extends V1PolygonEffectBase {
   readonly width: number;
   readonly intensity: number;
+  readonly speed: number;
+  readonly turbulence: number;
+}
+
+export interface V1PortalEffect extends V1EffectBase {
+  readonly position: V1Vector;
+  readonly radius: number;
+  readonly swirl: number;
+  readonly rim: number;
   readonly speed: number;
   readonly turbulence: number;
 }
@@ -168,6 +180,7 @@ export interface V1Effect {
   readonly lavaPool?: V1LavaPoolEffect;
   readonly iceField?: V1IceFieldEffect;
   readonly vortex?: V1VortexEffect;
+  readonly portal?: V1PortalEffect;
   readonly wallOfFire?: V1WallOfFireEffect;
 }
 

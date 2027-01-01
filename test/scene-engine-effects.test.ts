@@ -82,6 +82,11 @@ function effects(engine: ReturnType<typeof createSceneEngine>): readonly SceneEf
   return layer.effects;
 }
 
+function verticesOf(effect: SceneEffect) {
+  if (effect.kind === "portal") throw new Error("Expected polygon effect");
+  return effect.vertices;
+}
+
 test("rain effects are deeply frozen through document and engine snapshots", () => {
   const scene = effectsScene([RAIN]);
   const layer = scene.layers[1];
@@ -89,8 +94,8 @@ test("rain effects are deeply frozen through document and engine snapshots", () 
   assert.equal(Object.isFrozen(layer), true);
   assert.equal(Object.isFrozen(layer.effects), true);
   assert.equal(Object.isFrozen(layer.effects[0]), true);
-  assert.equal(Object.isFrozen(layer.effects[0].vertices), true);
-  assert.equal(Object.isFrozen(layer.effects[0].vertices[0]), true);
+  assert.equal(Object.isFrozen(verticesOf(layer.effects[0])), true);
+  assert.equal(Object.isFrozen(verticesOf(layer.effects[0])[0]), true);
   assert.equal(Object.isFrozen(layer.effects[0].color), true);
   assert.equal(Object.isFrozen(createSceneEngine(scene).getSnapshot()), true);
 });
@@ -177,7 +182,7 @@ test("Wall of Fire validates open-path parameters and commits a two-point path",
   const token = engine.beginEffect("weather", { ...WALL_OF_FIRE, vertices: [] }, { x: 1, y: 1 });
   engine.appendEffectVertex(token, { x: 9, y: 1 });
   assert.deepEqual(engine.commitEffect(token), { ok: true, changed: true, revision: 1 });
-  assert.deepEqual(effects(engine)[0].vertices, [{ x: 1, y: 1 }, { x: 9, y: 1 }]);
+  assert.deepEqual(verticesOf(effects(engine)[0]), [{ x: 1, y: 1 }, { x: 9, y: 1 }]);
   engine.undo();
   assert.deepEqual(effects(engine), []);
 });
@@ -196,7 +201,7 @@ test("Wall of Fire selection follows open segments without an implicit closing e
   assert.equal(interaction.handled, true);
   assert.ok(interaction.token);
   engine.updateEffectSelectionInteraction(interaction.token, { x: 7, y: 3.2 });
-  assert.deepEqual(effects(engine)[0].vertices, [{ x: 3, y: 3 }, { x: 11, y: 3 }, { x: 11, y: 9 }]);
+  assert.deepEqual(verticesOf(effects(engine)[0]), [{ x: 3, y: 3 }, { x: 11, y: 3 }, { x: 11, y: 9 }]);
   assert.equal(engine.commitPreview(interaction.token).ok, true);
   engine.undo();
   assert.deepEqual(effects(engine)[0], wideFire);
@@ -282,11 +287,11 @@ test("rain drawing previews cursor geometry, snaps, commits once, selects by ID,
   assert.equal(engine.getSnapshot().effectDrawingActive, true);
   assert.deepEqual(engine.getSnapshot().effectCursorPoint, { x: 1, y: 1 });
   assert.deepEqual(engine.getSnapshot().gridSnapPoint, { x: 1, y: 1 });
-  assert.deepEqual(effects(engine)[0].vertices.slice(0, 1), [{ x: 1, y: 1 }]);
+  assert.deepEqual(verticesOf(effects(engine)[0]).slice(0, 1), [{ x: 1, y: 1 }]);
   engine.appendEffectVertex(token, { x: 5.04, y: 1.02 });
   engine.appendEffectVertex(token, { x: 4.97, y: 6.04 });
   engine.updateEffectCursor(token, { x: 0.96, y: 5.98 });
-  assert.deepEqual(effects(engine)[0].vertices, [{ x: 1, y: 1 }, { x: 5, y: 1 }, { x: 5, y: 6 }, { x: 1, y: 6 }]);
+  assert.deepEqual(verticesOf(effects(engine)[0]), [{ x: 1, y: 1 }, { x: 5, y: 1 }, { x: 5, y: 6 }, { x: 1, y: 6 }]);
   assert.equal(engine.getSnapshot().revision, 0);
   assert.deepEqual(engine.commitActiveEffect(), { ok: true, changed: true, revision: 1 });
   assert.equal(engine.getSnapshot().effectDrawingActive, false);
@@ -385,21 +390,21 @@ test("selected rain vertex drag snaps, previews immutably, cancels exactly, and 
   const engine = createSceneEngine(freezeSceneDocument({ ...base, table: { ...base.table, displayGrid: true } }));
   engine.dispatch({ type: "effect.selection.set", selection: { layerId: "weather", effectId: RAIN.id } });
   const before = effects(engine)[0];
-  const canceled = engine.beginEffectSelectionInteraction(before.vertices[0], 20);
+  const canceled = engine.beginEffectSelectionInteraction(verticesOf(before)[0], 20);
   assert.equal(canceled.handled, true);
   assert.ok(canceled.token);
   engine.updateEffectSelectionInteraction(canceled.token, { x: -2.04, y: 3.02 });
-  assert.deepEqual(effects(engine)[0].vertices[0], { x: -2, y: 3 });
+  assert.deepEqual(verticesOf(effects(engine)[0])[0], { x: -2, y: 3 });
   assert.deepEqual(engine.getSnapshot().effectCursorPoint, { x: -2, y: 3 });
   assert.deepEqual(engine.getSnapshot().gridSnapPoint, { x: -2, y: 3 });
   assert.equal(engine.getSnapshot().revision, 0);
-  assert.equal(Object.isFrozen(effects(engine)[0].vertices), true);
-  assert.equal(Object.isFrozen(effects(engine)[0].vertices[0]), true);
+  assert.equal(Object.isFrozen(verticesOf(effects(engine)[0])), true);
+  assert.equal(Object.isFrozen(verticesOf(effects(engine)[0])[0]), true);
   engine.cancelPreview(canceled.token);
   assert.deepEqual(effects(engine)[0], before);
   assert.equal(engine.getSnapshot().effectCursorPoint, null);
 
-  const committed = engine.beginEffectSelectionInteraction(before.vertices[0], 20);
+  const committed = engine.beginEffectSelectionInteraction(verticesOf(before)[0], 20);
   assert.ok(committed.token);
   engine.updateEffectSelectionInteraction(committed.token, { x: -2.04, y: 3.02 });
   assert.deepEqual(engine.commitPreview(committed.token), { ok: true, changed: true, revision: 1 });
@@ -407,7 +412,7 @@ test("selected rain vertex drag snaps, previews immutably, cancels exactly, and 
   assert.deepEqual(effects(engine)[0], before);
   assert.equal(engine.getSnapshot().canUndo, false);
   assert.deepEqual(engine.redo(), { ok: true, changed: true, revision: 3 });
-  assert.deepEqual(effects(engine)[0].vertices[0], { x: -2, y: 3 });
+  assert.deepEqual(verticesOf(effects(engine)[0])[0], { x: -2, y: 3 });
 });
 
 test("dragging inside selected rain translates without distortion and snaps its nearest vertex", () => {
@@ -421,19 +426,19 @@ test("dragging inside selected rain translates without distortion and snaps its 
   assert.ok(interaction.token);
   engine.updateEffectSelectionInteraction(interaction.token, { x: 2, y: 1 });
   assert.deepEqual(engine.getSnapshot().gridSnapPoint, { x: 2, y: 2 });
-  assert.deepEqual(effects(engine)[0].vertices, [
+  assert.deepEqual(verticesOf(effects(engine)[0]), [
     { x: 0.18, y: 0.23 },
     { x: 2, y: 2 },
     { x: 4.26, y: 0.43 },
   ]);
-  effects(engine)[0].vertices.forEach((vertex, index) => {
-    assert.ok(Math.abs((vertex.x - effects(engine)[0].vertices[0].x) - (vertices[index].x - vertices[0].x)) < 1e-12);
-    assert.ok(Math.abs((vertex.y - effects(engine)[0].vertices[0].y) - (vertices[index].y - vertices[0].y)) < 1e-12);
+  verticesOf(effects(engine)[0]).forEach((vertex, index) => {
+    assert.ok(Math.abs((vertex.x - verticesOf(effects(engine)[0])[0].x) - (vertices[index].x - vertices[0].x)) < 1e-12);
+    assert.ok(Math.abs((vertex.y - verticesOf(effects(engine)[0])[0].y) - (vertices[index].y - vertices[0].y)) < 1e-12);
   });
   assert.equal(engine.getSnapshot().revision, 0);
   assert.deepEqual(engine.commitPreview(interaction.token), { ok: true, changed: true, revision: 1 });
   engine.undo();
-  assert.deepEqual(effects(engine)[0].vertices, vertices);
+  assert.deepEqual(verticesOf(effects(engine)[0]), vertices);
   engine.redo();
-  assert.deepEqual(effects(engine)[0].vertices[1], { x: 2, y: 2 });
+  assert.deepEqual(verticesOf(effects(engine)[0])[1], { x: 2, y: 2 });
 });

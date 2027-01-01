@@ -53,34 +53,42 @@ interface SceneEffectBase {
   readonly id: string;
   readonly name: string;
   readonly visible: boolean;
-  readonly vertices: readonly { readonly x: number; readonly y: number }[];
   readonly seed: number;
   readonly color: { readonly r: number; readonly g: number; readonly b: number };
   readonly opacity: number;
 }
 
-export interface RainEffect extends SceneEffectBase {
+interface PolygonSceneEffectBase extends SceneEffectBase {
+  readonly vertices: readonly { readonly x: number; readonly y: number }[];
+}
+
+interface PointSceneEffectBase extends SceneEffectBase {
+  readonly position: { readonly x: number; readonly y: number };
+  readonly radius: number;
+}
+
+export interface RainEffect extends PolygonSceneEffectBase {
   readonly kind: "rain";
   readonly density: number;
   readonly speed: number;
   readonly dropSize: number;
 }
 
-export interface EmbersEffect extends SceneEffectBase {
+export interface EmbersEffect extends PolygonSceneEffectBase {
   readonly kind: "embers";
   readonly density: number;
   readonly speed: number;
   readonly particleSize: number;
 }
 
-export interface FirefliesEffect extends SceneEffectBase {
+export interface FirefliesEffect extends PolygonSceneEffectBase {
   readonly kind: "fireflies";
   readonly density: number;
   readonly speed: number;
   readonly particleSize: number;
 }
 
-export interface CloudEffect extends SceneEffectBase {
+export interface CloudEffect extends PolygonSceneEffectBase {
   readonly kind: "cloud";
   readonly coverage: number;
   readonly speed: number;
@@ -88,7 +96,7 @@ export interface CloudEffect extends SceneEffectBase {
   readonly turbulence: number;
 }
 
-export interface AcidPoolEffect extends SceneEffectBase {
+export interface AcidPoolEffect extends PolygonSceneEffectBase {
   readonly kind: "acid-pool";
   readonly bubbles: number;
   readonly speed: number;
@@ -96,7 +104,7 @@ export interface AcidPoolEffect extends SceneEffectBase {
   readonly turbulence: number;
 }
 
-export interface LavaPoolEffect extends SceneEffectBase {
+export interface LavaPoolEffect extends PolygonSceneEffectBase {
   readonly kind: "lava-pool";
   readonly crust: number;
   readonly speed: number;
@@ -106,7 +114,7 @@ export interface LavaPoolEffect extends SceneEffectBase {
   readonly maxTemperature: number;
 }
 
-export interface IceFieldEffect extends SceneEffectBase {
+export interface IceFieldEffect extends PolygonSceneEffectBase {
   readonly kind: "ice-field";
   readonly frost: number;
   readonly speed: number;
@@ -114,7 +122,7 @@ export interface IceFieldEffect extends SceneEffectBase {
   readonly turbulence: number;
 }
 
-export interface VortexEffect extends SceneEffectBase {
+export interface VortexEffect extends PolygonSceneEffectBase {
   readonly kind: "vortex";
   readonly swirl: number;
   readonly eyeSize: number;
@@ -123,7 +131,15 @@ export interface VortexEffect extends SceneEffectBase {
   readonly turbulence: number;
 }
 
-export interface WallOfFireEffect extends SceneEffectBase {
+export interface PortalEffect extends PointSceneEffectBase {
+  readonly kind: "portal";
+  readonly swirl: number;
+  readonly rim: number;
+  readonly speed: number;
+  readonly turbulence: number;
+}
+
+export interface WallOfFireEffect extends PolygonSceneEffectBase {
   readonly kind: "wall-of-fire";
   readonly width: number;
   readonly intensity: number;
@@ -131,7 +147,7 @@ export interface WallOfFireEffect extends SceneEffectBase {
   readonly turbulence: number;
 }
 
-export type SceneEffect = RainEffect | EmbersEffect | FirefliesEffect | CloudEffect | AcidPoolEffect | LavaPoolEffect | IceFieldEffect | VortexEffect | WallOfFireEffect;
+export type SceneEffect = RainEffect | EmbersEffect | FirefliesEffect | CloudEffect | AcidPoolEffect | LavaPoolEffect | IceFieldEffect | VortexEffect | PortalEffect | WallOfFireEffect;
 
 interface SceneLayerBase {
   readonly id: string;
@@ -244,7 +260,8 @@ export function freezeSceneDocument(scene: SceneDocumentInput): SceneDocument {
         ...layer,
         effects: Object.freeze(layer.effects.map((effect) => Object.freeze({
           ...effect,
-          vertices: Object.freeze(effect.vertices.map((vertex) => Object.freeze({ ...vertex }))),
+          ...("vertices" in effect ? { vertices: Object.freeze(effect.vertices.map((vertex) => Object.freeze({ ...vertex }))) } : {}),
+          ...("position" in effect ? { position: Object.freeze({ ...effect.position }) } : {}),
           color: Object.freeze({ ...effect.color }),
         }))),
       });
