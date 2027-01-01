@@ -62,7 +62,7 @@ message CloudEffect {
 }
 message AcidPoolEffect {
   string id = 1; string name = 2; bool visible = 3; repeated Vector2d vertices = 4; uint32 seed = 5; Color color = 6;
-  double opacity = 7; double coverage = 8; double speed = 9; double scale = 10; double turbulence = 11;
+  double opacity = 7; reserved 8; double speed = 9; double scale = 10; double turbulence = 11; double bubbles = 12;
   message Color { uint32 r = 1; uint32 g = 2; uint32 b = 3; }
 }
 message WallOfFireEffect {
@@ -275,7 +275,7 @@ function normalizeLayer(value: Record<string, unknown>) {
         const acidPool = record(effect?.acidPool);
         if (acidPool) return [{ acidPool: {
           ...normalizeEffect(acidPool),
-          coverage: number(acidPool.coverage),
+          bubbles: number(acidPool.bubbles),
           speed: number(acidPool.speed),
           scale: number(acidPool.scale),
           turbulence: number(acidPool.turbulence),

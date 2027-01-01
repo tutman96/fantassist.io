@@ -2774,7 +2774,7 @@ function validateEffect(effect: SceneEffect, preview = false): string | null {
     return null;
   }
   if (effect.kind === "acid-pool") {
-    if (!Number.isFinite(effect.coverage) || effect.coverage < 0 || effect.coverage > 1) return "Acid Pool coverage must be between 0 and 1";
+    if (!Number.isFinite(effect.bubbles) || effect.bubbles < 0 || effect.bubbles > 1) return "Acid Pool bubbles must be between 0 and 1";
     if (effect.speed < 0.02 || effect.speed > 2.5) return "Acid Pool speed must be between 0.02 and 2.5 grid units per second";
     if (!Number.isFinite(effect.scale) || effect.scale < 0.25 || effect.scale > 12) return "Acid Pool scale must be between 0.25 and 12 grid units";
     if (!Number.isFinite(effect.turbulence) || effect.turbulence < 0 || effect.turbulence > 1) return "Acid Pool turbulence must be between 0 and 1";
@@ -2800,9 +2800,11 @@ function sameEffect(left: SceneEffect, right: SceneEffect): boolean {
     ? left.density === (right as typeof left).density && left.speed === (right as typeof left).speed && left.dropSize === (right as typeof left).dropSize
     : left.kind === "embers"
       ? left.density === (right as typeof left).density && left.speed === (right as typeof left).speed && left.particleSize === (right as typeof left).particleSize
-      : left.kind === "cloud" || left.kind === "acid-pool"
+      : left.kind === "cloud"
         ? left.coverage === (right as typeof left).coverage && left.speed === (right as typeof left).speed && left.scale === (right as typeof left).scale && left.turbulence === (right as typeof left).turbulence
-        : left.width === (right as typeof left).width && left.intensity === (right as typeof left).intensity && left.speed === (right as typeof left).speed && left.turbulence === (right as typeof left).turbulence;
+        : left.kind === "acid-pool"
+          ? left.bubbles === (right as typeof left).bubbles && left.speed === (right as typeof left).speed && left.scale === (right as typeof left).scale && left.turbulence === (right as typeof left).turbulence
+          : left.width === (right as typeof left).width && left.intensity === (right as typeof left).intensity && left.speed === (right as typeof left).speed && left.turbulence === (right as typeof left).turbulence;
   return left.id === right.id && left.name === right.name &&
     left.visible === right.visible && left.seed === right.seed &&
     left.color.r === right.color.r && left.color.g === right.color.g && left.color.b === right.color.b &&

@@ -339,7 +339,7 @@ export function createSceneExecutor(
     seed: sceneEffect.seed,
     color: [sceneEffect.color.r / 255, sceneEffect.color.g / 255, sceneEffect.color.b / 255],
     opacity: sceneEffect.opacity,
-    coverage: sceneEffect.coverage,
+    bubbles: sceneEffect.bubbles,
     pool_scale: sceneEffect.scale,
     speed: sceneEffect.speed,
     turbulence: sceneEffect.turbulence,

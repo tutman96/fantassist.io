@@ -123,7 +123,7 @@ export type CloudEffectState =
   | (CloudEffectStateBase & { readonly kind: "rain"; readonly density: number; readonly speed: number; readonly dropSize: number })
   | (CloudEffectStateBase & { readonly kind: "embers"; readonly density: number; readonly speed: number; readonly particleSize: number })
   | (CloudEffectStateBase & { readonly kind: "cloud"; readonly coverage: number; readonly speed: number; readonly scale: number; readonly turbulence: number })
-  | (CloudEffectStateBase & { readonly kind: "acid-pool"; readonly coverage: number; readonly speed: number; readonly scale: number; readonly turbulence: number })
+  | (CloudEffectStateBase & { readonly kind: "acid-pool"; readonly bubbles: number; readonly speed: number; readonly scale: number; readonly turbulence: number })
   | (CloudEffectStateBase & { readonly kind: "wall-of-fire"; readonly width: number; readonly intensity: number; readonly speed: number; readonly turbulence: number });
 
 export type CloudSceneLayerState =
@@ -388,7 +388,7 @@ function effectState(effect: V1Effect, layerId: string): CloudEffectState | null
     return {
       ...common,
       kind: "acid-pool",
-      coverage: effect.acidPool.coverage,
+      bubbles: effect.acidPool.bubbles,
       speed: effect.acidPool.speed,
       scale: effect.acidPool.scale,
       turbulence: effect.acidPool.turbulence,

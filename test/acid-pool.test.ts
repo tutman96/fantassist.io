@@ -22,7 +22,7 @@ const ACID_POOL: AcidPoolEffect = {
   seed: 8231,
   color: { r: 118, g: 222, b: 74 },
   opacity: 0.86,
-  coverage: 0.86,
+  bubbles: 0.6,
   speed: 0.34,
   scale: 2.4,
   turbulence: 0.72,
@@ -60,7 +60,7 @@ test("v1 codec and adapter preserve acid pool effects through projection and pat
             seed: ACID_POOL.seed,
             color: ACID_POOL.color,
             opacity: ACID_POOL.opacity,
-            coverage: ACID_POOL.coverage,
+            bubbles: ACID_POOL.bubbles,
             speed: ACID_POOL.speed,
             scale: ACID_POOL.scale,
             turbulence: ACID_POOL.turbulence,
@@ -83,13 +83,13 @@ test("v1 codec and adapter preserve acid pool effects through projection and pat
     ...document,
     layers: document.layers.map((layer) => layer.type === "effects" ? {
       ...layer,
-      effects: layer.effects.map((effect) => effect.kind === "acid-pool" ? { ...effect, coverage: 0.5, speed: 0.7, visible: false } : effect),
+      effects: layer.effects.map((effect) => effect.kind === "acid-pool" ? { ...effect, bubbles: 0.4, speed: 0.7, visible: false } : effect),
     } : layer),
   }, 4);
   assert.equal(patched.version, 4);
   assert.deepEqual(patched.layers[0].effectsLayer?.effects[0].acidPool, {
     ...scene.layers[0].effectsLayer?.effects[0].acidPool,
-    coverage: 0.5,
+    bubbles: 0.4,
     speed: 0.7,
     visible: false,
   });
@@ -100,7 +100,7 @@ test("acid pool effects validate procedural parameters and preserve history", ()
   assert.deepEqual(engine.dispatch({ type: "effect.insert", layerId: "effects", effect: { ...ACID_POOL, id: "acid-pool/two" } }), {
     ok: true, changed: true, revision: 1,
   });
-  const updated = { ...ACID_POOL, id: "acid-pool/two", coverage: 0.64, scale: 4.5, turbulence: 0.35 };
+  const updated = { ...ACID_POOL, id: "acid-pool/two", bubbles: 0.35, scale: 4.5, turbulence: 0.35 };
   assert.equal(engine.dispatch({ type: "effect.update", layerId: "effects", effectId: "acid-pool/two", effect: updated }).ok, true);
   const current = () => {
     const layer = engine.getSnapshot().scene.layers[1];
@@ -112,8 +112,8 @@ test("acid pool effects validate procedural parameters and preserve history", ()
   assert.deepEqual(current(), { ...ACID_POOL, id: "acid-pool/two" });
 
   for (const effect of [
-    { ...ACID_POOL, coverage: -0.1 },
-    { ...ACID_POOL, coverage: 1.1 },
+    { ...ACID_POOL, bubbles: -0.1 },
+    { ...ACID_POOL, bubbles: 1.1 },
     { ...ACID_POOL, speed: 0 },
     { ...ACID_POOL, speed: 2.51 },
     { ...ACID_POOL, scale: 0 },
@@ -149,7 +149,7 @@ test("MCP/cloud acid pool tools apply defaults, persist updates, validate keys, 
   assert.equal(added.effect.name, "Acid Pool");
   assert.deepEqual(added.effect.color, { r: 118, g: 222, b: 74 });
   assert.equal(added.effect.opacity, 0.86);
-  assert.equal(added.effect.coverage, 0.86);
+  assert.equal(added.effect.bubbles, 0.6);
   assert.equal(added.effect.speed, 0.34);
   assert.equal(added.effect.scale, 2.4);
   assert.equal(added.effect.turbulence, 0.72);
@@ -159,11 +159,11 @@ test("MCP/cloud acid pool tools apply defaults, persist updates, validate keys, 
     userId,
     sceneKey: created.sceneKey,
     effectId: added.effect.id,
-    update: { name: "Deep Acid", coverage: 0.6, speed: 0.75, scale: 3.5, turbulence: 0.4 },
+    update: { name: "Deep Acid", bubbles: 0.4, speed: 0.75, scale: 3.5, turbulence: 0.4 },
   });
   assert.equal(updated.effect.kind, "acid-pool");
   assert.equal(updated.effect.name, "Deep Acid");
-  assert.equal(updated.effect.coverage, 0.6);
+  assert.equal(updated.effect.bubbles, 0.4);
   assert.equal(updated.effect.speed, 0.75);
   assert.equal(updated.effect.scale, 3.5);
   assert.equal(updated.effect.turbulence, 0.4);
@@ -176,6 +176,15 @@ test("MCP/cloud acid pool tools apply defaults, persist updates, validate keys, 
       effect: { kind: "acid-pool", vertices, width: 1 },
     }),
     /width is not valid for acid-pool effects/,
+  );
+  await assert.rejects(
+    () => addCloudSceneEffect({
+      store,
+      userId,
+      sceneKey: created.sceneKey,
+      effect: { kind: "acid-pool", vertices, coverage: 0.5 },
+    }),
+    /coverage is not valid for acid-pool effects/,
   );
   await assert.rejects(
     () => updateCloudSceneEffect({
@@ -193,9 +202,9 @@ test("MCP/cloud acid pool tools apply defaults, persist updates, validate keys, 
       userId,
       sceneKey: created.sceneKey,
       effectId: added.effect.id,
-      update: { coverage: 1.2 },
+      update: { bubbles: 1.2 },
     }),
-    /coverage must be between 0 and 1/,
+    /bubbles must be between 0 and 1/,
   );
 
   const removed = await removeCloudSceneEffect({

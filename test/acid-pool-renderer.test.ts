@@ -43,7 +43,7 @@ function acidScene(color = { r: 118, g: 222, b: 74 }) {
         seed: 7361,
         color,
         opacity: 0.86,
-        coverage: 0.86,
+        bubbles: 0.6,
         speed: 0.34,
         scale: 2.4,
         turbulence: 0.72,
@@ -133,7 +133,7 @@ test("acid pool stays fixed in scene space while its surface animates", { timeou
   assert.ok(Math.abs(firstStats.minY - laterStats.minY) <= 2 && Math.abs(firstStats.maxY - laterStats.maxY) <= 2, "acid pool vertical bounds should remain fixed");
 });
 
-test("acid pool supports distinct color variants and coverage zero is empty", { timeout: 60_000 }, async () => {
+test("acid pool supports distinct color variants and bubble amount", { timeout: 60_000 }, async () => {
   const base = acidScene();
   const options = { adapter: "auto", profile: "output", size: [256, 144], time: 1.6 } as const;
   const green = await renderHeadlessScene({ ...options, scene: base });
@@ -145,8 +145,12 @@ test("acid pool supports distinct color variants and coverage zero is empty", { 
   }
   assert.ok(violetDominant > 100, `${violetDominant} violet acid pixels should reflect the authored color`);
 
-  const empty = await renderHeadlessScene({ ...options, scene: updateAcid(base, { coverage: 0 }) });
-  assert.equal(empty.pixels.some((value, index) => index % 4 !== 3 && value > 3), false);
+  const noBubbles = await renderHeadlessScene({ ...options, scene: updateAcid(base, { bubbles: 0 }) });
+  const lotsOfBubbles = await renderHeadlessScene({ ...options, scene: updateAcid(base, { bubbles: 1 }) });
+  const defaultBubbles = await renderHeadlessScene({ ...options, scene: base });
+  assert.equal(noBubbles.pixels.some((value, index) => index % 4 !== 3 && value > 3), true);
+  assert.notEqual(digest(defaultBubbles.pixels), digest(noBubbles.pixels));
+  assert.notEqual(digest(defaultBubbles.pixels), digest(lotsOfBubbles.pixels));
   const lower = await renderHeadlessScene({ ...options, scene: updateAcid(base, { seed: 16_777_216 }) });
   const upper = await renderHeadlessScene({ ...options, scene: updateAcid(base, { seed: 16_777_217 }) });
   assert.notEqual(digest(lower.pixels), digest(upper.pixels));
@@ -184,7 +188,7 @@ test("acid pools update live parameters and fade resources in and out", { timeou
     assert.equal(executor.effectResourceCount, 1);
     assert.deepEqual(await executor.effectEmissionDiagnostics(), []);
 
-    const changed = { ...pool, color: { r: 148, g: 74, b: 222 }, coverage: 0.6, scale: 3.5, speed: 0.65, turbulence: 0.3 };
+    const changed = { ...pool, color: { r: 148, g: 74, b: 222 }, bubbles: 0.3, scale: 3.5, speed: 0.65, turbulence: 0.3 };
     assert.equal(engine.dispatch({ type: "effect.update", layerId: poolLayer.id, effectId: pool.id, effect: changed }).ok, true);
     executor.setSnapshot(engine.getSnapshot());
     await executor.render(0.24);

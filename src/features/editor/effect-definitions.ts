@@ -78,14 +78,14 @@ export const EDITOR_EFFECT_DEFINITIONS: Readonly<Record<EffectTool, EditorEffect
     geometry: "polygon",
     geometryNoun: "area",
     controls: [
-      effectControl("Coverage", 0, 100, 1, 0, "%", (effect) => effect.kind === "acid-pool" ? effect.coverage * 100 : 0, (effect, coverage) => effect.kind === "acid-pool" ? { ...effect, coverage: coverage / 100 } : effect),
+      effectControl("Bubbles", 0, 100, 1, 0, "%", (effect) => effect.kind === "acid-pool" ? effect.bubbles * 100 : 0, (effect, bubbles) => effect.kind === "acid-pool" ? { ...effect, bubbles: bubbles / 100 } : effect),
       effectControl("Flow speed", 0.02, 2.5, 0.02, 2, " grid / s", (effect) => effect.kind === "acid-pool" ? effect.speed : 0, (effect, speed) => effect.kind === "acid-pool" ? { ...effect, speed } : effect),
       effectControl("Pool scale", 0.25, 12, 0.25, 2, " grid", (effect) => effect.kind === "acid-pool" ? effect.scale : 0, (effect, scale) => effect.kind === "acid-pool" ? { ...effect, scale } : effect),
       effectControl("Turbulence", 0, 100, 1, 0, "%", (effect) => effect.kind === "acid-pool" ? effect.turbulence * 100 : 0, (effect, turbulence) => effect.kind === "acid-pool" ? { ...effect, turbulence: turbulence / 100 } : effect),
     ],
     create: (id, seed) => ({
       id, seed, kind: "acid-pool", name: "Acid Pool", visible: true, vertices: [],
-      color: { r: 118, g: 222, b: 74 }, opacity: 0.86, coverage: 0.86, speed: 0.34, scale: 2.4, turbulence: 0.72,
+      color: { r: 118, g: 222, b: 74 }, opacity: 0.86, bubbles: 0.6, speed: 0.34, scale: 2.4, turbulence: 0.72,
     }),
   },
   "wall-of-fire": {

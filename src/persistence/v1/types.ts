@@ -118,7 +118,7 @@ export interface V1CloudEffect extends V1EffectBase {
 }
 
 export interface V1AcidPoolEffect extends V1EffectBase {
-  readonly coverage: number;
+  readonly bubbles: number;
   readonly speed: number;
   readonly scale: number;
   readonly turbulence: number;

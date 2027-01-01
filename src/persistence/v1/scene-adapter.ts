@@ -286,7 +286,7 @@ function persistEffects(effects: readonly PersistableSceneEffect[]) {
       case "acid-pool":
         return { acidPool: {
           ...common,
-          coverage: effect.coverage,
+          bubbles: effect.bubbles,
           speed: effect.speed,
           scale: effect.scale,
           turbulence: effect.turbulence,

@@ -14,7 +14,7 @@ struct Params {
   time: f32,
   seed: u32,
   opacity: f32,
-  coverage: f32,
+  bubbles: f32,
   pool_scale: f32,
   speed: f32,
   turbulence: f32,
@@ -86,10 +86,12 @@ fn acid_hash(cell: vec2i, seed: u32, channel: u32) -> f32 {
 
 // One surface bubble per jittered cell. Returns (body, rim, glint, contact shadow) before coverage masking.
 fn acid_bubble(point: vec2f, seed: u32, time: f32, channel: u32) -> vec4f {
+  if (params.bubbles <= 0.0) { return vec4f(0.0); }
   let cell = vec2i(floor(point));
   let local = fract(point);
   let bubble_active = acid_hash(cell, seed, channel + 301u);
-  if (bubble_active < 0.24) { return vec4f(0.0); }
+  let spawn_threshold = mix(0.95, 0.12, clamp(params.bubbles, 0.0, 1.0));
+  if (bubble_active < spawn_threshold) { return vec4f(0.0); }
   let center = vec2f(
     0.29 + 0.42 * acid_hash(cell, seed, channel + 303u),
     0.29 + 0.42 * acid_hash(cell, seed, channel + 305u),
@@ -126,8 +128,7 @@ fn acid_bubble(point: vec2f, seed: u32, time: f32, channel: u32) -> vec4f {
 }
 
 @fragment fn fs_main(input: VertexOutput) -> @location(0) vec4f {
-  if (params.coverage <= 0.0 || params.transition <= 0.0) { discard; }
-  let coverage = clamp(params.coverage, 0.0, 1.0);
+  if (params.transition <= 0.0) { discard; }
   let scale = max(params.pool_scale, 0.05);
   let turbulence = clamp(params.turbulence, 0.0, 1.0);
   let phase = params.time * params.speed;
@@ -156,13 +157,13 @@ fn acid_bubble(point: vec2f, seed: u32, time: f32, channel: u32) -> vec4f {
   let fine = procedural_gradient_noise(surface_base * 5.4 + vec2f(2.2, 8.8), params.seed, 173u);
   let surface_height = broad * 0.6 + swirl * 0.25 + veins * 0.08 + fine * mix(0.015, 0.05, turbulence);
 
-  // A wavy shoreline inside the authored polygon; coverage shrinks or expands the liquid puddle.
+  // The liquid fills the authored polygon with a fixed, wavy shoreline inside its boundary.
   let edge_distance = polygon_edge_distance(input.point_grid);
   let shore_width = clamp(scale * 0.34, 0.18, 1.2);
-  let shore_inset = (1.0 - coverage) * shore_width * 1.25;
+  let shore_inset = shore_width * 0.32;
   let shore_noise = procedural_fbm3(warped * 0.58 + vec2f(3.1, 7.7), params.seed, 211u) * 0.78
     + procedural_gradient_noise(warped * 1.35 + vec2f(11.2, 2.6), params.seed, 223u) * 0.22;
-  let shore_boundary = edge_distance - shore_inset + shore_noise * shore_width * mix(0.35, 0.85, turbulence);
+  let shore_boundary = edge_distance - shore_inset + shore_noise * shore_width * mix(0.18, 0.38, turbulence);
   let liquid_mask = smoothstep(0.0, shore_width * 0.38, shore_boundary);
   let meniscus = smoothstep(-0.02, 0.1, shore_boundary) * (1.0 - smoothstep(0.1, 0.37, shore_boundary));
 

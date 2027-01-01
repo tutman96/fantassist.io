@@ -83,7 +83,7 @@ export interface CloudEffect extends SceneEffectBase {
 
 export interface AcidPoolEffect extends SceneEffectBase {
   readonly kind: "acid-pool";
-  readonly coverage: number;
+  readonly bubbles: number;
   readonly speed: number;
   readonly scale: number;
   readonly turbulence: number;
