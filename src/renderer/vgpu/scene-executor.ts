@@ -14,6 +14,7 @@ import type { RenderPlan, SceneLayerOperation } from "../render-plan";
 import { effectRendererDefinition, isParticleEffect } from "../effect-renderer-definitions";
 import type { CloudEffectDefinition, CloudSceneEffect, EffectRendererDefinition, ParticleEffectDefinition, ParticleSceneEffect, PathEffectDefinition, WallOfFireSceneEffect } from "../effect-renderer-definitions";
 import { buildOpenPathMesh, outlineOpenPath } from "../path-geometry";
+import { compileEffectPerspective } from "../effect-perspective";
 import { compileProjection, projectionUniforms } from "../projection";
 import type { RenderView } from "../projection";
 import type { SceneShaders } from "./scene-shaders";
@@ -241,7 +242,12 @@ export function createSceneExecutor(
   let snapshot = initialSnapshot;
   let renderSize = { width: size[0], height: size[1] };
   let projection = compileProjection(view, renderSize);
+  let perspective = compileEffectPerspective(view.table, view.display);
   const spatialParams = () => projectionUniforms(projection);
+  const effectSpatialParams = () => ({
+    ...spatialParams(),
+    perspective_center: perspective.centerGrid,
+  });
   const spatialParamsWithCssScale = () => ({
     ...spatialParams(),
     target_pixels_per_css_pixel: projection.targetPixelsPerCssPixel,
@@ -288,7 +294,7 @@ export function createSceneExecutor(
     const definition = effectRendererDefinition(sceneEffect);
     if (definition.family !== "particle") throw new Error(`Effect '${sceneEffect.kind}' is not a particle effect`);
     return {
-      ...spatialParams(),
+      ...effectSpatialParams(),
       time,
       seed: sceneEffect.seed,
       color: [sceneEffect.color.r / 255, sceneEffect.color.g / 255, sceneEffect.color.b / 255],
@@ -305,7 +311,7 @@ export function createSceneExecutor(
     transition: number,
     polygonVertexCount = sceneEffect.vertices.length,
   ) => ({
-    ...spatialParams(),
+    ...effectSpatialParams(),
     time,
     seed: sceneEffect.seed,
     color: [sceneEffect.color.r / 255, sceneEffect.color.g / 255, sceneEffect.color.b / 255],
@@ -318,7 +324,7 @@ export function createSceneExecutor(
     polygon_vertex_count: polygonVertexCount,
   });
   const wallOfFireParams = (sceneEffect: WallOfFireSceneEffect, time: number, transition: number) => ({
-    ...spatialParams(),
+    ...effectSpatialParams(),
     time,
     seed: sceneEffect.seed,
     color: [sceneEffect.color.r / 255, sceneEffect.color.g / 255, sceneEffect.color.b / 255],
@@ -330,7 +336,7 @@ export function createSceneExecutor(
     transition,
   });
   const wallOfFireGlowParams = (sceneEffect: WallOfFireSceneEffect, time: number, transition: number) => ({
-    ...spatialParams(),
+    ...effectSpatialParams(),
     time,
     seed: sceneEffect.seed,
     color: [sceneEffect.color.r / 255, sceneEffect.color.g / 255, sceneEffect.color.b / 255],
@@ -1396,6 +1402,7 @@ export function createSceneExecutor(
     setView(nextView) {
       view = nextView;
       projection = compileProjection(view, renderSize);
+      perspective = compileEffectPerspective(view.table, view.display);
       updateRadianceLayout([renderSize.width, renderSize.height]);
     },
     dispose() {

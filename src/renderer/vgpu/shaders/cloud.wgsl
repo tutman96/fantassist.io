@@ -10,6 +10,7 @@ struct Params {
   table_min: vec2f,
   table_max: vec2f,
   pixels_per_grid: f32,
+  perspective_center: vec2f,
   time: f32,
   seed: u32,
   opacity: f32,

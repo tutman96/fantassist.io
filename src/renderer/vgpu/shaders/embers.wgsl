@@ -1,5 +1,6 @@
 import { blackbodyChroma, blackbodyLuminance } from "./blackbody-color.wgsl";
 import { procedural_curl2 } from "./curl-noise-2d.wgsl";
+import { effect_perspective_project, effect_perspective_scale } from "./effect-perspective.wgsl";
 import { VgpuParticle, particle_alpha_envelope, particle_is_alive } from "../../particles/wgsl/particle-library.wgsl";
 import { particle_normalized_age, particle_random, particle_spawn_2d } from "../../particles/wgsl/particle-library.wgsl";
 
@@ -16,6 +17,7 @@ struct Params {
   table_min: vec2f,
   table_max: vec2f,
   pixels_per_grid: f32,
+  perspective_center: vec2f,
   time: f32,
   seed: f32,
   opacity: f32,
@@ -72,15 +74,17 @@ struct VertexOutput {
   let sway_frequency = 0.65 + 0.85 * particle_random(particle.initialization_seed, 89u);
   let sway = sin(sway_phase + phase * sway_frequency * 6.28318530718) * 0.06 * phase;
   // In a top-down view, vertical lift reads as slight growth while convection supplies planar drift.
-  let center_grid = spawn_grid + drift_direction * drift_distance
+  let table_center_grid = spawn_grid + drift_direction * drift_distance
     + drift_tangent * sway + curl_push * (0.25 + 1.0 * phase);
+  let lift_depth = mix(0.0, 0.3, smoothstep(0.0, 0.8, phase));
+  let center_grid = effect_perspective_project(table_center_grid, params.perspective_center, lift_depth);
   let flow_direction = drift_direction * drift_random + curl_push * (0.4 + 0.8 * phase);
   let flow_length = length(flow_direction);
   let tangent = select(drift_direction, flow_direction / max(flow_length, 0.0001), flow_length > 0.0001);
   let across = vec2f(-tangent.y, tangent.x);
   let size_random = 0.55 + 0.9 * particle_random(particle.initialization_seed, 13u);
   let flicker = 0.84 + 0.16 * sin(sway_phase + params.time * (7.0 + 5.0 * particle_random(particle.initialization_seed, 109u)));
-  let lift_scale = mix(0.7, 1.3, smoothstep(0.0, 0.8, phase));
+  let lift_scale = effect_perspective_scale(lift_depth);
   let radius = max(0.012, params.particle_size * size_random * lift_scale);
   let stretch = 0.9 + 1.7 * particle_random(particle.initialization_seed, 37u) * smoothstep(0.0, 0.3, phase);
   let extent = radius * 4.5;
