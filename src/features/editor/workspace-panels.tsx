@@ -12,9 +12,10 @@ import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover
 import { Separator } from "@/components/ui/separator";
 import type { PreviewToken, SceneEngine, SceneEngineSnapshot } from "@/engine/scene-engine";
 import type { LightSelection } from "@/engine/scene-engine";
-import type { RgbColor, SceneEffect, SceneEnvironment, SceneLayer, SceneLight } from "@/engine/scene-document";
+import type { SceneEffect, SceneEnvironment, SceneLayer, SceneLight } from "@/engine/scene-document";
 import { EditorPanel, Metric } from "@/features/editor/editor-panel";
 import type { EditorTool } from "@/features/editor/editor-tool";
+import { InspectorDualRangeSlider, InspectorSlider, RgbColorField, SegmentedControl } from "@/features/editor/inspector-controls";
 import { CLOUD_PRESETS, editorEffectDefinition } from "@/features/editor/effect-definitions";
 import { EffectIcon } from "@/features/editor/effect-icon";
 import { AssetThumbnail } from "@/features/editor/asset-thumbnail";
@@ -559,7 +560,7 @@ function VideoAudioControl({ assetId, engine, volume }: {
   return (
     <fieldset className="space-y-1.5 rounded-none border border-violet-300/12 bg-black/15 p-2">
       <legend className="px-1 font-mono text-[9px] tracking-[0.12em] text-violet-100/55 uppercase">Video audio</legend>
-      <div className="flex items-center gap-1.5">
+      <div className="flex items-end gap-2">
         <Button
           type="button"
           variant="outline"
@@ -575,22 +576,19 @@ function VideoAudioControl({ assetId, engine, volume }: {
         >
           {muted ? <VolumeX /> : <Volume2 />}
         </Button>
-        <input
-          aria-label="Video volume"
-          type="range"
-          min="0"
-          max="100"
-          step="1"
-          value={Math.round(draft * 100)}
-          onChange={(event) => setDraft(Number(event.currentTarget.value) / 100)}
-          onPointerUp={(event) => commit(Number(event.currentTarget.value) / 100)}
-          onKeyUp={(event) => {
-            if (isRangeChangeKey(event.key)) commit(Number(event.currentTarget.value) / 100);
-          }}
-          onBlur={(event) => commit(Number(event.currentTarget.value) / 100)}
-          className="h-3 min-w-0 flex-1 cursor-ew-resize accent-sky-300"
-        />
-        <span className="w-8 text-right font-mono text-[9px] text-violet-100/55">{Math.round(draft * 100)}%</span>
+        <div className="min-w-0 flex-1">
+          <InspectorSlider
+            ariaLabel="Video volume"
+            label="Volume"
+            value={Math.round(draft * 100)}
+            min={0}
+            max={100}
+            step={1}
+            display={`${Math.round(draft * 100)}%`}
+            onChange={(value) => setDraft(value / 100)}
+            onCommit={() => commit(draft)}
+          />
+        </div>
       </div>
       <p className="text-[9px] leading-4 text-violet-100/45">Plays on the player table. Editor previews stay muted.</p>
     </fieldset>
@@ -639,22 +637,51 @@ function EffectInspector({ effect, engine, selection }: {
         {definition.controls.map((control) => {
           if (control.kind === "range") {
             const value = control.read(draft);
-            return <EffectRangeSlider key={control.label} label={control.label} value={value} min={control.min} max={control.max} step={control.step} minGap={control.minGap} display={control.display(value)} onStart={beginPreview} onCommit={commit} onChange={(next) => update(control.write(draft, next))} />;
+            return (
+              <InspectorDualRangeSlider
+                key={control.label}
+                label={control.label}
+                display={control.display(value)}
+                min={control.min}
+                max={control.max}
+                step={control.step}
+                minGap={control.minGap}
+                low={value[0]}
+                high={value[1]}
+                lowText={`${value[0]} K`}
+                highText={`${value[1]} K`}
+                ariaLabels={[`${control.label} minimum`, `${control.label} maximum`]}
+                onStart={beginPreview}
+                onCommit={commit}
+                onChange={(low, high) => update(control.write(draft, [low, high]))}
+              />
+            );
           }
           if (control.kind === "toggle") {
             const value = control.read(draft);
-            return <EffectToggleControl key={control.label} label={control.label} value={value} onLabel={control.onLabel} offLabel={control.offLabel} onChange={(next) => { update(control.write(draft, next)); queueMicrotask(commit); }} />;
+            return (
+              <SegmentedControl
+                key={control.label}
+                label={control.label}
+                value={value}
+                options={[{ value: true, label: control.onLabel }, { value: false, label: control.offLabel }]}
+                onChange={(next) => {
+                  update(control.write(draft, next));
+                  queueMicrotask(commit);
+                }}
+              />
+            );
           }
           const value = control.read(draft);
-          return <EffectSlider key={control.label} label={control.label} value={value} min={control.min} max={control.max} step={control.step} display={control.display(value)} onStart={beginPreview} onCommit={commit} onChange={(next) => update(control.write(draft, next))} />;
+          return <InspectorSlider key={control.label} label={control.label} value={value} min={control.min} max={control.max} step={control.step} display={control.display(value)} onStart={beginPreview} onCommit={commit} onChange={(next) => update(control.write(draft, next))} />;
         })}
-        <EffectSlider label="Opacity" value={draft.opacity * 100} min={1} max={100} step={1} display={`${Math.round(draft.opacity * 100)}%`} onStart={beginPreview} onCommit={commit} onChange={(opacity) => update({ ...draft, opacity: opacity / 100 })} />
+        <InspectorSlider label="Opacity" value={draft.opacity * 100} min={1} max={100} step={1} display={`${Math.round(draft.opacity * 100)}%`} onStart={beginPreview} onCommit={commit} onChange={(opacity) => update({ ...draft, opacity: opacity / 100 })} />
       </fieldset>
       <fieldset className="space-y-2 border border-violet-300/12 bg-black/15 p-2">
         <legend className="px-1 font-mono text-[9px] tracking-[0.12em] text-violet-100/55 uppercase">Color · {rgbHex(draft.color).toUpperCase()}</legend>
-        <ColorSlider label="Hue" value={hsl.h} min={0} max={360} background="linear-gradient(to right,#f43f5e,#f59e0b,#eab308,#22c55e,#06b6d4,#3b82f6,#8b5cf6,#ec4899,#f43f5e)" onStart={beginPreview} onCommit={commit} onChange={(h) => updateHsl({ h })} />
-        <ColorSlider label="Saturation" value={hsl.s} min={0} max={100} background={`linear-gradient(to right,hsl(${hsl.h} 0% ${hsl.l}%),hsl(${hsl.h} 100% ${hsl.l}%))`} onStart={beginPreview} onCommit={commit} onChange={(s) => updateHsl({ s })} />
-        <ColorSlider label="Lightness" value={hsl.l} min={0} max={100} background={`linear-gradient(to right,#000,hsl(${hsl.h} ${hsl.s}% 50%),#fff)`} onStart={beginPreview} onCommit={commit} onChange={(l) => updateHsl({ l })} />
+        <InspectorSlider label="Hue" value={hsl.h} min={0} max={360} step={1} background="linear-gradient(to right,#f43f5e,#f59e0b,#eab308,#22c55e,#06b6d4,#3b82f6,#8b5cf6,#ec4899,#f43f5e)" onStart={beginPreview} onCommit={commit} onChange={(h) => updateHsl({ h })} />
+        <InspectorSlider label="Saturation" value={hsl.s} min={0} max={100} step={1} background={`linear-gradient(to right,hsl(${hsl.h} 0% ${hsl.l}%),hsl(${hsl.h} 100% ${hsl.l}%))`} onStart={beginPreview} onCommit={commit} onChange={(s) => updateHsl({ s })} />
+        <InspectorSlider label="Lightness" value={hsl.l} min={0} max={100} step={1} background={`linear-gradient(to right,#000,hsl(${hsl.h} ${hsl.s}% 50%),#fff)`} onStart={beginPreview} onCommit={commit} onChange={(l) => updateHsl({ l })} />
       </fieldset>
       {draft.kind === "cloud" ? (
         <div className="grid grid-cols-4 gap-1">
@@ -678,117 +705,6 @@ function EffectInspector({ effect, engine, selection }: {
           {effect.visible ? <EyeOff /> : <Eye />} {effect.visible ? `Stop ${definition.label}` : `Start ${definition.label}`}
         </Button>
         <Button type="button" variant="destructive" onClick={() => engine.dispatch({ type: "effect.remove", layerId: selection.layerId, effectId: selection.effectId })} className="h-8 text-[10px]"><Trash2 /> Delete {definition.label}</Button>
-      </div>
-    </div>
-  );
-}
-
-function EffectSlider({ display, label, max, min, onChange, onCommit, onStart, step, value }: {
-  readonly display: string;
-  readonly label: string;
-  readonly max: number;
-  readonly min: number;
-  readonly onChange: (value: number) => void;
-  readonly onCommit: () => void;
-  readonly onStart: () => void;
-  readonly step: number;
-  readonly value: number;
-}) {
-  return (
-    <label className="grid gap-1 font-mono text-[8px] tracking-[0.08em] text-violet-100/45 uppercase">
-      <span className="flex justify-between"><span>{label}</span><span className="text-cyan-100/65">{display}</span></span>
-      <input type="range" min={min} max={max} step={step} value={value} onPointerDown={onStart} onPointerUp={onCommit} onPointerCancel={onCommit} onBlur={onCommit} onKeyDown={(event) => { if (isRangeChangeKey(event.key)) onStart(); }} onKeyUp={(event) => { if (isRangeChangeKey(event.key)) onCommit(); }} onChange={(event) => onChange(Number(event.currentTarget.value))} className="h-3 w-full cursor-ew-resize accent-cyan-300" />
-    </label>
-  );
-}
-
-function EffectToggleControl({ label, offLabel, onLabel, onChange, value }: {
-  readonly label: string;
-  readonly offLabel: string;
-  readonly onLabel: string;
-  readonly onChange: (value: boolean) => void;
-  readonly value: boolean;
-}) {
-  return (
-    <div className="grid gap-1 font-mono text-[8px] tracking-[0.08em] text-violet-100/45 uppercase">
-      <span>{label}</span>
-      <button
-        type="button"
-        role="switch"
-        aria-checked={value}
-        aria-label={label}
-        onClick={() => onChange(!value)}
-        className="grid h-6 w-full cursor-pointer grid-cols-2 overflow-hidden border border-white/10 bg-black/25 text-[9px] tracking-[0.06em] outline-none focus-visible:border-cyan-300/60 focus-visible:ring-[3px] focus-visible:ring-cyan-300/20"
-      >
-        <span className={`flex items-center justify-center transition-colors ${value ? "bg-cyan-300/15 text-cyan-100" : "text-violet-100/35 hover:text-violet-100/60"}`}>{onLabel}</span>
-        <span className={`flex items-center justify-center border-l border-white/10 transition-colors ${!value ? "bg-cyan-300/15 text-cyan-100" : "text-violet-100/35 hover:text-violet-100/60"}`}>{offLabel}</span>
-      </button>
-    </div>
-  );
-}
-
-function EffectRangeSlider({ display, label, max, min, minGap, onChange, onCommit, onStart, step, value }: {
-  readonly display: string;
-  readonly label: string;
-  readonly max: number;
-  readonly min: number;
-  readonly minGap: number;
-  readonly onChange: (value: readonly [number, number]) => void;
-  readonly onCommit: () => void;
-  readonly onStart: () => void;
-  readonly step: number;
-  readonly value: readonly [number, number];
-}) {
-  const [low, high] = value;
-  const span = Math.max(max - min, 1);
-  const lowPercent = Math.max(0, Math.min(100, ((low - min) / span) * 100));
-  const highPercent = Math.max(0, Math.min(100, ((high - min) / span) * 100));
-  const inputClassName = "pointer-events-none absolute inset-0 h-3 w-full cursor-ew-resize appearance-none bg-transparent [&::-moz-range-thumb]:pointer-events-auto [&::-moz-range-thumb]:size-3.5 [&::-moz-range-thumb]:appearance-none [&::-moz-range-thumb]:rounded-full [&::-moz-range-thumb]:border-0 [&::-moz-range-thumb]:bg-cyan-300 [&::-moz-range-track]:h-3 [&::-moz-range-track]:bg-transparent [&::-webkit-slider-runnable-track]:h-3 [&::-webkit-slider-runnable-track]:bg-transparent [&::-webkit-slider-thumb]:pointer-events-auto [&::-webkit-slider-thumb]:size-3.5 [&::-webkit-slider-thumb]:appearance-none [&::-webkit-slider-thumb]:rounded-full [&::-webkit-slider-thumb]:border-0 [&::-webkit-slider-thumb]:bg-cyan-300";
-  const handleKey = (event: React.KeyboardEvent<HTMLInputElement>, start: boolean) => {
-    if (!isRangeChangeKey(event.key)) return;
-    if (start) onStart();
-    else onCommit();
-  };
-  return (
-    <div className="grid gap-1 font-mono text-[8px] tracking-[0.08em] text-violet-100/45 uppercase">
-      <span className="flex justify-between"><span>{label}</span><span className="text-cyan-100/65">{display}</span></span>
-      <div className="relative h-3 w-full">
-        <div className="absolute top-1/2 h-1.5 w-full -translate-y-1/2 rounded-full bg-white/10" />
-        <div className="absolute top-1/2 h-1.5 -translate-y-1/2 rounded-full bg-cyan-300/70" style={{ left: `${lowPercent}%`, width: `${Math.max(0, highPercent - lowPercent)}%` }} />
-        <input
-          type="range"
-          aria-label={`${label} minimum`}
-          aria-valuetext={`${low} K`}
-          min={min}
-          max={max}
-          step={step}
-          value={low}
-          onPointerDown={onStart}
-          onPointerUp={onCommit}
-          onPointerCancel={onCommit}
-          onBlur={onCommit}
-          onKeyDown={(event) => handleKey(event, true)}
-          onKeyUp={(event) => handleKey(event, false)}
-          onChange={(event) => onChange([Math.max(min, Math.min(Number(event.currentTarget.value), high - minGap)), high])}
-          className={inputClassName}
-        />
-        <input
-          type="range"
-          aria-label={`${label} maximum`}
-          aria-valuetext={`${high} K`}
-          min={min}
-          max={max}
-          step={step}
-          value={high}
-          onPointerDown={onStart}
-          onPointerUp={onCommit}
-          onPointerCancel={onCommit}
-          onBlur={onCommit}
-          onKeyDown={(event) => handleKey(event, true)}
-          onKeyUp={(event) => handleKey(event, false)}
-          onChange={(event) => onChange([low, Math.min(max, Math.max(Number(event.currentTarget.value), low + minGap))])}
-          className={inputClassName}
-        />
       </div>
     </div>
   );
@@ -872,10 +788,10 @@ function LightInspector({ engine, light, selection }: { readonly engine: SceneEn
       <LightRadiusControl light={draft} color={rgbHex(draft.color)} onStart={beginPreview} onCommit={commit} onChange={(brightLightDistance, dimLightDistance) => update({ ...draft, brightLightDistance, dimLightDistance })} />
       <fieldset className="space-y-2 border border-violet-300/12 bg-black/15 p-2">
         <legend className="px-1 font-mono text-[9px] tracking-[0.12em] text-violet-100/55 uppercase">Color · {rgbHex(draft.color).toUpperCase()}</legend>
-        <ColorSlider label="Hue" value={hsl.h} min={0} max={360} background="linear-gradient(to right,#f43f5e,#f59e0b,#eab308,#22c55e,#06b6d4,#3b82f6,#8b5cf6,#ec4899,#f43f5e)" onStart={beginPreview} onCommit={commit} onChange={(h) => updateHsl({ h })} />
-        <ColorSlider label="Saturation" value={hsl.s} min={0} max={100} background={`linear-gradient(to right,hsl(${hsl.h} 0% ${hsl.l}%),hsl(${hsl.h} 100% ${hsl.l}%))`} onStart={beginPreview} onCommit={commit} onChange={(s) => updateHsl({ s })} />
-        <ColorSlider label="Lightness" value={hsl.l} min={0} max={100} background={`linear-gradient(to right,#000,hsl(${hsl.h} ${hsl.s}% 50%),#fff)`} onStart={beginPreview} onCommit={commit} onChange={(l) => updateHsl({ l })} />
-        <ColorSlider label="Energy" value={draft.color.a / 255 * 100} min={0} max={100} background={`linear-gradient(to right,#000,${rgbHex(draft.color)})`} onStart={beginPreview} onCommit={commit} onChange={(a) => update({ ...draft, color: { ...draft.color, a: Math.round(a / 100 * 255) } })} />
+        <InspectorSlider label="Hue" value={hsl.h} min={0} max={360} step={1} background="linear-gradient(to right,#f43f5e,#f59e0b,#eab308,#22c55e,#06b6d4,#3b82f6,#8b5cf6,#ec4899,#f43f5e)" onStart={beginPreview} onCommit={commit} onChange={(h) => updateHsl({ h })} />
+        <InspectorSlider label="Saturation" value={hsl.s} min={0} max={100} step={1} background={`linear-gradient(to right,hsl(${hsl.h} 0% ${hsl.l}%),hsl(${hsl.h} 100% ${hsl.l}%))`} onStart={beginPreview} onCommit={commit} onChange={(s) => updateHsl({ s })} />
+        <InspectorSlider label="Lightness" value={hsl.l} min={0} max={100} step={1} background={`linear-gradient(to right,#000,hsl(${hsl.h} ${hsl.s}% 50%),#fff)`} onStart={beginPreview} onCommit={commit} onChange={(l) => updateHsl({ l })} />
+        <InspectorSlider label="Energy" value={draft.color.a / 255 * 100} min={0} max={100} step={1} background={`linear-gradient(to right,#000,${rgbHex(draft.color)})`} onStart={beginPreview} onCommit={commit} onChange={(a) => update({ ...draft, color: { ...draft.color, a: Math.round(a / 100 * 255) } })} />
       </fieldset>
       <div className="grid grid-cols-3 gap-1">
         {LIGHT_PRESETS.map((preset) => <Button key={preset.name} type="button" variant="outline" onClick={() => { beginPreview(); update({ ...draft, ...preset.light }); queueMicrotask(commit); }} className="h-8 px-1 text-[9px]">{preset.name}</Button>)}
@@ -895,35 +811,26 @@ function LightRadiusControl({ color, light, onChange, onCommit, onStart }: {
   const maximum = 24;
   const bright = Math.min(maximum, light.brightLightDistance);
   const dim = Math.min(maximum, light.dimLightDistance);
-  const rangeClass = "pointer-events-none absolute inset-0 h-8 w-full appearance-none bg-transparent [&::-webkit-slider-runnable-track]:bg-transparent [&::-webkit-slider-thumb]:pointer-events-auto [&::-webkit-slider-thumb]:size-3.5 [&::-webkit-slider-thumb]:appearance-none [&::-webkit-slider-thumb]:rounded-full [&::-webkit-slider-thumb]:border [&::-webkit-slider-thumb]:border-white/80 [&::-webkit-slider-thumb]:bg-[#100d20] [&::-webkit-slider-thumb]:shadow-[0_0_0_1px_rgba(0,0,0,0.8)]";
+  const brightText = `Bright ${formatFeet(light.brightLightDistance)} ft`;
+  const dimText = `Dim ${formatFeet(light.dimLightDistance)} ft`;
   return (
-    <fieldset className="space-y-1">
-      <legend className="font-mono text-[9px] tracking-[0.12em] text-violet-100/55 uppercase">Light radius</legend>
-      <div className="flex justify-between font-mono text-[9px] text-violet-100/50"><span>Bright {formatFeet(light.brightLightDistance)} ft</span><span>Dim {formatFeet(light.dimLightDistance)} ft</span></div>
-      <div className="relative h-8">
-        <div className="absolute top-3 right-0 left-0 h-2 border border-white/10" style={{ background: `linear-gradient(to right, ${color} 0%, ${color} ${bright / maximum * 100}%, color-mix(in srgb, ${color} 45%, transparent) ${bright / maximum * 100}%, transparent ${dim / maximum * 100}%)` }} />
-        <input aria-label="Bright light radius" type="range" min="0" max={maximum} step="0.1" value={bright} onPointerDown={onStart} onPointerUp={onCommit} onKeyDown={onStart} onKeyUp={onCommit} onChange={(event) => onChange(Math.min(Number(event.currentTarget.value), light.dimLightDistance), light.dimLightDistance)} className={`${rangeClass} z-20`} />
-        <input aria-label="Dim light radius" type="range" min="0" max={maximum} step="0.1" value={dim} onPointerDown={onStart} onPointerUp={onCommit} onKeyDown={onStart} onKeyUp={onCommit} onChange={(event) => onChange(light.brightLightDistance, Math.max(Number(event.currentTarget.value), light.brightLightDistance))} className={`${rangeClass} z-10`} />
-      </div>
-    </fieldset>
+    <InspectorDualRangeSlider
+      label="Light radius"
+      display={`${brightText} · ${dimText}`}
+      min={0}
+      max={maximum}
+      step={0.1}
+      low={bright}
+      high={dim}
+      lowText={brightText}
+      highText={dimText}
+      ariaLabels={["Bright light radius", "Dim light radius"]}
+      background={`linear-gradient(to right, ${color} 0%, ${color} ${bright / maximum * 100}%, color-mix(in srgb, ${color} 45%, transparent) ${bright / maximum * 100}%, transparent ${dim / maximum * 100}%)`}
+      onStart={onStart}
+      onCommit={onCommit}
+      onChange={onChange}
+    />
   );
-}
-
-function ColorSlider({ background, label, max, min, onChange, onCommit, onStart, value }: {
-  readonly background: string;
-  readonly label: string;
-  readonly max: number;
-  readonly min: number;
-  readonly onChange: (value: number) => void;
-  readonly onCommit: () => void;
-  readonly onStart: () => void;
-  readonly value: number;
-}) {
-  return <label className="grid gap-1 font-mono text-[8px] tracking-[0.08em] text-violet-100/45 uppercase">{label}<input type="range" min={min} max={max} step="1" value={value} onPointerDown={onStart} onPointerUp={onCommit} onPointerCancel={onCommit} onBlur={onCommit} onKeyDown={(event) => { if (isRangeChangeKey(event.key)) onStart(); }} onKeyUp={(event) => { if (isRangeChangeKey(event.key)) onCommit(); }} onChange={(event) => onChange(Number(event.currentTarget.value))} className="h-3 w-full cursor-ew-resize appearance-none border border-white/10 [&::-webkit-slider-runnable-track]:h-2 [&::-webkit-slider-runnable-track]:bg-transparent [&::-webkit-slider-thumb]:mt-[-3px] [&::-webkit-slider-thumb]:size-3.5 [&::-webkit-slider-thumb]:appearance-none [&::-webkit-slider-thumb]:rounded-full [&::-webkit-slider-thumb]:border [&::-webkit-slider-thumb]:border-white [&::-webkit-slider-thumb]:bg-[#100d20]" style={{ background }} /></label>;
-}
-
-function isRangeChangeKey(key: string): boolean {
-  return key === "ArrowLeft" || key === "ArrowRight" || key === "ArrowUp" || key === "ArrowDown" || key === "Home" || key === "End" || key === "PageUp" || key === "PageDown";
 }
 
 function FogPolygonInspector({
@@ -1035,24 +942,21 @@ function SceneEnvironmentControls({ engine, environment }: {
     <>
       <fieldset className="space-y-2 border border-violet-300/12 bg-black/15 p-2">
         <legend className="px-1 font-mono text-[9px] tracking-[0.12em] text-violet-100/55 uppercase">Grid</legend>
-        <div className="flex items-center justify-between gap-2">
-          <span className="font-mono text-[8px] tracking-[0.08em] text-violet-100/45 uppercase">Line color</span>
-          <Button
-            type="button"
-            variant="outline"
-            aria-pressed={environment.grid.color === null}
-            onClick={() => {
-              update({
-                ...environment,
-                grid: { ...environment.grid, color: environment.grid.color === null ? { r: 255, g: 255, b: 255 } : null },
-              });
-              queueMicrotask(commit);
-            }}
-            className="h-6 px-2 text-[9px]"
-          >
-            {environment.grid.color === null ? "Auto contrast" : "Custom color"}
-          </Button>
-        </div>
+        <SegmentedControl
+          label="Line color"
+          value={environment.grid.color === null}
+          options={[{ value: true, label: "Auto contrast" }, { value: false, label: "Custom color" }]}
+          onChange={(autoContrast) => {
+            update({
+              ...environment,
+              grid: {
+                ...environment.grid,
+                color: autoContrast ? null : (environment.grid.color ?? { r: 255, g: 255, b: 255 }),
+              },
+            });
+            queueMicrotask(commit);
+          }}
+        />
         {environment.grid.color ? (
           <RgbColorField
             label="Grid color"
@@ -1063,7 +967,7 @@ function SceneEnvironmentControls({ engine, environment }: {
         ) : (
           <p className="text-[9px] leading-4 text-violet-100/45">Grid lines invert map colors for contrast.</p>
         )}
-        <EffectSlider
+        <InspectorSlider
           label="Opacity"
           value={environment.grid.opacity * 100}
           min={0}
@@ -1077,7 +981,7 @@ function SceneEnvironmentControls({ engine, environment }: {
       </fieldset>
       <fieldset className="space-y-2 border border-violet-300/12 bg-black/15 p-2">
         <legend className="px-1 font-mono text-[9px] tracking-[0.12em] text-violet-100/55 uppercase">Ambient light</legend>
-        <EffectSlider
+        <InspectorSlider
           label="Intensity"
           value={environment.ambient.intensity * 100}
           min={0}
@@ -1097,30 +1001,6 @@ function SceneEnvironmentControls({ engine, environment }: {
         <p className="text-[9px] leading-4 text-violet-100/45">Sets unlit baseline brightness when a fog layer contains lights. 6% matches the default.</p>
       </fieldset>
     </>
-  );
-}
-
-function RgbColorField({ label, value, onChange, onCommit }: {
-  readonly label: string;
-  readonly value: RgbColor;
-  readonly onChange: (color: RgbColor) => void;
-  readonly onCommit: () => void;
-}) {
-  return (
-    <label className="flex items-center justify-between gap-2 font-mono text-[8px] tracking-[0.08em] text-violet-100/45 uppercase">
-      <span>{label}</span>
-      <span className="flex items-center gap-1.5">
-        <span className="text-violet-100/65">{rgbHex(value).toUpperCase()}</span>
-        <input
-          type="color"
-          aria-label={label}
-          value={rgbHex(value)}
-          onChange={(event) => onChange(hexToRgb(event.currentTarget.value))}
-          onBlur={onCommit}
-          className="size-6 cursor-pointer border border-violet-300/20 bg-transparent p-0"
-        />
-      </span>
-    </label>
   );
 }
 
@@ -1180,14 +1060,6 @@ function rgbHex(color: { readonly r: number; readonly g: number; readonly b: num
   return `#${[color.r, color.g, color.b].map((value) => value.toString(16).padStart(2, "0")).join("")}`;
 }
 
-function hexToRgb(hex: string): RgbColor {
-  const value = /^#?([0-9a-f]{6})$/i.exec(hex)?.[1] ?? "ffffff";
-  return {
-    r: Number.parseInt(value.slice(0, 2), 16),
-    g: Number.parseInt(value.slice(2, 4), 16),
-    b: Number.parseInt(value.slice(4, 6), 16),
-  };
-}
 
 function formatFeet(gridDistance: number): string {
   return String(Number((gridDistance * 5).toFixed(1)));
