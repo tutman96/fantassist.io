@@ -7,6 +7,7 @@ import type { SceneShaders } from "@/renderer/vgpu/scene-shaders";
 
 export type ParticleSceneEffect = Extract<SceneEffect, { readonly kind: "rain" | "embers" }>;
 export type CloudSceneEffect = Extract<SceneEffect, { readonly kind: "cloud" }>;
+export type AcidPoolSceneEffect = Extract<SceneEffect, { readonly kind: "acid-pool" }>;
 export type WallOfFireSceneEffect = Extract<SceneEffect, { readonly kind: "wall-of-fire" }>;
 
 interface EffectRendererDefinitionBase {
@@ -35,13 +36,18 @@ export interface CloudEffectDefinition extends EffectRendererDefinitionBase {
   readonly kind: "cloud";
 }
 
+export interface AcidPoolEffectDefinition extends EffectRendererDefinitionBase {
+  readonly family: "procedural-pool";
+  readonly kind: "acid-pool";
+}
+
 export interface PathEffectDefinition extends EffectRendererDefinitionBase {
   readonly family: "procedural-path";
   readonly kind: "wall-of-fire";
   glowShader(shaders: SceneShaders): ShaderSource;
 }
 
-export type EffectRendererDefinition = ParticleEffectDefinition | CloudEffectDefinition | PathEffectDefinition;
+export type EffectRendererDefinition = ParticleEffectDefinition | CloudEffectDefinition | AcidPoolEffectDefinition | PathEffectDefinition;
 
 interface ParticleEffectContextDefinition {
   readonly bytesPerParticle: number;
@@ -100,6 +106,17 @@ const DEFINITIONS: Readonly<Record<SceneEffect["kind"], EffectRendererDefinition
     handleColor: [0.66, 0.7, 0.78, 1],
     drawingHandleColor: [0.9, 0.92, 0.98, 1],
     shader: (shaders) => shaders.cloud,
+  },
+  "acid-pool": {
+    family: "procedural-pool",
+    kind: "acid-pool",
+    blend: "premultiplied",
+    guideColor: [0.16, 0.46, 0.12, 0.5],
+    selectedGuideColor: [0.42, 0.95, 0.28, 0.95],
+    drawingGuideColor: [0.58, 1, 0.38, 1],
+    handleColor: [0.38, 0.9, 0.26, 1],
+    drawingHandleColor: [0.62, 1, 0.42, 1],
+    shader: (shaders) => shaders.acidPool,
   },
   "wall-of-fire": {
     family: "procedural-path",

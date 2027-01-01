@@ -117,6 +117,13 @@ export interface V1CloudEffect extends V1EffectBase {
   readonly turbulence: number;
 }
 
+export interface V1AcidPoolEffect extends V1EffectBase {
+  readonly bubbles: number;
+  readonly speed: number;
+  readonly scale: number;
+  readonly turbulence: number;
+}
+
 export interface V1WallOfFireEffect extends V1EffectBase {
   readonly width: number;
   readonly intensity: number;
@@ -128,6 +135,7 @@ export interface V1Effect {
   readonly rain?: V1RainEffect;
   readonly embers?: V1EmbersEffect;
   readonly cloud?: V1CloudEffect;
+  readonly acidPool?: V1AcidPoolEffect;
   readonly wallOfFire?: V1WallOfFireEffect;
 }
 

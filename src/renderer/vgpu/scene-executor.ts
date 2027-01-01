@@ -12,7 +12,7 @@ import type { MediaTextureUpload } from "../image-texture";
 import { compileSceneLayerOperations, FOG_EDGE_SPREAD_GRID } from "../render-plan";
 import type { RenderPlan, SceneLayerOperation } from "../render-plan";
 import { effectRendererDefinition, isParticleEffect } from "../effect-renderer-definitions";
-import type { CloudEffectDefinition, CloudSceneEffect, EffectRendererDefinition, ParticleEffectDefinition, ParticleSceneEffect, PathEffectDefinition, WallOfFireSceneEffect } from "../effect-renderer-definitions";
+import type { AcidPoolEffectDefinition, AcidPoolSceneEffect, CloudEffectDefinition, CloudSceneEffect, EffectRendererDefinition, ParticleEffectDefinition, ParticleSceneEffect, PathEffectDefinition, WallOfFireSceneEffect } from "../effect-renderer-definitions";
 import { buildOpenPathMesh, outlineOpenPath } from "../path-geometry";
 import { compileEffectPerspective } from "../effect-perspective";
 import { compileProjection, projectionUniforms } from "../projection";
@@ -134,13 +134,18 @@ interface CloudEffectDrawEntry extends EffectDrawEntryBase {
   readonly definition: CloudEffectDefinition;
 }
 
+interface AcidPoolEffectDrawEntry extends EffectDrawEntryBase {
+  readonly family: "procedural-pool";
+  readonly definition: AcidPoolEffectDefinition;
+}
+
 interface PathEffectDrawEntry extends EffectDrawEntryBase {
   readonly family: "procedural-path";
   readonly definition: PathEffectDefinition;
   readonly glowDrawable?: Draw;
 }
 
-type EffectDrawEntry = ParticleEffectDrawEntry | CloudEffectDrawEntry | PathEffectDrawEntry;
+type EffectDrawEntry = ParticleEffectDrawEntry | CloudEffectDrawEntry | AcidPoolEffectDrawEntry | PathEffectDrawEntry;
 
 function isParticleEntry(entry: EffectDrawEntry): entry is ParticleEffectDrawEntry {
   return entry.family === "particle";
@@ -318,6 +323,24 @@ export function createSceneExecutor(
     opacity: sceneEffect.opacity,
     coverage: sceneEffect.coverage,
     cloud_scale: sceneEffect.scale,
+    speed: sceneEffect.speed,
+    turbulence: sceneEffect.turbulence,
+    transition,
+    polygon_vertex_count: polygonVertexCount,
+  });
+  const acidPoolEffectParams = (
+    sceneEffect: AcidPoolSceneEffect,
+    time: number,
+    transition: number,
+    polygonVertexCount = sceneEffect.vertices.length,
+  ) => ({
+    ...effectSpatialParams(),
+    time,
+    seed: sceneEffect.seed,
+    color: [sceneEffect.color.r / 255, sceneEffect.color.g / 255, sceneEffect.color.b / 255],
+    opacity: sceneEffect.opacity,
+    bubbles: sceneEffect.bubbles,
+    pool_scale: sceneEffect.scale,
     speed: sceneEffect.speed,
     turbulence: sceneEffect.turbulence,
     transition,
@@ -717,6 +740,32 @@ export function createSceneExecutor(
           set: {
             polygon_vertices: polygonStorage,
             params: cloudEffectParams(sceneEffect, 0, 1, sceneEffect.vertices.length),
+          },
+        }) : undefined,
+      };
+    }
+    if (definition.family === "procedural-pool") {
+      if (sceneEffect.kind !== "acid-pool") throw new Error(`Effect '${sceneEffect.kind}' does not match its renderer definition`);
+      const mesh = tessellatePolygon(sceneEffect.vertices);
+      const poolGeometry = mesh ? geometry(gpu, {
+        buffers: [{ attributes: { point_grid: { format: "float32x2", location: 0 } }, data: mesh.vertices }],
+        indices: mesh.indices,
+        topology: "triangle-list",
+        label: `acid-pool:${sceneEffect.id}`,
+      }) : undefined;
+      return {
+        ...common,
+        family: "procedural-pool",
+        definition,
+        geometries: [...common.geometries, ...(poolGeometry ? [poolGeometry] : [])],
+        drawable: poolGeometry ? draw(gpu, {
+          shader: definition.shader(shaders),
+          geometry: poolGeometry,
+          blend: definition.blend,
+          label: `acid-pool:${sceneEffect.id}`,
+          set: {
+            polygon_vertices: polygonStorage,
+            params: acidPoolEffectParams(sceneEffect, 0, 1, sceneEffect.vertices.length),
           },
         }) : undefined,
       };
@@ -1241,6 +1290,13 @@ export function createSceneExecutor(
                   ) });
                 } else if (entry.family === "procedural-cloud" && transition.effect.kind === "cloud") {
                   entry.drawable.set({ params: cloudEffectParams(
+                    transition.effect,
+                    time,
+                    effectTransitionIntensity(transition.progress),
+                    entry.polygonVertexCount,
+                  ) });
+                } else if (entry.family === "procedural-pool" && transition.effect.kind === "acid-pool") {
+                  entry.drawable.set({ params: acidPoolEffectParams(
                     transition.effect,
                     time,
                     effectTransitionIntensity(transition.progress),
