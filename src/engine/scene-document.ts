@@ -73,6 +73,13 @@ export interface EmbersEffect extends SceneEffectBase {
   readonly particleSize: number;
 }
 
+export interface FirefliesEffect extends SceneEffectBase {
+  readonly kind: "fireflies";
+  readonly density: number;
+  readonly speed: number;
+  readonly particleSize: number;
+}
+
 export interface CloudEffect extends SceneEffectBase {
   readonly kind: "cloud";
   readonly coverage: number;
@@ -97,7 +104,7 @@ export interface WallOfFireEffect extends SceneEffectBase {
   readonly turbulence: number;
 }
 
-export type SceneEffect = RainEffect | EmbersEffect | CloudEffect | AcidPoolEffect | WallOfFireEffect;
+export type SceneEffect = RainEffect | EmbersEffect | FirefliesEffect | CloudEffect | AcidPoolEffect | WallOfFireEffect;
 
 interface SceneLayerBase {
   readonly id: string;

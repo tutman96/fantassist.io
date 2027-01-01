@@ -64,6 +64,12 @@ export function projectV1Scene(scene: V1Scene): SceneDocument {
             vertices: effect.embers.vertices.map((vertex) => ({ ...vertex })),
             color: { ...(effect.embers.color ?? { r: 255, g: 255, b: 255 }) },
           }];
+          if (effect.fireflies) return [{
+            ...effect.fireflies,
+            kind: "fireflies" as const,
+            vertices: effect.fireflies.vertices.map((vertex) => ({ ...vertex })),
+            color: { ...(effect.fireflies.color ?? { r: 255, g: 255, b: 255 }) },
+          }];
           if (effect.cloud) return [{
             ...effect.cloud,
             kind: "cloud" as const,
@@ -275,6 +281,8 @@ function persistEffects(effects: readonly PersistableSceneEffect[]) {
         return { rain: { ...common, density: effect.density, speed: effect.speed, dropSize: effect.dropSize } };
       case "embers":
         return { embers: { ...common, density: effect.density, speed: effect.speed, particleSize: effect.particleSize } };
+      case "fireflies":
+        return { fireflies: { ...common, density: effect.density, speed: effect.speed, particleSize: effect.particleSize } };
       case "cloud":
         return { cloud: {
           ...common,

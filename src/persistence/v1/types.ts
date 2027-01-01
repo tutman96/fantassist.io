@@ -110,6 +110,10 @@ export interface V1EmbersEffect extends V1ParticleEffectBase {
   readonly particleSize: number;
 }
 
+export interface V1FirefliesEffect extends V1ParticleEffectBase {
+  readonly particleSize: number;
+}
+
 export interface V1CloudEffect extends V1EffectBase {
   readonly coverage: number;
   readonly speed: number;
@@ -134,6 +138,7 @@ export interface V1WallOfFireEffect extends V1EffectBase {
 export interface V1Effect {
   readonly rain?: V1RainEffect;
   readonly embers?: V1EmbersEffect;
+  readonly fireflies?: V1FirefliesEffect;
   readonly cloud?: V1CloudEffect;
   readonly acidPool?: V1AcidPoolEffect;
   readonly wallOfFire?: V1WallOfFireEffect;

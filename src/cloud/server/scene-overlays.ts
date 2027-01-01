@@ -32,7 +32,7 @@ import {
 } from "./scene-editing";
 
 export type FogPolygonCollection = "fog" | "clear";
-export type EffectKind = "rain" | "embers" | "cloud" | "acid-pool" | "wall-of-fire";
+export type EffectKind = "rain" | "embers" | "fireflies" | "cloud" | "acid-pool" | "wall-of-fire";
 
 export interface GridPointInput {
   readonly x: number;
@@ -98,6 +98,7 @@ export interface UpdateEffectInput {
 const EFFECT_PARAMS: Readonly<Record<EffectKind, readonly (keyof UpdateEffectInput)[]>> = {
   rain: ["density", "speed", "dropSize"],
   embers: ["density", "speed", "particleSize"],
+  fireflies: ["density", "speed", "particleSize"],
   cloud: ["coverage", "speed", "scale", "turbulence"],
   "acid-pool": ["bubbles", "speed", "scale", "turbulence"],
   "wall-of-fire": ["width", "intensity", "speed", "turbulence"],
@@ -120,6 +121,7 @@ const EFFECT_DEFAULTS: Readonly<Record<EffectKind, {
 }>> = {
   rain: { name: "Rain", color: { r: 166, g: 211, b: 255 }, opacity: 0.2, density: 3.5, speed: 9, dropSize: 0.3 },
   embers: { name: "Embers", color: { r: 255, g: 113, b: 42 }, opacity: 0.78, density: 1.6, speed: 1.2, particleSize: 0.12 },
+  fireflies: { name: "Fireflies", color: { r: 224, g: 255, b: 122 }, opacity: 0.9, density: 0.35, speed: 0.9, particleSize: 0.09 },
   cloud: { name: "Cloud", color: { r: 96, g: 101, b: 110 }, opacity: 0.64, coverage: 0.58, speed: 0.18, scale: 3, turbulence: 0.65 },
   "acid-pool": { name: "Acid Pool", color: { r: 118, g: 222, b: 74 }, opacity: 0.86, bubbles: 0.6, speed: 0.34, scale: 2.4, turbulence: 0.72 },
   "wall-of-fire": { name: "Wall of Fire", color: { r: 255, g: 91, b: 24 }, opacity: 0.9, width: 1.2, intensity: 0.86, speed: 1.3, turbulence: 0.78 },
@@ -1443,6 +1445,16 @@ function normalizeNewEffect(input: EffectInput): V1Effect {
       },
     };
   }
+  if (kind === "fireflies") {
+    return {
+      fireflies: {
+        ...common,
+        density: readRange(input.density, defaults.density ?? 0.35, 0.1, 6, "density"),
+        speed: readRange(input.speed, defaults.speed, 0.25, 4, "speed"),
+        particleSize: readRange(input.particleSize, defaults.particleSize ?? 0.09, 0.03, 0.5, "particleSize"),
+      },
+    };
+  }
   if (kind === "cloud") {
     return {
       cloud: {
@@ -1479,7 +1491,7 @@ function normalizeNewEffect(input: EffectInput): V1Effect {
 function mergeEffect(current: V1Effect, update: UpdateEffectInput): V1Effect {
   const kind = effectKindOf(current);
   if (!kind) throw new Error("Stored effect has an unsupported kind");
-  const currentBase = current.rain ?? current.embers ?? current.cloud ?? current.acidPool ?? current.wallOfFire;
+  const currentBase = current.rain ?? current.embers ?? current.fireflies ?? current.cloud ?? current.acidPool ?? current.wallOfFire;
   if (!currentBase) throw new Error("Stored effect is malformed");
   const defaults = EFFECT_DEFAULTS[kind];
   const id = currentBase.id;
@@ -1513,6 +1525,17 @@ function mergeEffect(current: V1Effect, update: UpdateEffectInput): V1Effect {
     const existing = current.embers!;
     return {
       embers: {
+        ...common,
+        density: readRange(update.density, existing.density, 0.1, 6, "density"),
+        speed: readRange(update.speed, existing.speed, 0.25, 4, "speed"),
+        particleSize: readRange(update.particleSize, existing.particleSize, 0.03, 0.5, "particleSize"),
+      },
+    };
+  }
+  if (kind === "fireflies") {
+    const existing = current.fireflies!;
+    return {
+      fireflies: {
         ...common,
         density: readRange(update.density, existing.density, 0.1, 6, "density"),
         speed: readRange(update.speed, existing.speed, 0.25, 4, "speed"),
@@ -1568,6 +1591,7 @@ function validateEffectParamKeys(input: UpdateEffectInput | EffectInput, kind: E
 function effectKindOf(effect: V1Effect): EffectKind | null {
   if (effect.rain) return "rain";
   if (effect.embers) return "embers";
+  if (effect.fireflies) return "fireflies";
   if (effect.cloud) return "cloud";
   if (effect.acidPool) return "acid-pool";
   if (effect.wallOfFire) return "wall-of-fire";
@@ -1575,11 +1599,11 @@ function effectKindOf(effect: V1Effect): EffectKind | null {
 }
 
 function effectIdOf(effect: V1Effect): string | null {
-  return (effect.rain ?? effect.embers ?? effect.cloud ?? effect.acidPool ?? effect.wallOfFire)?.id ?? null;
+  return (effect.rain ?? effect.embers ?? effect.fireflies ?? effect.cloud ?? effect.acidPool ?? effect.wallOfFire)?.id ?? null;
 }
 
 function isEffectKind(value: unknown): value is EffectKind {
-  return value === "rain" || value === "embers" || value === "cloud" || value === "acid-pool" || value === "wall-of-fire";
+  return value === "rain" || value === "embers" || value === "fireflies" || value === "cloud" || value === "acid-pool" || value === "wall-of-fire";
 }
 
 function findEffectState(state: CloudSceneState, layerId: string, effectId: string): CloudEffectState {
