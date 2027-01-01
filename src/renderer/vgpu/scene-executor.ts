@@ -1019,9 +1019,22 @@ export function createSceneExecutor(
     return effectEntry ? [effectEntry] : [];
   });
   let lastTransitionTime: number | undefined;
+  const environmentParams = () => {
+    const environment = snapshot.scene.environment;
+    return {
+      grid_color: environment.grid.color
+        ? [environment.grid.color.r / 255, environment.grid.color.g / 255, environment.grid.color.b / 255, 1]
+        : [1, 1, 1, 1],
+      grid_opacity: environment.grid.opacity,
+      grid_auto: environment.grid.color ? 0 : 1,
+      ambient_color: [environment.ambient.color.r / 255, environment.ambient.color.g / 255, environment.ambient.color.b / 255, 1],
+      ambient_intensity: environment.ambient.intensity,
+    };
+  };
   const fogCompositeParams = (hasLights: number) => {
     const sceneSpatial = spatialParams();
     const radianceSpatial = radianceSpatialParams();
+    const environment = environmentParams();
     return {
       fog_opacity: plan.fogOpacity,
       has_lights: hasLights,
@@ -1031,6 +1044,8 @@ export function createSceneExecutor(
       radiance_target_size: radianceSpatial.target_size,
       grid_to_radiance_offset: radianceSpatial.grid_to_target_offset,
       radiance_pixels_per_grid: radianceSpatial.pixels_per_grid,
+      ambient_color: environment.ambient_color,
+      ambient_intensity: environment.ambient_intensity,
     };
   };
   const radianceKey = (layer: Extract<SceneEngineSnapshot["scene"]["layers"][number], { type: "fog" }>) => JSON.stringify({
@@ -1075,7 +1090,15 @@ export function createSceneExecutor(
     set: {
       scene: sceneA,
       texture_sampler: linearSampler,
-      params: { ...spatialParamsWithCssScale(), show_editor: plan.showEditorGrid ? 1 : 0, show_grid: gridVisible ? 1 : 0, ...selectionParams() },
+      params: {
+        ...spatialParamsWithCssScale(),
+        show_editor: plan.showEditorGrid ? 1 : 0,
+        show_grid: gridVisible ? 1 : 0,
+        ...selectionParams(),
+        grid_color: [1, 1, 1, 1],
+        grid_opacity: 0.3,
+        grid_auto: 1,
+      },
     },
   });
   const present = effect(gpu, shaders.present, {
@@ -1410,8 +1433,17 @@ export function createSceneExecutor(
       }
       let activeScene: Target = sceneA;
       let alternateScene: Target = sceneB;
+      const environment = environmentParams();
       composite.set({
-        params: { ...spatialParamsWithCssScale(), show_editor: plan.showEditorGrid ? 1 : 0, show_grid: gridVisible ? 1 : 0, ...selectionParams() },
+        params: {
+          ...spatialParamsWithCssScale(),
+          show_editor: plan.showEditorGrid ? 1 : 0,
+          show_grid: gridVisible ? 1 : 0,
+          ...selectionParams(),
+          grid_color: environment.grid_color,
+          grid_opacity: environment.grid_opacity,
+          grid_auto: environment.grid_auto,
+        },
       });
       const currentOperations = new Map(compileSceneLayerOperations(snapshot.scene).map((operation) => [operation.layerId, operation]));
       const operations: SceneLayerOperation[] = [];

@@ -8,6 +8,7 @@ import { Dialog, DialogClose, DialogContent, DialogDescription, DialogFooter, Di
 import { Input } from "@/components/ui/input";
 import type { AssetCalibration, ImageAsset } from "@/engine/scene-document";
 import type { SceneEngine } from "@/engine/scene-engine";
+import { InspectorSlider } from "@/features/editor/inspector-controls";
 import { useEditorScene } from "@/features/scenes/editor-scene-context";
 
 const GRID_CELL_PX = 48;
@@ -259,20 +260,22 @@ function ZoomField({ disabled, label, onChange, ppi }: {
   const boundedPpi = ppi ? Math.min(MAX_SLIDER_PPI, Math.max(MIN_SLIDER_PPI, ppi)) : MAX_SLIDER_PPI;
   const sliderValue = MIN_SLIDER_PPI + MAX_SLIDER_PPI - boundedPpi;
   return (
-    <label className="grid gap-1 font-mono text-[9px] tracking-[0.08em] text-violet-100/50 uppercase">
-      <span className="flex items-center justify-between gap-2"><span>{label}</span><span className="text-sky-200/70">{ppi?.toFixed(2) ?? "--"} PPI</span></span>
-      <input
-        type="range"
-        min={MIN_SLIDER_PPI}
-        max={MAX_SLIDER_PPI}
-        step="0.1"
-        disabled={disabled || !ppi}
-        value={sliderValue}
-        onChange={(event) => onChange(roundHundredth(MIN_SLIDER_PPI + MAX_SLIDER_PPI - Number(event.currentTarget.value)))}
-        className="h-5 w-full cursor-ew-resize accent-sky-300 disabled:cursor-not-allowed disabled:opacity-35"
-      />
-      <span className="flex justify-between text-[8px] tracking-normal text-violet-100/30 normal-case"><span>Zoom out · 100 PPI</span><span>10 PPI · Zoom in</span></span>
-    </label>
+    <InspectorSlider
+      label={label}
+      display={`${ppi?.toFixed(2) ?? "--"} PPI`}
+      min={MIN_SLIDER_PPI}
+      max={MAX_SLIDER_PPI}
+      step={0.1}
+      disabled={disabled || !ppi}
+      value={sliderValue}
+      onChange={(value) => onChange(roundHundredth(MIN_SLIDER_PPI + MAX_SLIDER_PPI - value))}
+      footer={(
+        <span className="flex justify-between text-[8px] tracking-normal text-violet-100/30 normal-case">
+          <span>Zoom out · 100 PPI</span>
+          <span>10 PPI · Zoom in</span>
+        </span>
+      )}
+    />
   );
 }
 

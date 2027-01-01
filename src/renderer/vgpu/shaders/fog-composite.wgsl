@@ -7,6 +7,8 @@ struct Params {
   radiance_target_size: vec2f,
   grid_to_radiance_offset: vec2f,
   radiance_pixels_per_grid: f32,
+  ambient_color: vec4f,
+  ambient_intensity: f32,
 }
 
 @group(0) @binding(0) var scene: texture_2d<f32>;
@@ -17,6 +19,12 @@ struct Params {
 @group(0) @binding(5) var fog_indirect_light: texture_2d<f32>;
 @group(0) @binding(6) var radiance_sampler: sampler;
 @group(0) @binding(7) var<uniform> params: Params;
+
+fn srgb_to_linear(value: vec3f) -> vec3f {
+  let low = value / 12.92;
+  let high = pow((value + 0.055) / 1.055, vec3f(2.4));
+  return select(high, low, value <= vec3f(0.04045));
+}
 
 @fragment fn fs_main(@location(0) uv: vec2f) -> @location(0) vec4f {
   let base = textureSampleLevel(scene, texture_sampler, uv, 0.0);
@@ -33,7 +41,8 @@ struct Params {
   let indirect = select(vec3f(0.0), select(indirect_sample, fog_indirect_sample, inside_authored_fog), inside_radiance);
   let illumination = direct.rgb + indirect;
   let luminance = dot(base.rgb, vec3f(0.2126, 0.7152, 0.0722));
-  let ambient = mix(vec3f(luminance), base.rgb, 0.35) * 0.06;
+  let ambient_tint = srgb_to_linear(clamp(params.ambient_color.rgb, vec3f(0.0), vec3f(1.0)));
+  let ambient = mix(vec3f(luminance), base.rgb, 0.35) * params.ambient_intensity * ambient_tint;
   let incoming = ambient * (1.0 - fog) + base.rgb * illumination * 1.35;
   let illuminated_scene = vec3f(1.0) - exp(-incoming);
   let scene_without_lights = base.rgb * (1.0 - fog);

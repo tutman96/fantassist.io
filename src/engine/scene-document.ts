@@ -49,6 +49,93 @@ export interface SceneLight {
   readonly color: { readonly r: number; readonly g: number; readonly b: number; readonly a: number };
 }
 
+export interface RgbColor {
+  readonly r: number;
+  readonly g: number;
+  readonly b: number;
+}
+
+export interface SceneGridAppearance {
+  readonly color: RgbColor | null;
+  readonly opacity: number;
+}
+
+export interface SceneAmbientLight {
+  readonly color: RgbColor;
+  readonly intensity: number;
+}
+
+export interface SceneEnvironment {
+  readonly grid: SceneGridAppearance;
+  readonly ambient: SceneAmbientLight;
+}
+
+export interface SceneEnvironmentInput {
+  readonly grid?: {
+    readonly color?: RgbColor | null;
+    readonly opacity?: number;
+  };
+  readonly ambient?: {
+    readonly color?: RgbColor;
+    readonly intensity?: number;
+  };
+}
+
+export const DEFAULT_SCENE_GRID_OPACITY = 0.3;
+export const DEFAULT_SCENE_AMBIENT_INTENSITY = 0.06;
+export const DEFAULT_SCENE_AMBIENT_COLOR: RgbColor = Object.freeze({ r: 255, g: 255, b: 255 });
+export const DEFAULT_SCENE_ENVIRONMENT: SceneEnvironment = Object.freeze({
+  grid: Object.freeze({ color: null, opacity: DEFAULT_SCENE_GRID_OPACITY }),
+  ambient: Object.freeze({
+    color: DEFAULT_SCENE_AMBIENT_COLOR,
+    intensity: DEFAULT_SCENE_AMBIENT_INTENSITY,
+  }),
+});
+
+export function isValidRgbColor(value: unknown): value is RgbColor {
+  if (typeof value !== "object" || value === null) return false;
+  const color = value as Record<string, unknown>;
+  return [color.r, color.g, color.b].every((channel) =>
+    typeof channel === "number" && Number.isInteger(channel) && channel >= 0 && channel <= 255
+  );
+}
+
+export function normalizeSceneEnvironment(value?: SceneEnvironmentInput | null): SceneEnvironment {
+  const grid = value?.grid;
+  const ambient = value?.ambient;
+  const gridColor = grid?.color;
+  const ambientColor = ambient?.color;
+  return {
+    grid: {
+      color: isValidRgbColor(gridColor) ? { r: gridColor.r, g: gridColor.g, b: gridColor.b } : null,
+      opacity: normalizedUnit(grid?.opacity, DEFAULT_SCENE_GRID_OPACITY),
+    },
+    ambient: {
+      color: isValidRgbColor(ambientColor)
+        ? { r: ambientColor.r, g: ambientColor.g, b: ambientColor.b }
+        : { ...DEFAULT_SCENE_AMBIENT_COLOR },
+      intensity: normalizedUnit(ambient?.intensity, DEFAULT_SCENE_AMBIENT_INTENSITY),
+    },
+  };
+}
+
+export function freezeSceneEnvironment(environment: SceneEnvironment): SceneEnvironment {
+  return Object.freeze({
+    grid: Object.freeze({
+      color: environment.grid.color ? Object.freeze({ ...environment.grid.color }) : null,
+      opacity: environment.grid.opacity,
+    }),
+    ambient: Object.freeze({
+      color: Object.freeze({ ...environment.ambient.color }),
+      intensity: environment.ambient.intensity,
+    }),
+  });
+}
+
+function normalizedUnit(value: number | undefined, fallback: number): number {
+  return typeof value === "number" && Number.isFinite(value) && value >= 0 && value <= 1 ? value : fallback;
+}
+
 interface SceneEffectBase {
   readonly id: string;
   readonly name: string;
@@ -197,11 +284,15 @@ export interface SceneDocument {
   readonly name: string;
   readonly version: number;
   readonly table: TableCamera;
+  readonly environment: SceneEnvironment;
   readonly layers: readonly SceneLayer[];
   readonly assets: readonly ImageAsset[];
 }
 
-type SceneDocumentInput = Omit<SceneDocument, "table"> & { readonly table?: TableCamera };
+type SceneDocumentInput = Omit<SceneDocument, "table" | "environment"> & {
+  readonly table?: TableCamera;
+  readonly environment?: SceneEnvironmentInput;
+};
 
 export const SAMPLE_ASSET_ID = "sample/astral-clearing";
 
@@ -254,6 +345,7 @@ export function freezeSceneDocument(scene: SceneDocumentInput): SceneDocument {
       ...table,
       originGrid: Object.freeze({ ...table.originGrid }),
     }),
+    environment: freezeSceneEnvironment(normalizeSceneEnvironment(scene.environment)),
     layers: Object.freeze(scene.layers.map((layer) => {
       if (layer.type === "assets") {
         return Object.freeze({ ...layer, assetIds: Object.freeze([...layer.assetIds]) });

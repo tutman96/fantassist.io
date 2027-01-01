@@ -3,6 +3,7 @@ import type { SceneDocument, SceneEffect } from "@/engine/scene-document";
 import { normalizeTableCamera } from "@/engine/table-camera";
 
 import { decodeV1Scene, encodeV1Scene } from "./scene-codec";
+import { persistSceneEnvironment, projectSceneEnvironment } from "./scene-environment";
 import type { V1Scene, V1WallOfFireEffect } from "./types";
 
 type WallOfFireSceneEffect = Omit<V1WallOfFireEffect, "color"> & {
@@ -160,6 +161,7 @@ export function projectV1Scene(scene: V1Scene): SceneDocument {
       scale: scene.table?.scale,
       displayGrid: scene.table?.displayGrid,
     }),
+    environment: projectSceneEnvironment(scene.environment),
     layers,
     assets,
   });
@@ -212,6 +214,7 @@ export function patchV1SceneTransforms(
       rotation: clone.table?.rotation ?? 0,
       scale: document.table.scale,
     },
+    environment: persistSceneEnvironment(document.environment),
     layers: document.layers.map((domainLayer) => {
       const layer = sourceLayers.get(domainLayer.id);
       if (layer?.assetLayer) {

@@ -17,7 +17,9 @@ import type {
   V1Scene,
   V1Vector,
 } from "../../persistence/v1/types";
+import type { SceneEnvironment } from "../../engine/scene-document";
 import { getUserCloudCampaignManifest, saveUserCloudCampaignManifest } from "./campaigns";
+import { persistSceneEnvironment, projectSceneEnvironment } from "../../persistence/v1/scene-environment";
 import type { CloudBlobEntry, CloudBlobStore } from "./blob-store";
 import {
   getCloudSceneState,
@@ -712,6 +714,64 @@ export async function removeCloudSceneEffect(input: {
   };
 }
 
+export async function updateCloudSceneEnvironment(input: {
+  readonly store: CloudBlobStore;
+  readonly userId: string;
+  readonly sceneKey: string;
+  readonly gridColor?: RgbColorInput | null;
+  readonly gridOpacity?: number;
+  readonly ambientColor?: RgbColorInput;
+  readonly ambientIntensity?: number;
+}): Promise<{
+  readonly scene: CloudSceneState;
+  readonly environment: SceneEnvironment;
+}> {
+  if (
+    input.gridColor === undefined &&
+    input.gridOpacity === undefined &&
+    input.ambientColor === undefined &&
+    input.ambientIntensity === undefined
+  ) {
+    throw new Error("Provide at least one of gridColor, gridOpacity, ambientColor, or ambientIntensity");
+  }
+  if (input.gridOpacity !== undefined && (!Number.isFinite(input.gridOpacity) || input.gridOpacity < 0 || input.gridOpacity > 1)) {
+    throw new Error("gridOpacity must be between 0 and 1");
+  }
+  if (input.ambientIntensity !== undefined && (!Number.isFinite(input.ambientIntensity) || input.ambientIntensity < 0 || input.ambientIntensity > 1)) {
+    throw new Error("ambientIntensity must be between 0 and 1");
+  }
+  const gridColor = input.gridColor === undefined
+    ? undefined
+    : input.gridColor === null
+      ? null
+      : normalizeRgbColor(input.gridColor, "gridColor");
+  const ambientColor = input.ambientColor === undefined
+    ? undefined
+    : normalizeRgbColor(input.ambientColor, "ambientColor");
+  const { manifest, sceneEntry, scene } = await loadCloudScene(input.store, input.userId, input.sceneKey);
+  const current = projectSceneEnvironment(scene.environment);
+  const next: SceneEnvironment = {
+    grid: {
+      color: gridColor === undefined ? current.grid.color : gridColor,
+      opacity: input.gridOpacity ?? current.grid.opacity,
+    },
+    ambient: {
+      color: ambientColor ?? current.ambient.color,
+      intensity: input.ambientIntensity ?? current.ambient.intensity,
+    },
+  };
+  const nextScene: V1Scene = {
+    ...scene,
+    version: scene.version + 1,
+    environment: persistSceneEnvironment(next),
+  };
+  await persistCloudSceneMutation(input.store, input.userId, manifest, nextScene, sceneEntry.assetVisibility, []);
+  return {
+    scene: await getCloudSceneState(input.store, input.userId, input.sceneKey),
+    environment: next,
+  };
+}
+
 export async function updateCloudSceneLayer(input: {
   readonly store: CloudBlobStore;
   readonly userId: string;
@@ -933,6 +993,13 @@ export type SceneBatchOperation =
       readonly layerId: string;
       readonly position: "top" | "bottom" | "above" | "below";
       readonly relativeLayerId?: string;
+    }
+  | {
+      readonly op: "update_scene_environment";
+      readonly gridColor?: RgbColorInput | null;
+      readonly gridOpacity?: number;
+      readonly ambientColor?: RgbColorInput;
+      readonly ambientIntensity?: number;
     };
 
 export class SceneOperationError extends Error {
@@ -1265,6 +1332,14 @@ async function applyBatchOperation(input: {
         layerId: operation.layerId,
         position: operation.position,
         relativeLayerId: operation.relativeLayerId,
+      }));
+    case "update_scene_environment":
+      return reducerResult(await updateCloudSceneEnvironment({
+        ...base,
+        gridColor: operation.gridColor,
+        gridOpacity: operation.gridOpacity,
+        ambientColor: operation.ambientColor,
+        ambientIntensity: operation.ambientIntensity,
       }));
   }
 }
