@@ -1,3 +1,4 @@
+import { blackbodyChroma, blackbodyLuminance } from "./blackbody-color.wgsl";
 import { procedural_curl2 } from "./curl-noise-2d.wgsl";
 import { procedural_fbm3, procedural_gradient_noise, procedural_hash_u32, procedural_value_noise } from "./procedural-noise.wgsl";
 
@@ -99,17 +100,16 @@ fn lava_plate_edge(point: vec2f, seed: u32) -> f32 {
   return sqrt(second) - sqrt(nearest);
 }
 
-// Deep ember red through orange to restrained yellow-white, steered by the authored hue.
-fn lava_temperature_color(heat: f32, authored: vec3f) -> vec3f {
+// Physical incandescence from the shared blackbody curves: deep ember red through orange to yellow-white.
+fn lava_blackbody_color(heat: f32) -> vec3f {
   let x = clamp(heat, 0.0, 1.0);
-  let ember = mix(vec3f(0.0), vec3f(0.42, 0.025, 0.004), smoothstep(0.0, 0.28, x));
-  let red = mix(ember, vec3f(1.0, 0.16, 0.018), smoothstep(0.24, 0.5, x));
-  let orange = mix(red, vec3f(1.0, 0.4, 0.04), smoothstep(0.48, 0.74, x));
-  let hot = mix(orange, vec3f(1.0, 0.82, 0.4), smoothstep(0.78, 1.0, x));
-  let max_authored = max(max(authored.r, authored.g), authored.b);
-  let authored_hue = authored / max(max_authored, 0.0001);
-  let hue_mix = smoothstep(0.12, 0.62, x) * 0.55;
-  return clamp(hot * mix(vec3f(1.0), authored_hue * 1.25, hue_mix), vec3f(0.0), vec3f(1.0));
+  let kelvin = mix(900.0, 3000.0, smoothstep(0.0, 1.0, x));
+  let chroma = blackbodyChroma(kelvin);
+  let max_chroma = max(max(chroma.r, chroma.g), chroma.b);
+  let unit_chroma = chroma / max(max_chroma, 0.0001);
+  let compressed_luminance = pow(max(blackbodyLuminance(kelvin, 2600.0), 0.0001), 0.12);
+  let brightness = clamp(compressed_luminance * (0.5 + 0.5 * x), 0.0, 1.0);
+  return clamp(unit_chroma * brightness, vec3f(0.0), vec3f(1.0));
 }
 
 @fragment fn fs_main(input: VertexOutput) -> @location(0) vec4f {
@@ -202,12 +202,12 @@ fn lava_temperature_color(heat: f32, authored: vec3f) -> vec3f {
   let crust_heat = clamp(heat_sans_seep + fringe_seepable * seep, 0.0, 1.0);
   let heat = clamp(mix(molten_heat, crust_heat, crust_mask) * pulse, 0.0, 1.0);
 
-  let molten_color = lava_temperature_color(heat, params.color);
+  let molten_color = lava_blackbody_color(heat);
   var crust_color = mix(vec3f(0.012, 0.011, 0.011), vec3f(0.085, 0.07, 0.06), rock_value);
   crust_color *= 0.82 + 0.32 * crust_pit;
-  crust_color += params.color * 0.035 * (1.0 - rock_value) * step(0.001, crust_heat);
   let crust_glow = clamp(fringe_seepable * seep + core * 0.5 + fine_core * 0.35, 0.0, 1.0) * crust_mask;
-  var lava_color = mix(molten_color, crust_color + params.color * 0.16 * crust_glow, crust_mask);
+  let crust_glow_color = lava_blackbody_color(clamp(crust_heat + core * 0.25, 0.0, 1.0));
+  var lava_color = mix(molten_color, crust_color + crust_glow_color * 0.35 * crust_glow, crust_mask);
 
   // Fixed wavy shoreline with a chilled dark rock rim.
   let edge_distance = polygon_edge_distance(input.point_grid);
@@ -221,7 +221,7 @@ fn lava_temperature_color(heat: f32, authored: vec3f) -> vec3f {
     * smoothstep(0.0, 0.18, crust);
   lava_color = mix(lava_color, crust_color, rim_rock * 0.86);
   let ember_edge = smoothstep(0.0, 0.08, shore_boundary) * (1.0 - smoothstep(0.08, 0.24, shore_boundary));
-  lava_color += params.color * 0.07 * ember_edge;
+  lava_color += lava_blackbody_color(0.32) * 0.12 * ember_edge;
   lava_color = min(lava_color, vec3f(1.0));
 
   let alpha = clamp(params.opacity * params.transition * liquid_mask, 0.0, 1.0);

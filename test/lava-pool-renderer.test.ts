@@ -15,12 +15,15 @@ import { renderHeadlessScene } from "../scripts/render-scene";
 
 const digest = (pixels: Uint8Array) => createHash("sha256").update(pixels).digest("hex");
 
-test("lava pool shader uses temperature, curl-noise, and shared noise helpers", async () => {
+test("lava pool shader uses blackbody temperature, curl-noise, and shared noise helpers", async () => {
   const shader = (await loadSceneShaders()).lavaPool.wgsl;
-  assert.match(shader, /lava_temperature_color/);
+  assert.match(shader, /lava_blackbody_color/);
+  assert.match(shader, /blackbodyChroma/);
+  assert.match(shader, /blackbodyLuminance/);
   assert.match(shader, /procedural_curl2/);
   assert.match(shader, /procedural_fbm3/);
   assert.match(shader, /lava_plate_edge/);
+  assert.doesNotMatch(shader, /params\.color/);
   assert.doesNotMatch(shader, /\bdrift\b/);
 });
 
@@ -134,17 +137,17 @@ test("lava pool stays fixed in scene space while its melt churns in place", { ti
   assert.ok(Math.abs(firstStats.minY - laterStats.minY) <= 3 && Math.abs(firstStats.maxY - laterStats.maxY) <= 3, "lava pool vertical bounds should remain fixed");
 });
 
-test("lava pool supports authored color variants and crust amount changes", { timeout: 60_000 }, async () => {
+test("lava pool uses blackbody incandescence rather than authored color and supports crust changes", { timeout: 60_000 }, async () => {
   const base = lavaScene();
   const options = { adapter: "auto", profile: "output", size: [256, 144], time: 2.2 } as const;
   const orange = await renderHeadlessScene({ ...options, scene: base });
-  const blue = await renderHeadlessScene({ ...options, scene: lavaScene({ r: 70, g: 130, b: 255 }) });
-  assert.notEqual(digest(orange.pixels), digest(blue.pixels));
-  let blueDominant = 0;
-  for (let offset = 0; offset < blue.pixels.length; offset += 4) {
-    if (blue.pixels[offset + 2] > blue.pixels[offset] + 8) blueDominant++;
+  const green = await renderHeadlessScene({ ...options, scene: lavaScene({ r: 118, g: 222, b: 74 }) });
+  assert.equal(digest(orange.pixels), digest(green.pixels));
+  let greenDominant = 0;
+  for (let offset = 0; offset < green.pixels.length; offset += 4) {
+    if (green.pixels[offset + 1] > green.pixels[offset] + green.pixels[offset + 2] + 8) greenDominant++;
   }
-  assert.ok(blueDominant > 100, `${blueDominant} blue lava pixels should reflect the authored color`);
+  assert.equal(greenDominant, 0, "blackbody lava should never take on the green authored color");
   const thinCrust = await renderHeadlessScene({ ...options, scene: updateLava(base, { crust: 0.2 }) });
   const thickCrust = await renderHeadlessScene({ ...options, scene: updateLava(base, { crust: 0.9 }) });
   const bareMelt = await renderHeadlessScene({ ...options, scene: updateLava(base, { crust: 0 }) });
