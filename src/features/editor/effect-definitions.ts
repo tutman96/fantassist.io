@@ -210,7 +210,7 @@ export const EDITOR_EFFECT_DEFINITIONS: Readonly<Record<EffectTool, EditorEffect
     geometry: "polygon",
     geometryNoun: "area",
     controls: [
-      effectControl("Intensity", 0, 100, 1, 0, "%", (effect) => effect.kind === "underwater-caustics" ? effect.intensity * 100 : 0, (effect, intensity) => effect.kind === "underwater-caustics" ? { ...effect, intensity: intensity / 100 } : effect),
+      effectControl("Caustic intensity", 0, 100, 1, 0, "%", (effect) => effect.kind === "underwater-caustics" ? effect.intensity * 100 : 0, (effect, intensity) => effect.kind === "underwater-caustics" ? { ...effect, intensity: intensity / 100 } : effect),
       effectControl("Ripple speed", 0.02, 2.5, 0.02, 2, "", (effect) => effect.kind === "underwater-caustics" ? effect.speed : 0, (effect, speed) => effect.kind === "underwater-caustics" ? { ...effect, speed } : effect),
       effectControl("Caustic scale", 0.25, 12, 0.25, 2, " grid", (effect) => effect.kind === "underwater-caustics" ? effect.scale : 0, (effect, scale) => effect.kind === "underwater-caustics" ? { ...effect, scale } : effect),
       effectControl("Turbulence", 0, 100, 1, 0, "%", (effect) => effect.kind === "underwater-caustics" ? effect.turbulence * 100 : 0, (effect, turbulence) => effect.kind === "underwater-caustics" ? { ...effect, turbulence: turbulence / 100 } : effect),

@@ -539,7 +539,7 @@ const effectParamSchemas = {
   scale: z.number().optional().describe("Cloud, Acid Pool, Lava Pool, Ice Field, Creeping Vines, or Underwater Caustics feature scale in grid units, 0.25-12. Defaults: cloud 3, acid-pool 2.4, lava-pool 2.6, ice-field 2.8, creeping-vines 2.4, underwater-caustics 3.2."),
   turbulence: z.number().optional().describe("Turbulence fraction 0-1. Defaults: cloud 0.65, acid-pool 0.72, lava-pool 0.65, ice-field 0.58, creeping-vines 0.68, underwater-caustics 0.62, vortex 0.64, portal 0.6, wall-of-fire 0.78."),
   width: z.number().optional().describe("Wall of Fire thickness in grid units, 0.1-6. Default 1.2."),
-  intensity: z.number().optional().describe("Wall of Fire or Underwater Caustics intensity 0-1. Defaults: wall-of-fire 0.86, underwater-caustics 0.72."),
+  intensity: z.number().optional().describe("Wall of Fire flame intensity, or Underwater Caustics filament and hot-node intensity relative to ambient glow, 0-1. Defaults: wall-of-fire 0.86, underwater-caustics 0.72. Underwater Caustics opacity fades the complete effect."),
 };
 
 const writeLayerIdSchema = z.string().optional();

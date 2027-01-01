@@ -162,8 +162,8 @@ fn caustic_cell(point: vec2f, seed: u32) -> vec3f {
   let glow_color = mix(rich, vec3f(1.0), 0.15);
   let core_color = mix(rich, vec3f(1.0), 0.45);
   let water_color = mix(deep, body, activity * 0.5 + ripple * 0.25);
-  var color = mix(water_color, glow_color, clamp(glow * intensity * 1.25, 0.0, 1.0));
-  color = mix(color, core_color, clamp(caustic * intensity * 1.35, 0.0, 1.0));
+  var color = mix(water_color, glow_color, clamp(glow * (0.45 + 0.8 * intensity), 0.0, 1.0));
+  color = mix(color, core_color, clamp(caustic * (0.35 + 1.0 * intensity), 0.0, 1.0));
   color += core_color * caustic * caustic * intensity * 0.12;
 
   // Fill the authored polygon right up to its boundary with a narrow antialiased edge.
@@ -173,8 +173,11 @@ fn caustic_cell(point: vec2f, seed: u32) -> vec3f {
   color = min(color, vec3f(1.0));
 
   let tint_alpha = 0.03 + 0.025 * activity;
-  let light_shape = clamp(tint_alpha + glow * 0.38 + caustic * 0.72, 0.0, 1.0);
-  let light = clamp(params.opacity * params.transition * water_mask * light_shape * intensity, 0.0, 1.0);
+  // Intensity drives hot filament and node energy; ambient glow and tint remain
+  // present so opacity fades the complete effect uniformly instead of duplicating intensity.
+  let filament_energy = glow * (0.12 + 0.22 * intensity) + caustic * (0.15 + 0.5 * intensity);
+  let light_shape = clamp(tint_alpha + filament_energy, 0.0, 1.0);
+  let light = clamp(params.opacity * params.transition * water_mask * light_shape, 0.0, 1.0);
   // Multiply-light blend: result = dst * (1 + boost), so the map texture shows through
   // the caustic light instead of being covered by an overlay.
   let boost = min(color * light * 6.0, vec3f(3.0));
