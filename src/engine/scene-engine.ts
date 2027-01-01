@@ -1546,11 +1546,11 @@ export function createSceneEngine(initialScene = createSampleSceneDocument()): S
       if (preview.command.effect.kind === "portal") {
         const effect = preview.command.effect;
         const rawRadius = Math.hypot(snapped.x - effect.position.x, snapped.y - effect.position.y);
-        const radius = snapPortalRadius(rawRadius, committedScene.table.displayGrid);
-        preview.gridSnapPoint = committedScene.table.displayGrid
-          ? Object.freeze({ x: effect.position.x + radius, y: effect.position.y })
-          : undefined;
-        engine.updatePreview(token, { ...preview.command, effect: { ...effect, radius } });
+        const snappedRadius = snapPortalRadius(rawRadius, effect.position, committedScene.table.displayGrid);
+        preview.gridSnapPoint = snappedRadius.snapPoint
+          ? Object.freeze({ ...snappedRadius.snapPoint })
+          : snapped === pointGrid ? undefined : Object.freeze({ ...snapped });
+        engine.updatePreview(token, { ...preview.command, effect: { ...effect, radius: snappedRadius.radius } });
         return;
       }
       engine.updatePreview(token, {
@@ -1655,11 +1655,9 @@ export function createSceneEngine(initialScene = createSampleSceneDocument()): S
         const effect = preview.command.effect;
         if (preview.effectRadius) {
           const rawRadius = Math.hypot(pointGrid.x - effect.position.x, pointGrid.y - effect.position.y);
-          const radius = snapPortalRadius(rawRadius, committedScene.table.displayGrid);
-          preview.gridSnapPoint = committedScene.table.displayGrid
-            ? Object.freeze({ x: effect.position.x + radius, y: effect.position.y })
-            : undefined;
-          engine.updatePreview(token, { ...preview.command, effect: { ...effect, radius } });
+          const snappedRadius = snapPortalRadius(rawRadius, effect.position, committedScene.table.displayGrid);
+          preview.gridSnapPoint = snappedRadius.snapPoint ? Object.freeze({ ...snappedRadius.snapPoint }) : undefined;
+          engine.updatePreview(token, { ...preview.command, effect: { ...effect, radius: snappedRadius.radius } });
           return;
         }
         if (preview.effectMove) {
@@ -2197,9 +2195,20 @@ export function snapCalibratedAssetTransform(
   return snapAssetTransformToGrid(transform, calibration, threshold);
 }
 
-function snapPortalRadius(radius: number, displayGrid: boolean): number {
+function snapPortalRadius(
+  radius: number,
+  center: GridPoint,
+  displayGrid: boolean,
+): { readonly radius: number; readonly snapPoint: GridPoint | null } {
   const clamped = Math.max(0.5, Math.min(20, radius));
-  return displayGrid ? Math.max(0.5, Math.min(20, Math.round(clamped))) : clamped;
+  if (!displayGrid) return { radius: clamped, snapPoint: null };
+  const handle = { x: center.x + clamped, y: center.y };
+  const snapped = snapPointToGrid(handle);
+  if (snapped.x === handle.x && snapped.y === handle.y) return { radius: clamped, snapPoint: null };
+  return {
+    radius: Math.max(0.5, Math.min(20, snapped.x - center.x)),
+    snapPoint: snapped,
+  };
 }
 
 export function snapPointToGrid(point: GridPoint, threshold = GRID_SNAP_THRESHOLD): GridPoint {

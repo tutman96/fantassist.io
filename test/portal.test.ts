@@ -172,11 +172,11 @@ test("selected portal can be moved and resized from the canvas interaction", () 
   const resize = engine.beginEffectSelectionInteraction(rim, 20);
   assert.equal(resize.handled, true);
   assert.ok(resize.token);
-  engine.updateEffectSelectionInteraction(resize.token, { x: 8 + 4.3, y: 6.2 });
+  engine.updateEffectSelectionInteraction(resize.token, { x: 8 + 4.94, y: 6.04 });
   assert.deepEqual(engine.commitPreview(resize.token), { ok: true, changed: true, revision: 2 });
   const resized = current();
   assert.ok(resized.kind === "portal");
-  assert.equal(resized.radius, 4);
+  assert.equal(resized.radius, 5);
 });
 
 test("portal radius snaps to grid lines while authoring and resizing", () => {
@@ -184,7 +184,10 @@ test("portal radius snaps to grid lines while authoring and resizing", () => {
   const engine = createSceneEngine(freezeSceneDocument({ ...base, table: { ...base.table, displayGrid: true } }));
   const draft = { ...PORTAL, id: "portal/snap", position: { x: 0, y: 0 } };
   const token = engine.beginEffect("effects", draft, { x: 4, y: 3 });
-  engine.updateEffectCursor(token, { x: 7.2, y: 4.1 });
+  engine.updateEffectCursor(token, { x: 6.7, y: 3 });
+  assert.equal(engine.getSnapshot().gridSnapPoint, null);
+  engine.updateEffectCursor(token, { x: 6.94, y: 3.04 });
+  assert.deepEqual(engine.getSnapshot().gridSnapPoint, { x: 7, y: 3 });
   assert.deepEqual(engine.commitEffect(token), { ok: true, changed: true, revision: 1 });
   const created = engine.getSnapshot().scene.layers[1];
   assert.ok(created.type === "effects");
@@ -195,7 +198,10 @@ test("portal radius snaps to grid lines while authoring and resizing", () => {
   engine.dispatch({ type: "effect.selection.set", selection: { layerId: "effects", effectId: portal.id } });
   const resize = engine.beginEffectSelectionInteraction({ x: 4 + 3, y: 3 }, 20);
   assert.ok(resize.token);
-  engine.updateEffectSelectionInteraction(resize.token, { x: 4 + 5.35, y: 3.1 });
+  engine.updateEffectSelectionInteraction(resize.token, { x: 4 + 4.35, y: 3.1 });
+  assert.equal(engine.getSnapshot().gridSnapPoint, null);
+  engine.updateEffectSelectionInteraction(resize.token, { x: 4 + 4.94, y: 3.04 });
+  assert.deepEqual(engine.getSnapshot().gridSnapPoint, { x: 9, y: 3 });
   assert.deepEqual(engine.commitPreview(resize.token), { ok: true, changed: true, revision: 2 });
   const resizedLayer = engine.getSnapshot().scene.layers[1];
   assert.ok(resizedLayer.type === "effects");
