@@ -342,6 +342,7 @@ function persistEffects(effects: readonly PersistableSceneEffect[]) {
           swirl: effect.swirl,
           speed: effect.speed,
           eyeSize: effect.eyeSize,
+          clockwise: effect.clockwise,
           turbulence: effect.turbulence,
         } };
       case "wall-of-fire":

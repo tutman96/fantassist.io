@@ -397,6 +397,7 @@ export function createSceneExecutor(
     opacity: sceneEffect.opacity,
     swirl: sceneEffect.swirl,
     eye_size: sceneEffect.eyeSize,
+    direction: sceneEffect.clockwise ? 1.0 : -1.0,
     speed: sceneEffect.speed,
     turbulence: sceneEffect.turbulence,
     transition,

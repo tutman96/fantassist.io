@@ -22,6 +22,7 @@ test("vortex shader uses spiral geometry, shared noise helpers, and authored col
   assert.match(shader, /procedural_fbm3/);
   assert.match(shader, /params\.swirl/);
   assert.match(shader, /params\.eye_size/);
+  assert.match(shader, /params\.direction/);
   assert.match(shader, /params\.color/);
   assert.doesNotMatch(shader, /\bdrift\b/);
 });
@@ -46,6 +47,7 @@ function vortexScene(color = { r: 111, g: 190, b: 255 }) {
         opacity: 0.9,
         swirl: 0.65,
         eyeSize: 0.16,
+        clockwise: true,
         speed: 0.34,
         turbulence: 0.64,
       }],
@@ -181,6 +183,8 @@ test("vortex supports authored color, swirl, eye size, and turbulence changes", 
   const calm = await renderHeadlessScene({ ...options, scene: updateVortex(base, { turbulence: 0.05 }) });
   const wild = await renderHeadlessScene({ ...options, scene: updateVortex(base, { turbulence: 0.95 }) });
   assert.notEqual(digest(calm.pixels), digest(wild.pixels));
+  const counterclockwise = await renderHeadlessScene({ ...options, scene: updateVortex(base, { clockwise: false }) });
+  assert.notEqual(digest(blue.pixels), digest(counterclockwise.pixels));
 });
 
 test("vortices update live parameters and fade resources in and out", { timeout: 60_000 }, async () => {
@@ -215,7 +219,7 @@ test("vortices update live parameters and fade resources in and out", { timeout:
     assert.equal(executor.effectResourceCount, 1);
     assert.deepEqual(await executor.effectEmissionDiagnostics(), []);
 
-    const changed = { ...effect, color: { r: 190, g: 110, b: 255 }, swirl: 0.3, eyeSize: 0.4, speed: 0.65, turbulence: 0.3 };
+    const changed = { ...effect, color: { r: 190, g: 110, b: 255 }, swirl: 0.3, eyeSize: 0.4, clockwise: false, speed: 0.65, turbulence: 0.3 };
     assert.equal(engine.dispatch({ type: "effect.update", layerId: effectLayer.id, effectId: effect.id, effect: changed }).ok, true);
     executor.setSnapshot(engine.getSnapshot());
     await executor.render(0.24);

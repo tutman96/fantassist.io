@@ -2801,6 +2801,7 @@ function validateEffect(effect: SceneEffect, preview = false): string | null {
     if (!Number.isFinite(effect.swirl) || effect.swirl < 0 || effect.swirl > 1) return "Vortex swirl must be between 0 and 1";
     if (effect.speed < 0.02 || effect.speed > 2.5) return "Vortex speed must be between 0.02 and 2.5";
     if (!Number.isFinite(effect.eyeSize) || effect.eyeSize < 0 || effect.eyeSize > 0.7) return "Vortex eye size must be between 0 and 0.7";
+    if (typeof effect.clockwise !== "boolean") return "Vortex spin direction must be a boolean";
     if (!Number.isFinite(effect.turbulence) || effect.turbulence < 0 || effect.turbulence > 1) return "Vortex turbulence must be between 0 and 1";
     return null;
   }
@@ -2834,7 +2835,7 @@ function sameEffect(left: SceneEffect, right: SceneEffect): boolean {
             : left.kind === "ice-field"
               ? left.frost === (right as typeof left).frost && left.speed === (right as typeof left).speed && left.scale === (right as typeof left).scale && left.turbulence === (right as typeof left).turbulence
               : left.kind === "vortex"
-                ? left.swirl === (right as typeof left).swirl && left.speed === (right as typeof left).speed && left.eyeSize === (right as typeof left).eyeSize && left.turbulence === (right as typeof left).turbulence
+                ? left.swirl === (right as typeof left).swirl && left.speed === (right as typeof left).speed && left.eyeSize === (right as typeof left).eyeSize && left.clockwise === (right as typeof left).clockwise && left.turbulence === (right as typeof left).turbulence
                 : left.width === (right as typeof left).width && left.intensity === (right as typeof left).intensity && left.speed === (right as typeof left).speed && left.turbulence === (right as typeof left).turbulence;
   return left.id === right.id && left.name === right.name &&
     left.visible === right.visible && left.seed === right.seed &&

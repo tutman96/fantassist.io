@@ -24,6 +24,7 @@ const VORTEX: VortexEffect = {
   opacity: 0.9,
   swirl: 0.65,
   eyeSize: 0.16,
+  clockwise: true,
   speed: 0.34,
   turbulence: 0.64,
 };
@@ -63,6 +64,7 @@ test("v1 codec and adapter preserve vortex effects through projection and patchi
             swirl: VORTEX.swirl,
             speed: VORTEX.speed,
             eyeSize: VORTEX.eyeSize,
+            clockwise: VORTEX.clockwise,
             turbulence: VORTEX.turbulence,
           },
         }],
@@ -83,7 +85,7 @@ test("v1 codec and adapter preserve vortex effects through projection and patchi
     ...document,
     layers: document.layers.map((layer) => layer.type === "effects" ? {
       ...layer,
-      effects: layer.effects.map((effect) => effect.kind === "vortex" ? { ...effect, swirl: 0.25, eyeSize: 0.3, speed: 0.75, visible: false } : effect),
+      effects: layer.effects.map((effect) => effect.kind === "vortex" ? { ...effect, swirl: 0.25, eyeSize: 0.3, clockwise: false, speed: 0.75, visible: false } : effect),
     } : layer),
   }, 4);
   assert.equal(patched.version, 4);
@@ -91,6 +93,7 @@ test("v1 codec and adapter preserve vortex effects through projection and patchi
     ...scene.layers[0].effectsLayer?.effects[0].vortex,
     swirl: 0.25,
     eyeSize: 0.3,
+    clockwise: false,
     speed: 0.75,
     visible: false,
   });
@@ -101,7 +104,7 @@ test("vortex effects validate procedural parameters and preserve history", () =>
   assert.deepEqual(engine.dispatch({ type: "effect.insert", layerId: "effects", effect: { ...VORTEX, id: "vortex/two" } }), {
     ok: true, changed: true, revision: 1,
   });
-  const updated = { ...VORTEX, id: "vortex/two", swirl: 0.3, eyeSize: 0.35, turbulence: 0.35 };
+  const updated = { ...VORTEX, id: "vortex/two", swirl: 0.3, eyeSize: 0.35, clockwise: false, turbulence: 0.35 };
   assert.equal(engine.dispatch({ type: "effect.update", layerId: "effects", effectId: "vortex/two", effect: updated }).ok, true);
   const current = () => {
     const layer = engine.getSnapshot().scene.layers[1];
@@ -119,6 +122,7 @@ test("vortex effects validate procedural parameters and preserve history", () =>
     { ...VORTEX, speed: 2.51 },
     { ...VORTEX, eyeSize: -0.1 },
     { ...VORTEX, eyeSize: 0.71 },
+    { ...VORTEX, clockwise: "yes" as unknown as boolean },
     { ...VORTEX, turbulence: -0.1 },
     { ...VORTEX, turbulence: 1.1 },
   ]) {
@@ -152,6 +156,7 @@ test("MCP/cloud vortex tools apply defaults, persist updates, validate keys, and
   assert.equal(added.effect.opacity, 0.9);
   assert.equal(added.effect.swirl, 0.65);
   assert.equal(added.effect.eyeSize, 0.16);
+  assert.equal(added.effect.clockwise, true);
   assert.equal(added.effect.speed, 0.34);
   assert.equal(added.effect.turbulence, 0.64);
 
@@ -160,13 +165,14 @@ test("MCP/cloud vortex tools apply defaults, persist updates, validate keys, and
     userId,
     sceneKey: created.sceneKey,
     effectId: added.effect.id,
-    update: { name: "Maelstrom", swirl: 0.85, speed: 0.6, eyeSize: 0.45, turbulence: 0.35 },
+    update: { name: "Maelstrom", swirl: 0.85, speed: 0.6, eyeSize: 0.45, clockwise: false, turbulence: 0.35 },
   });
   assert.equal(updated.effect.kind, "vortex");
   assert.equal(updated.effect.name, "Maelstrom");
   assert.equal(updated.effect.swirl, 0.85);
   assert.equal(updated.effect.speed, 0.6);
   assert.equal(updated.effect.eyeSize, 0.45);
+  assert.equal(updated.effect.clockwise, false);
   assert.equal(updated.effect.turbulence, 0.35);
 
   await assert.rejects(

@@ -76,6 +76,7 @@ export interface EffectInput {
   readonly frost?: number;
   readonly swirl?: number;
   readonly eyeSize?: number;
+  readonly clockwise?: boolean;
   readonly scale?: number;
   readonly turbulence?: number;
   readonly width?: number;
@@ -101,6 +102,7 @@ export interface UpdateEffectInput {
   readonly frost?: number;
   readonly swirl?: number;
   readonly eyeSize?: number;
+  readonly clockwise?: boolean;
   readonly scale?: number;
   readonly turbulence?: number;
   readonly width?: number;
@@ -115,7 +117,7 @@ const EFFECT_PARAMS: Readonly<Record<EffectKind, readonly (keyof UpdateEffectInp
   "acid-pool": ["bubbles", "speed", "scale", "turbulence"],
   "lava-pool": ["crust", "minTemperature", "maxTemperature", "speed", "scale", "turbulence"],
   "ice-field": ["frost", "speed", "scale", "turbulence"],
-  vortex: ["swirl", "eyeSize", "speed", "turbulence"],
+  vortex: ["swirl", "eyeSize", "clockwise", "speed", "turbulence"],
   "wall-of-fire": ["width", "intensity", "speed", "turbulence"],
 };
 
@@ -135,6 +137,7 @@ const EFFECT_DEFAULTS: Readonly<Record<EffectKind, {
   readonly frost?: number;
   readonly swirl?: number;
   readonly eyeSize?: number;
+  readonly clockwise?: boolean;
   readonly scale?: number;
   readonly turbulence?: number;
   readonly width?: number;
@@ -147,7 +150,7 @@ const EFFECT_DEFAULTS: Readonly<Record<EffectKind, {
   "acid-pool": { name: "Acid Pool", color: { r: 118, g: 222, b: 74 }, opacity: 0.86, bubbles: 0.6, speed: 0.34, scale: 2.4, turbulence: 0.72 },
   "lava-pool": { name: "Lava Pool", color: { r: 255, g: 94, b: 24 }, opacity: 0.95, crust: 0.58, minTemperature: 400, maxTemperature: 6000, speed: 0.22, scale: 2.6, turbulence: 0.65 },
   "ice-field": { name: "Ice Field", color: { r: 146, g: 218, b: 255 }, opacity: 0.88, frost: 0.55, speed: 0.24, scale: 2.8, turbulence: 0.58 },
-  vortex: { name: "Vortex", color: { r: 111, g: 190, b: 255 }, opacity: 0.9, swirl: 0.65, eyeSize: 0.16, speed: 0.34, turbulence: 0.64 },
+  vortex: { name: "Vortex", color: { r: 111, g: 190, b: 255 }, opacity: 0.9, swirl: 0.65, eyeSize: 0.16, clockwise: true, speed: 0.34, turbulence: 0.64 },
   "wall-of-fire": { name: "Wall of Fire", color: { r: 255, g: 91, b: 24 }, opacity: 0.9, width: 1.2, intensity: 0.86, speed: 1.3, turbulence: 0.78 },
 };
 
@@ -1167,6 +1170,7 @@ async function applyBatchOperation(input: {
           frost: operation.frost,
           swirl: operation.swirl,
           eyeSize: operation.eyeSize,
+          clockwise: operation.clockwise,
           scale: operation.scale,
           turbulence: operation.turbulence,
           width: operation.width,
@@ -1197,6 +1201,7 @@ async function applyBatchOperation(input: {
           frost: operation.frost,
           swirl: operation.swirl,
           eyeSize: operation.eyeSize,
+          clockwise: operation.clockwise,
           scale: operation.scale,
           turbulence: operation.turbulence,
           width: operation.width,
@@ -1549,6 +1554,7 @@ function normalizeNewEffect(input: EffectInput): V1Effect {
         swirl: readRange(input.swirl, defaults.swirl ?? 0.65, 0, 1, "swirl"),
         speed: readRange(input.speed, defaults.speed, 0.02, 2.5, "speed"),
         eyeSize: readRange(input.eyeSize, defaults.eyeSize ?? 0.16, 0, 0.7, "eyeSize"),
+        clockwise: readBoolean(input.clockwise, defaults.clockwise ?? true, "clockwise"),
         turbulence: readRange(input.turbulence, defaults.turbulence ?? 0.64, 0, 1, "turbulence"),
       },
     };
@@ -1680,6 +1686,7 @@ function mergeEffect(current: V1Effect, update: UpdateEffectInput): V1Effect {
         swirl: readRange(update.swirl, existing.swirl, 0, 1, "swirl"),
         speed: readRange(update.speed, existing.speed, 0.02, 2.5, "speed"),
         eyeSize: readRange(update.eyeSize, existing.eyeSize, 0, 0.7, "eyeSize"),
+        clockwise: readBoolean(update.clockwise, existing.clockwise, "clockwise"),
         turbulence: readRange(update.turbulence, existing.turbulence, 0, 1, "turbulence"),
       },
     };
@@ -1698,7 +1705,7 @@ function mergeEffect(current: V1Effect, update: UpdateEffectInput): V1Effect {
 
 function validateEffectParamKeys(input: UpdateEffectInput | EffectInput, kind: EffectKind): void {
   const allowed = new Set<string>(EFFECT_PARAMS[kind]);
-  for (const key of ["density", "speed", "dropSize", "particleSize", "coverage", "bubbles", "crust", "minTemperature", "maxTemperature", "frost", "swirl", "eyeSize", "scale", "turbulence", "width", "intensity"] as const) {
+  for (const key of ["density", "speed", "dropSize", "particleSize", "coverage", "bubbles", "crust", "minTemperature", "maxTemperature", "frost", "swirl", "eyeSize", "clockwise", "scale", "turbulence", "width", "intensity"] as const) {
     if ((input as Record<string, unknown>)[key] !== undefined && !allowed.has(key)) {
       throw new Error(`${key} is not valid for ${kind} effects`);
     }
@@ -1849,6 +1856,12 @@ function locateCollectionIndex(input: {
 
 function validateSeed(value: number): number {
   if (!Number.isInteger(value) || value < 0 || value > 0xffffffff) throw new Error("Effect seed must be an integer from 0 to 4294967295");
+  return value;
+}
+
+function readBoolean(value: boolean | undefined, fallback: boolean, label: string): boolean {
+  if (value === undefined) return fallback;
+  if (typeof value !== "boolean") throw new Error(`${label} must be a boolean`);
   return value;
 }
 

@@ -118,6 +118,7 @@ export interface VortexEffect extends SceneEffectBase {
   readonly kind: "vortex";
   readonly swirl: number;
   readonly eyeSize: number;
+  readonly clockwise: boolean;
   readonly speed: number;
   readonly turbulence: number;
 }

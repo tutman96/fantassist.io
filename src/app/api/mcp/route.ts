@@ -532,6 +532,7 @@ const effectParamSchemas = {
   frost: z.number().optional().describe("Ice Field frost coverage fraction 0-1. Default 0.55."),
   swirl: z.number().optional().describe("Vortex spiral arm coverage and tightness fraction 0-1. Default 0.65."),
   eyeSize: z.number().optional().describe("Vortex inner eye/opening radius as a fraction of the polygon radius, 0-0.7. Default 0.16."),
+  clockwise: z.boolean().optional().describe("Vortex spin direction: true for clockwise, false for counterclockwise. Default true."),
   scale: z.number().optional().describe("Cloud, Acid Pool, Lava Pool, or Ice Field feature scale in grid units, 0.25-12. Defaults: cloud 3, acid-pool 2.4, lava-pool 2.6, ice-field 2.8."),
   turbulence: z.number().optional().describe("Turbulence fraction 0-1. Defaults: cloud 0.65, acid-pool 0.72, lava-pool 0.65, ice-field 0.58, vortex 0.64, wall-of-fire 0.78."),
   width: z.number().optional().describe("Wall of Fire thickness in grid units, 0.1-6. Default 1.2."),

@@ -627,6 +627,10 @@ function EffectInspector({ effect, engine, selection }: {
             const value = control.read(draft);
             return <EffectRangeSlider key={control.label} label={control.label} value={value} min={control.min} max={control.max} step={control.step} minGap={control.minGap} display={control.display(value)} onStart={beginPreview} onCommit={commit} onChange={(next) => update(control.write(draft, next))} />;
           }
+          if (control.kind === "toggle") {
+            const value = control.read(draft);
+            return <EffectToggleControl key={control.label} label={control.label} value={value} onLabel={control.onLabel} offLabel={control.offLabel} onChange={(next) => { update(control.write(draft, next)); queueMicrotask(commit); }} />;
+          }
           const value = control.read(draft);
           return <EffectSlider key={control.label} label={control.label} value={value} min={control.min} max={control.max} step={control.step} display={control.display(value)} onStart={beginPreview} onCommit={commit} onChange={(next) => update(control.write(draft, next))} />;
         })}
@@ -681,6 +685,31 @@ function EffectSlider({ display, label, max, min, onChange, onCommit, onStart, s
       <span className="flex justify-between"><span>{label}</span><span className="text-cyan-100/65">{display}</span></span>
       <input type="range" min={min} max={max} step={step} value={value} onPointerDown={onStart} onPointerUp={onCommit} onPointerCancel={onCommit} onBlur={onCommit} onKeyDown={(event) => { if (isRangeChangeKey(event.key)) onStart(); }} onKeyUp={(event) => { if (isRangeChangeKey(event.key)) onCommit(); }} onChange={(event) => onChange(Number(event.currentTarget.value))} className="h-3 w-full cursor-ew-resize accent-cyan-300" />
     </label>
+  );
+}
+
+function EffectToggleControl({ label, offLabel, onLabel, onChange, value }: {
+  readonly label: string;
+  readonly offLabel: string;
+  readonly onLabel: string;
+  readonly onChange: (value: boolean) => void;
+  readonly value: boolean;
+}) {
+  return (
+    <div className="grid gap-1 font-mono text-[8px] tracking-[0.08em] text-violet-100/45 uppercase">
+      <span>{label}</span>
+      <button
+        type="button"
+        role="switch"
+        aria-checked={value}
+        aria-label={label}
+        onClick={() => onChange(!value)}
+        className="grid h-6 w-full cursor-pointer grid-cols-2 overflow-hidden border border-white/10 bg-black/25 text-[9px] tracking-[0.06em] outline-none focus-visible:border-cyan-300/60 focus-visible:ring-[3px] focus-visible:ring-cyan-300/20"
+      >
+        <span className={`flex items-center justify-center transition-colors ${value ? "bg-cyan-300/15 text-cyan-100" : "text-violet-100/35 hover:text-violet-100/60"}`}>{onLabel}</span>
+        <span className={`flex items-center justify-center border-l border-white/10 transition-colors ${!value ? "bg-cyan-300/15 text-cyan-100" : "text-violet-100/35 hover:text-violet-100/60"}`}>{offLabel}</span>
+      </button>
+    </div>
   );
 }
 

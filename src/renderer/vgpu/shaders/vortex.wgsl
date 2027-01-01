@@ -18,6 +18,7 @@ struct Params {
   opacity: f32,
   swirl: f32,
   eye_size: f32,
+  direction: f32,
   speed: f32,
   turbulence: f32,
   transition: f32,
@@ -103,6 +104,7 @@ fn vortex_fbm01(point: vec2f, seed: u32, channel: u32) -> f32 {
   let cycle = params.time * params.speed;
   let swirl = clamp(params.swirl, 0.0, 1.0);
   let eye_size = clamp(params.eye_size, 0.0, 0.7);
+  let direction = select(-1.0, 1.0, params.direction >= 0.0);
   let turbulence = clamp(params.turbulence, 0.0, 1.0);
   let detail = max_radius / 2.4;
   let relative_radius = clamp((radial - eye_size) / max(1.0 - eye_size, 0.15), 0.0, 1.2);
@@ -110,10 +112,11 @@ fn vortex_fbm01(point: vec2f, seed: u32, channel: u32) -> f32 {
 
   // Uniform spin rotates the whole maelstrom; bounded periodic shear breathes the arms without
   // accumulating windings, so long-running sessions stay stable instead of collapsing into lines.
-  let spin = cycle * 1.35 - floor(cycle * 1.35 / 6.2831853) * 6.2831853;
+  let base_spin = cycle * 1.35 - floor(cycle * 1.35 / 6.2831853) * 6.2831853;
+  let spin = base_spin * direction;
   let shear = sin(cycle * 0.55 + relative_radius * 5.2) * 0.34
     + sin(cycle * 0.91 - relative_radius * 7.8) * 0.16;
-  let twist = mix(0.85, 2.85, swirl);
+  let twist = mix(0.85, 2.85, swirl) * direction;
   let spiral_radius = max(relative_radius, 0.015);
   let spiral_angle = angle + log(spiral_radius + 0.035) * twist - spin - shear;
   let orbit = vec2f(cos(spiral_angle), sin(spiral_angle));

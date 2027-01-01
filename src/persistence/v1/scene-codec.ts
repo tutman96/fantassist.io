@@ -84,6 +84,7 @@ message IceFieldEffect {
 message VortexEffect {
   string id = 1; string name = 2; bool visible = 3; repeated Vector2d vertices = 4; uint32 seed = 5; Color color = 6;
   double opacity = 7; double swirl = 8; double speed = 9; double eyeSize = 10; double turbulence = 11;
+  bool clockwise = 12;
   message Color { uint32 r = 1; uint32 g = 2; uint32 b = 3; }
 }
 message WallOfFireEffect {
@@ -332,6 +333,7 @@ function normalizeLayer(value: Record<string, unknown>) {
           swirl: number(vortex.swirl),
           speed: number(vortex.speed),
           eyeSize: number(vortex.eyeSize),
+          clockwise: boolean(vortex.clockwise),
           turbulence: number(vortex.turbulence),
         } }];
         const wallOfFire = record(effect?.wallOfFire);
