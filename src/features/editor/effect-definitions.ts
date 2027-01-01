@@ -24,7 +24,16 @@ export interface EditorEffectRangeControl {
   display(value: readonly [number, number]): string;
 }
 
-export type EditorEffectControl = EditorEffectSliderControl | EditorEffectRangeControl;
+export interface EditorEffectToggleControl {
+  readonly kind: "toggle";
+  readonly label: string;
+  readonly onLabel: string;
+  readonly offLabel: string;
+  read(effect: SceneEffect): boolean;
+  write(effect: SceneEffect, value: boolean): SceneEffect;
+}
+
+export type EditorEffectControl = EditorEffectSliderControl | EditorEffectRangeControl | EditorEffectToggleControl;
 
 export interface EditorEffectDefinition {
   readonly kind: EffectTool;
@@ -157,6 +166,26 @@ export const EDITOR_EFFECT_DEFINITIONS: Readonly<Record<EffectTool, EditorEffect
       color: { r: 146, g: 218, b: 255 }, opacity: 0.88, frost: 0.55, speed: 0.24, scale: 2.8, turbulence: 0.58,
     }),
   },
+  vortex: {
+    kind: "vortex",
+    label: "Vortex",
+    iconClassName: "size-3 text-sky-300/85",
+    geometry: "polygon",
+    geometryNoun: "area",
+    controls: [
+      effectControl("Swirl", 0, 100, 1, 0, "%", (effect) => effect.kind === "vortex" ? effect.swirl * 100 : 0, (effect, swirl) => effect.kind === "vortex" ? { ...effect, swirl: swirl / 100 } : effect),
+      effectControl("Eye size", 0, 70, 1, 0, "%", (effect) => effect.kind === "vortex" ? effect.eyeSize * 100 : 0, (effect, eyeSize) => effect.kind === "vortex" ? { ...effect, eyeSize: eyeSize / 100 } : effect),
+      effectToggleControl("Spin direction", "Clockwise", "Counterclockwise",
+        (effect) => effect.kind === "vortex" ? effect.clockwise : true,
+        (effect, clockwise) => effect.kind === "vortex" ? { ...effect, clockwise } : effect),
+      effectControl("Spin speed", 0.02, 2.5, 0.02, 2, "", (effect) => effect.kind === "vortex" ? effect.speed : 0, (effect, speed) => effect.kind === "vortex" ? { ...effect, speed } : effect),
+      effectControl("Turbulence", 0, 100, 1, 0, "%", (effect) => effect.kind === "vortex" ? effect.turbulence * 100 : 0, (effect, turbulence) => effect.kind === "vortex" ? { ...effect, turbulence: turbulence / 100 } : effect),
+    ],
+    create: (id, seed) => ({
+      id, seed, kind: "vortex", name: "Vortex", visible: true, vertices: [],
+      color: { r: 111, g: 190, b: 255 }, opacity: 0.9, swirl: 0.65, eyeSize: 0.16, clockwise: true, speed: 0.34, turbulence: 0.64,
+    }),
+  },
   "wall-of-fire": {
     kind: "wall-of-fire",
     label: "Wall of Fire",
@@ -195,6 +224,16 @@ function effectControl(
   write: EditorEffectSliderControl["write"],
 ): EditorEffectSliderControl {
   return { kind: "slider", label, min, max, step, read, write, display: (value) => `${value.toFixed(fractionDigits)}${suffix}` };
+}
+
+function effectToggleControl(
+  label: string,
+  onLabel: string,
+  offLabel: string,
+  read: EditorEffectToggleControl["read"],
+  write: EditorEffectToggleControl["write"],
+): EditorEffectToggleControl {
+  return { kind: "toggle", label, onLabel, offLabel, read, write };
 }
 
 function effectRangeControl(

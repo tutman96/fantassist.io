@@ -2747,7 +2747,7 @@ function validateLight(light: SceneLight): string | null {
 }
 
 function validateEffect(effect: SceneEffect, preview = false): string | null {
-  if (!effect || (effect.kind !== "rain" && effect.kind !== "embers" && effect.kind !== "fireflies" && effect.kind !== "cloud" && effect.kind !== "acid-pool" && effect.kind !== "lava-pool" && effect.kind !== "ice-field" && effect.kind !== "wall-of-fire")) return "Unsupported effect kind";
+  if (!effect || (effect.kind !== "rain" && effect.kind !== "embers" && effect.kind !== "fireflies" && effect.kind !== "cloud" && effect.kind !== "acid-pool" && effect.kind !== "lava-pool" && effect.kind !== "ice-field" && effect.kind !== "vortex" && effect.kind !== "wall-of-fire")) return "Unsupported effect kind";
   if (typeof effect.id !== "string" || !effect.id.trim()) return "Effect ID is required";
   const name = normalizeName(effect.name, "Effect");
   if ("error" in name) return name.error;
@@ -2797,6 +2797,14 @@ function validateEffect(effect: SceneEffect, preview = false): string | null {
     if (!Number.isFinite(effect.turbulence) || effect.turbulence < 0 || effect.turbulence > 1) return "Ice Field turbulence must be between 0 and 1";
     return null;
   }
+  if (effect.kind === "vortex") {
+    if (!Number.isFinite(effect.swirl) || effect.swirl < 0 || effect.swirl > 1) return "Vortex swirl must be between 0 and 1";
+    if (effect.speed < 0.02 || effect.speed > 2.5) return "Vortex speed must be between 0.02 and 2.5";
+    if (!Number.isFinite(effect.eyeSize) || effect.eyeSize < 0 || effect.eyeSize > 0.7) return "Vortex eye size must be between 0 and 0.7";
+    if (typeof effect.clockwise !== "boolean") return "Vortex spin direction must be a boolean";
+    if (!Number.isFinite(effect.turbulence) || effect.turbulence < 0 || effect.turbulence > 1) return "Vortex turbulence must be between 0 and 1";
+    return null;
+  }
   if (effect.kind === "wall-of-fire") {
     if (!Number.isFinite(effect.width) || effect.width < 0.1 || effect.width > 6) return "Wall of Fire width must be between 0.1 and 6 grid units";
     if (!Number.isFinite(effect.intensity) || effect.intensity < 0 || effect.intensity > 1) return "Wall of Fire intensity must be between 0 and 1";
@@ -2826,7 +2834,9 @@ function sameEffect(left: SceneEffect, right: SceneEffect): boolean {
               && left.minTemperature === (right as typeof left).minTemperature && left.maxTemperature === (right as typeof left).maxTemperature
             : left.kind === "ice-field"
               ? left.frost === (right as typeof left).frost && left.speed === (right as typeof left).speed && left.scale === (right as typeof left).scale && left.turbulence === (right as typeof left).turbulence
-              : left.width === (right as typeof left).width && left.intensity === (right as typeof left).intensity && left.speed === (right as typeof left).speed && left.turbulence === (right as typeof left).turbulence;
+              : left.kind === "vortex"
+                ? left.swirl === (right as typeof left).swirl && left.speed === (right as typeof left).speed && left.eyeSize === (right as typeof left).eyeSize && left.clockwise === (right as typeof left).clockwise && left.turbulence === (right as typeof left).turbulence
+                : left.width === (right as typeof left).width && left.intensity === (right as typeof left).intensity && left.speed === (right as typeof left).speed && left.turbulence === (right as typeof left).turbulence;
   return left.id === right.id && left.name === right.name &&
     left.visible === right.visible && left.seed === right.seed &&
     left.color.r === right.color.r && left.color.g === right.color.g && left.color.b === right.color.b &&
