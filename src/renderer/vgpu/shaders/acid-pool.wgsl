@@ -1,3 +1,4 @@
+import { procedural_curl2 } from "./curl-noise-2d.wgsl";
 import { procedural_fbm3, procedural_gradient_noise, procedural_hash_u32 } from "./procedural-noise.wgsl";
 
 struct Params {
@@ -97,9 +98,10 @@ fn acid_bubble(point: vec2f, seed: u32, time: f32, channel: u32) -> vec4f {
   let rate = 0.38 + 0.62 * acid_hash(cell, seed, channel + 311u);
   let start = acid_hash(cell, seed, channel + 313u);
   let cycle = fract(time * rate * (0.55 + params.speed * 0.9) + start);
-  let growth = sin(3.14159265 * cycle);
-  let radius = max(0.04, max_radius * (0.36 + 0.64 * growth));
-  let presence = smoothstep(0.0, 0.14, cycle) * (1.0 - smoothstep(0.84, 0.97, cycle));
+  // Grow steadily to full size, then pop instead of shrinking back down.
+  let grow = 1.0 - pow(1.0 - clamp(cycle / 0.68, 0.0, 1.0), 2.2);
+  let radius = max(0.04, max_radius * (0.18 + 0.82 * grow));
+  let presence = smoothstep(0.0, 0.12, cycle) * (1.0 - smoothstep(0.82, 0.845, cycle));
   let delta = local - center;
   let distance = length(delta);
   let body = (1.0 - smoothstep(radius - 0.03, radius + 0.01, distance)) * presence;
@@ -113,7 +115,14 @@ fn acid_bubble(point: vec2f, seed: u32, time: f32, channel: u32) -> vec4f {
   let crescent = exp(-4.5 * dot(crescent_delta, crescent_delta)) * body;
   let shadow_delta = (delta - vec2f(radius * 0.2, radius * 0.26)) / max(radius * 0.95, 0.02);
   let shadow = exp(-2.2 * dot(shadow_delta, shadow_delta)) * presence;
-  return vec4f(body, clamp(rim + crescent * 0.5, 0.0, 1.0), glint, shadow);
+  // Bursting bubble: an expanding ring flashes outward where the bubble popped.
+  let pop_phase = clamp((cycle - 0.82) / 0.16, 0.0, 1.0);
+  let pop_active = step(0.82, cycle) * (1.0 - smoothstep(0.93, 0.995, cycle));
+  let pop_radius = radius * (1.0 + 0.8 * pop_phase);
+  let pop_ring = smoothstep(pop_radius - 0.045, pop_radius - 0.012, distance)
+    * (1.0 - smoothstep(pop_radius, pop_radius + 0.02, distance))
+    * pop_active * (1.0 - pop_phase * 0.6);
+  return vec4f(body, clamp(rim + crescent * 0.5 + pop_ring * 0.9, 0.0, 1.0), glint, shadow);
 }
 
 @fragment fn fs_main(input: VertexOutput) -> @location(0) vec4f {
@@ -133,24 +142,27 @@ fn acid_bubble(point: vec2f, seed: u32, time: f32, channel: u32) -> vec4f {
     procedural_gradient_noise(warp_domain + vec2f(31.7, 5.9), params.seed, 47u),
   );
   let warped = base + warp * mix(0.18, 0.58, turbulence);
-  // The pool stays fixed in scene coordinates; bounded local churn animates the surface in place.
-  let churn = vec2f(sin(phase * 0.37), cos(phase * 0.29)) * 0.34;
-  let churn_fine = vec2f(sin(phase * 0.23 + 1.7), cos(phase * 0.31 + 0.4)) * 0.5;
+  // The pool stays fixed in scene coordinates; evolving curl-noise swirls move the waves around in place.
+  let churn = procedural_curl2(warped * 0.85 + vec2f(4.7, 13.1), phase * 0.7, params.seed);
+  let churn_fine = procedural_curl2(warped * 1.9 + vec2f(21.4, 6.3), phase * 0.85 + 9.0, params.seed ^ 0x51ed270bu);
+  let surface_warp = churn * mix(0.1, 0.3, turbulence) + churn_fine * mix(0.04, 0.1, turbulence);
+  let surface_base = warped + surface_warp;
 
   // Viscous liquid surface: slow convection, caustic veins, and fine ripples drive colour and normals.
-  let broad = procedural_fbm3(warped * 0.72 + churn, params.seed, 79u);
-  let swirl = procedural_gradient_noise(warped * 1.85 + vec2f(3.7, 5.1) + churn_fine, params.seed, 101u);
-  let vein_domain = warped * 2.75 + vec2f(13.1, 5.3) + churn * 0.7 + vec2f(swirl, -swirl) * turbulence * 0.35;
+  let broad = procedural_fbm3(surface_base * 0.72, params.seed, 79u);
+  let swirl = procedural_gradient_noise(surface_base * 1.85 + vec2f(3.7, 5.1), params.seed, 101u);
+  let vein_domain = surface_base * 2.75 + vec2f(13.1, 5.3) + vec2f(swirl, -swirl) * turbulence * 0.35;
   let veins = procedural_gradient_noise(vein_domain, params.seed, 149u);
-  let fine = procedural_gradient_noise(warped * 5.4 + vec2f(2.2, 8.8) + churn_fine * 1.1, params.seed, 173u);
+  let fine = procedural_gradient_noise(surface_base * 5.4 + vec2f(2.2, 8.8), params.seed, 173u);
   let surface_height = broad * 0.6 + swirl * 0.25 + veins * 0.08 + fine * mix(0.015, 0.05, turbulence);
 
   // A wavy shoreline inside the authored polygon; coverage shrinks or expands the liquid puddle.
   let edge_distance = polygon_edge_distance(input.point_grid);
   let shore_width = clamp(scale * 0.34, 0.18, 1.2);
   let shore_inset = (1.0 - coverage) * shore_width * 1.25;
-  let shore_boundary = edge_distance - shore_inset
-    + (broad * 0.65 + swirl * 0.35) * shore_width * mix(0.28, 0.7, turbulence);
+  let shore_noise = procedural_fbm3(warped * 0.58 + vec2f(3.1, 7.7), params.seed, 211u) * 0.78
+    + procedural_gradient_noise(warped * 1.35 + vec2f(11.2, 2.6), params.seed, 223u) * 0.22;
+  let shore_boundary = edge_distance - shore_inset + shore_noise * shore_width * mix(0.35, 0.85, turbulence);
   let liquid_mask = smoothstep(0.0, shore_width * 0.38, shore_boundary);
   let meniscus = smoothstep(-0.02, 0.1, shore_boundary) * (1.0 - smoothstep(0.1, 0.37, shore_boundary));
 

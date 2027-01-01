@@ -20,6 +20,8 @@ test("acid pool shader uses the shared procedural noise helpers", async () => {
   assert.match(shader, /procedural_fbm3/);
   assert.match(shader, /procedural_gradient_noise/);
   assert.match(shader, /acid_bubble/);
+  assert.match(shader, /procedural_curl2/);
+  assert.match(shader, /pop_ring/);
   assert.doesNotMatch(shader, /\bdrift\b/);
 });
 
