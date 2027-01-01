@@ -147,7 +147,9 @@ test("lava pool supports authored color variants and crust amount changes", { ti
   assert.ok(blueDominant > 100, `${blueDominant} blue lava pixels should reflect the authored color`);
   const thinCrust = await renderHeadlessScene({ ...options, scene: updateLava(base, { crust: 0.2 }) });
   const thickCrust = await renderHeadlessScene({ ...options, scene: updateLava(base, { crust: 0.9 }) });
+  const bareMelt = await renderHeadlessScene({ ...options, scene: updateLava(base, { crust: 0 }) });
   assert.notEqual(digest(thinCrust.pixels), digest(thickCrust.pixels));
+  assert.notEqual(digest(bareMelt.pixels), digest(thinCrust.pixels));
   const darkPixels = (pixels: Uint8Array) => {
     let count = 0;
     for (let offset = 0; offset < pixels.length; offset += 4) {
@@ -156,7 +158,9 @@ test("lava pool supports authored color variants and crust amount changes", { ti
     }
     return count;
   };
+  assert.ok(darkPixels(bareMelt.pixels) < 150, `${darkPixels(bareMelt.pixels)} dark pixels should remain when crust is 0% (allowing antialiased shoreline pixels)`);
   assert.ok(darkPixels(thickCrust.pixels) > darkPixels(thinCrust.pixels), "more crust should increase dark cooled surface pixels");
+  assert.ok(darkPixels(thinCrust.pixels) > darkPixels(bareMelt.pixels), "some crust should introduce dark cooled surface pixels");
 });
 
 test("lava pools update live parameters and fade resources in and out", { timeout: 60_000 }, async () => {

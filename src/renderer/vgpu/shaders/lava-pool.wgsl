@@ -163,10 +163,21 @@ fn lava_temperature_color(heat: f32, authored: vec3f) -> vec3f {
   let streak_coarse = procedural_value_noise(vec2f(lava_domain.x * 3.1, lava_domain.y * 1.05) + vec2f(4.7, 9.2), params.seed, 131u);
   let streak_fine = procedural_value_noise(vec2f(lava_domain.x * 7.4, lava_domain.y * 2.2) + vec2f(11.0, 3.5), params.seed, 137u);
   let skin = smoothstep(0.32, 0.7, streak_coarse * 0.72 + streak_fine * 0.28);
+  let skinned = smoothstep(0.5, 0.88, skin) * wash * 0.88;
+
+  // Crust coverage: crust = 0 leaves an entirely molten pool; rising crust grows dark plates from the cracks.
+  let crust_coarse = lava_fbm01(lava_domain * 1.0 + vec2f(5.0, 8.0), params.seed, 211u);
+  let crust_fine = lava_grad01(lava_domain * 3.4 + vec2f(13.0, 21.0), params.seed, 223u);
+  let rock_value = clamp(crust_coarse * 0.58 + crust_fine * 0.42, 0.0, 1.0);
+  let crust_pit = procedural_value_noise(lava_domain * 14.0 + vec2f(2.0, 17.0), params.seed, 227u);
+  let plate_interior = smoothstep(0.008, 0.14, primary);
+  let crust_field = clamp(plate_interior * (0.25 + 0.5 * crust_coarse) - window * 0.28 - skinned * 0.12, 0.0, 1.0);
+  let crust_threshold = mix(0.8, 0.02, crust);
+  let crust_mask = smoothstep(crust_threshold - 0.04, crust_threshold + 0.04, crust_field);
+
   let core_heat = core * (0.3 + 0.7 * activity) * (1.0 - skin * 0.35);
   let wash_heat = wash * (1.0 - islands * 0.94) * (1.0 - skin * 0.95);
   let melt_heat = clamp(core_heat + wash_heat + fine_core * 0.7, 0.0, 1.0) * (0.7 + 0.3 * activity) + rim * 0.45;
-  let skinned = smoothstep(0.5, 0.88, skin) * wash * 0.88;
   let melt_cover = clamp(melt_base - skinned + rim * 0.45, 0.0, 1.0);
 
   // A dim ember fringe seeps through the rock grain around active cracks and melt.
@@ -182,19 +193,21 @@ fn lava_temperature_color(heat: f32, authored: vec3f) -> vec3f {
   let seep = 1.0 - smoothstep(0.25, 0.62, grain);
   let pulse_phase = procedural_value_noise(lava_domain * 0.55 + vec2f(13.0, 2.0), params.seed, 163u);
   let pulse = 0.93 + 0.07 * sin(params.time * (1.2 + params.speed * 1.8) + pulse_phase * 6.2831853);
-  let heat = clamp((heat_sans_seep + fringe_seepable * seep) * pulse, 0.0, 1.0);
+  let molten_heat = clamp(
+    0.34 + 0.32 * wash_field + 0.2 * streak_coarse + 0.16 * streak_fine
+      + 0.22 * core + 0.12 * fine_core + 0.08 * activity,
+    0.0,
+    1.0,
+  );
+  let crust_heat = clamp(heat_sans_seep + fringe_seepable * seep, 0.0, 1.0);
+  let heat = clamp(mix(molten_heat, crust_heat, crust_mask) * pulse, 0.0, 1.0);
 
   let molten_color = lava_temperature_color(heat, params.color);
-  let crust_coarse = lava_fbm01(lava_domain * 1.0 + vec2f(5.0, 8.0), params.seed, 211u);
-  let crust_fine = lava_grad01(lava_domain * 3.4 + vec2f(13.0, 21.0), params.seed, 223u);
-  let rock_value = clamp(crust_coarse * 0.58 + crust_fine * 0.42, 0.0, 1.0);
-  let crust_pit = procedural_value_noise(lava_domain * 14.0 + vec2f(2.0, 17.0), params.seed, 227u);
   var crust_color = mix(vec3f(0.012, 0.011, 0.011), vec3f(0.085, 0.07, 0.06), rock_value);
   crust_color *= 0.82 + 0.32 * crust_pit;
-  crust_color += params.color * 0.035 * (1.0 - rock_value) * step(0.001, heat);
-  let glow_mix = smoothstep(0.025, 0.34, heat);
-  var lava_color = mix(crust_color, molten_color, glow_mix);
-  lava_color += params.color * 0.05 * heat * (1.0 - melt_cover);
+  crust_color += params.color * 0.035 * (1.0 - rock_value) * step(0.001, crust_heat);
+  let crust_glow = clamp(fringe_seepable * seep + core * 0.5 + fine_core * 0.35, 0.0, 1.0) * crust_mask;
+  var lava_color = mix(molten_color, crust_color + params.color * 0.16 * crust_glow, crust_mask);
 
   // Fixed wavy shoreline with a chilled dark rock rim.
   let edge_distance = polygon_edge_distance(input.point_grid);
@@ -204,7 +217,8 @@ fn lava_temperature_color(heat: f32, authored: vec3f) -> vec3f {
     + lava_grad01(warped * 1.35 + vec2f(11.2, 2.6), params.seed, 233u) * 0.22 - 0.5;
   let shore_boundary = edge_distance - shore_inset + shore_noise * shore_width * mix(0.62, 1.3, turbulence);
   let liquid_mask = smoothstep(0.0, shore_width * 0.38, shore_boundary);
-  let rim_rock = smoothstep(-0.02, 0.14, shore_boundary) * (1.0 - smoothstep(0.14, 0.46, shore_boundary));
+  let rim_rock = smoothstep(-0.02, 0.14, shore_boundary) * (1.0 - smoothstep(0.14, 0.46, shore_boundary))
+    * smoothstep(0.0, 0.18, crust);
   lava_color = mix(lava_color, crust_color, rim_rock * 0.86);
   let ember_edge = smoothstep(0.0, 0.08, shore_boundary) * (1.0 - smoothstep(0.08, 0.24, shore_boundary));
   lava_color += params.color * 0.07 * ember_edge;
