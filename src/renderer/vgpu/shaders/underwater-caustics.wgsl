@@ -163,18 +163,12 @@ fn caustic_wave(uv: vec2f, time: f32) -> vec2f {
   color = mix(color, core_color, clamp(shimmer * intensity * 1.35, 0.0, 1.0));
   color += core_color * core * core * intensity * 0.28;
 
-  // Fixed wavy shoreline with a bright rippling waterline.
+  // The caustic field fills the authored polygon right up to its boundary, using
+  // only a narrow edge fade for antialiasing.
   let edge_distance = polygon_edge_distance(input.point_grid);
-  let shore_width = clamp(scale * 0.32, 0.2, 1.2);
-  let shore_inset = shore_width * 0.32;
-  let shore_noise = caustic_fbm01(base * 0.56 + vec2f(3.2, 7.9), params.seed, 211u) * 0.78
-    + caustic_grad01(base * 1.3 + vec2f(11.2, 2.6), params.seed, 223u) * 0.22 - 0.5;
-  let shore_boundary = edge_distance - shore_inset + shore_noise * shore_width * mix(0.5, 1.15, turbulence);
-  let water_mask = smoothstep(0.0, shore_width * 0.34, shore_boundary);
-  let waterline = smoothstep(-0.02, 0.1, shore_boundary) * (1.0 - smoothstep(0.1, 0.38, shore_boundary));
-  color = mix(color, mix(authored, vec3f(1.0), 0.55), waterline * 0.32);
+  let water_mask = smoothstep(0.0, 0.03, edge_distance);
   color = min(color, vec3f(1.0));
 
-  let alpha = clamp(params.opacity * params.transition * water_mask * (0.17 + 0.11 * activity + shimmer * intensity * 0.68 + waterline * 0.16), 0.0, 1.0);
+  let alpha = clamp(params.opacity * params.transition * water_mask * (0.17 + 0.11 * activity + shimmer * intensity * 0.68), 0.0, 1.0);
   return vec4f(color * alpha, alpha);
 }
