@@ -134,14 +134,16 @@ fn caustic_cell(point: vec2f, seed: u32) -> vec3f {
   let activity = caustic_fbm01(base * 0.62 + vec2f(2.9, 6.2), params.seed, 79u);
   let ripple = caustic_grad01(base * 1.4 + churn * 0.6 + vec2f(4.1, 11.7), params.seed, 101u);
 
-  let primary_width = 0.024 + 0.034 * primary.z;
-  let primary_line = pow(1.0 - smoothstep(0.0, primary_width, primary.x), 1.6);
-  let primary_glow = exp(-primary.x * 12.0) * 0.34 + exp(-primary.x * 5.0) * 0.06;
-  let primary_node = 1.0 - smoothstep(0.0, 0.07 + 0.035 * primary.z, primary.y);
-  let secondary_width = 0.016 + 0.024 * secondary.z;
-  let secondary_line = pow(1.0 - smoothstep(0.0, secondary_width, secondary.x), 2.2);
-  let secondary_glow = exp(-secondary.x * 14.0) * 0.14;
-  let secondary_node = 1.0 - smoothstep(0.0, 0.055, secondary.y);
+  let primary_width = 0.034 + 0.042 * primary.z;
+  let primary_line = exp(-(primary.x * primary.x) / (primary_width * primary_width));
+  let primary_glow = exp(-primary.x * 10.0) * 0.32 + exp(-primary.x * 4.0) * 0.1;
+  let primary_node_width = 0.055 + 0.035 * primary.z;
+  let primary_node = exp(-(primary.y * primary.y) / (primary_node_width * primary_node_width));
+  let secondary_width = 0.022 + 0.03 * secondary.z;
+  let secondary_line = exp(-(secondary.x * secondary.x) / (secondary_width * secondary_width));
+  let secondary_glow = exp(-secondary.x * 12.0) * 0.14;
+  let secondary_node_width = 0.045;
+  let secondary_node = exp(-(secondary.y * secondary.y) / (secondary_node_width * secondary_node_width));
 
   let line_energy = 0.45 + 0.55 * smoothstep(0.08, 0.8, ripple);
   let primary_energy = primary_line * (0.55 + 0.45 * activity) * line_energy;
