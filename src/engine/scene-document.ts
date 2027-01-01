@@ -102,6 +102,8 @@ export interface LavaPoolEffect extends SceneEffectBase {
   readonly speed: number;
   readonly scale: number;
   readonly turbulence: number;
+  readonly minTemperature: number;
+  readonly maxTemperature: number;
 }
 
 export interface WallOfFireEffect extends SceneEffectBase {

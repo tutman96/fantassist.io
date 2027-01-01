@@ -361,6 +361,8 @@ export function createSceneExecutor(
     pool_scale: sceneEffect.scale,
     speed: sceneEffect.speed,
     turbulence: sceneEffect.turbulence,
+    min_temperature: sceneEffect.minTemperature,
+    max_temperature: sceneEffect.maxTemperature,
     transition,
     polygon_vertex_count: polygonVertexCount,
   });

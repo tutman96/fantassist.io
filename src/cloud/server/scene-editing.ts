@@ -125,7 +125,7 @@ export type CloudEffectState =
   | (CloudEffectStateBase & { readonly kind: "fireflies"; readonly density: number; readonly speed: number; readonly particleSize: number })
   | (CloudEffectStateBase & { readonly kind: "cloud"; readonly coverage: number; readonly speed: number; readonly scale: number; readonly turbulence: number })
   | (CloudEffectStateBase & { readonly kind: "acid-pool"; readonly bubbles: number; readonly speed: number; readonly scale: number; readonly turbulence: number })
-  | (CloudEffectStateBase & { readonly kind: "lava-pool"; readonly crust: number; readonly speed: number; readonly scale: number; readonly turbulence: number })
+  | (CloudEffectStateBase & { readonly kind: "lava-pool"; readonly crust: number; readonly speed: number; readonly scale: number; readonly turbulence: number; readonly minTemperature: number; readonly maxTemperature: number })
   | (CloudEffectStateBase & { readonly kind: "wall-of-fire"; readonly width: number; readonly intensity: number; readonly speed: number; readonly turbulence: number });
 
 export type CloudSceneLayerState =
@@ -407,6 +407,8 @@ function effectState(effect: V1Effect, layerId: string): CloudEffectState | null
       speed: effect.lavaPool.speed,
       scale: effect.lavaPool.scale,
       turbulence: effect.lavaPool.turbulence,
+      minTemperature: effect.lavaPool.minTemperature,
+      maxTemperature: effect.lavaPool.maxTemperature,
     };
   }
   if (effect.wallOfFire) {

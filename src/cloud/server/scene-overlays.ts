@@ -71,6 +71,8 @@ export interface EffectInput {
   readonly coverage?: number;
   readonly bubbles?: number;
   readonly crust?: number;
+  readonly minTemperature?: number;
+  readonly maxTemperature?: number;
   readonly scale?: number;
   readonly turbulence?: number;
   readonly width?: number;
@@ -91,6 +93,8 @@ export interface UpdateEffectInput {
   readonly coverage?: number;
   readonly bubbles?: number;
   readonly crust?: number;
+  readonly minTemperature?: number;
+  readonly maxTemperature?: number;
   readonly scale?: number;
   readonly turbulence?: number;
   readonly width?: number;
@@ -103,7 +107,7 @@ const EFFECT_PARAMS: Readonly<Record<EffectKind, readonly (keyof UpdateEffectInp
   fireflies: ["density", "speed", "particleSize"],
   cloud: ["coverage", "speed", "scale", "turbulence"],
   "acid-pool": ["bubbles", "speed", "scale", "turbulence"],
-  "lava-pool": ["crust", "speed", "scale", "turbulence"],
+  "lava-pool": ["crust", "minTemperature", "maxTemperature", "speed", "scale", "turbulence"],
   "wall-of-fire": ["width", "intensity", "speed", "turbulence"],
 };
 
@@ -118,6 +122,8 @@ const EFFECT_DEFAULTS: Readonly<Record<EffectKind, {
   readonly coverage?: number;
   readonly bubbles?: number;
   readonly crust?: number;
+  readonly minTemperature?: number;
+  readonly maxTemperature?: number;
   readonly scale?: number;
   readonly turbulence?: number;
   readonly width?: number;
@@ -128,7 +134,7 @@ const EFFECT_DEFAULTS: Readonly<Record<EffectKind, {
   fireflies: { name: "Fireflies", color: { r: 224, g: 255, b: 122 }, opacity: 0.9, density: 0.35, speed: 0.9, particleSize: 0.09 },
   cloud: { name: "Cloud", color: { r: 96, g: 101, b: 110 }, opacity: 0.64, coverage: 0.58, speed: 0.18, scale: 3, turbulence: 0.65 },
   "acid-pool": { name: "Acid Pool", color: { r: 118, g: 222, b: 74 }, opacity: 0.86, bubbles: 0.6, speed: 0.34, scale: 2.4, turbulence: 0.72 },
-  "lava-pool": { name: "Lava Pool", color: { r: 255, g: 94, b: 24 }, opacity: 0.95, crust: 0.58, speed: 0.22, scale: 2.6, turbulence: 0.65 },
+  "lava-pool": { name: "Lava Pool", color: { r: 255, g: 94, b: 24 }, opacity: 0.95, crust: 0.58, minTemperature: 400, maxTemperature: 6000, speed: 0.22, scale: 2.6, turbulence: 0.65 },
   "wall-of-fire": { name: "Wall of Fire", color: { r: 255, g: 91, b: 24 }, opacity: 0.9, width: 1.2, intensity: 0.86, speed: 1.3, turbulence: 0.78 },
 };
 
@@ -1141,6 +1147,10 @@ async function applyBatchOperation(input: {
           dropSize: operation.dropSize,
           particleSize: operation.particleSize,
           coverage: operation.coverage,
+          bubbles: operation.bubbles,
+          crust: operation.crust,
+          minTemperature: operation.minTemperature,
+          maxTemperature: operation.maxTemperature,
           scale: operation.scale,
           turbulence: operation.turbulence,
           width: operation.width,
@@ -1164,6 +1174,10 @@ async function applyBatchOperation(input: {
           dropSize: operation.dropSize,
           particleSize: operation.particleSize,
           coverage: operation.coverage,
+          bubbles: operation.bubbles,
+          crust: operation.crust,
+          minTemperature: operation.minTemperature,
+          maxTemperature: operation.maxTemperature,
           scale: operation.scale,
           turbulence: operation.turbulence,
           width: operation.width,
@@ -1483,6 +1497,9 @@ function normalizeNewEffect(input: EffectInput): V1Effect {
     };
   }
   if (kind === "lava-pool") {
+    const minTemperature = readRange(input.minTemperature, defaults.minTemperature ?? 400, 400, 10000, "minTemperature");
+    const maxTemperature = readRange(input.maxTemperature, defaults.maxTemperature ?? 6000, 400, 10000, "maxTemperature");
+    if (minTemperature >= maxTemperature) throw new Error("minTemperature must be less than maxTemperature");
     return {
       lavaPool: {
         ...common,
@@ -1490,6 +1507,8 @@ function normalizeNewEffect(input: EffectInput): V1Effect {
         speed: readRange(input.speed, defaults.speed, 0.02, 2.5, "speed"),
         scale: readRange(input.scale, defaults.scale ?? 2.6, 0.25, 12, "scale"),
         turbulence: readRange(input.turbulence, defaults.turbulence ?? 0.65, 0, 1, "turbulence"),
+        minTemperature,
+        maxTemperature,
       },
     };
   }
@@ -1585,6 +1604,9 @@ function mergeEffect(current: V1Effect, update: UpdateEffectInput): V1Effect {
   }
   if (kind === "lava-pool") {
     const existing = current.lavaPool!;
+    const minTemperature = readRange(update.minTemperature, existing.minTemperature, 400, 10000, "minTemperature");
+    const maxTemperature = readRange(update.maxTemperature, existing.maxTemperature, 400, 10000, "maxTemperature");
+    if (minTemperature >= maxTemperature) throw new Error("minTemperature must be less than maxTemperature");
     return {
       lavaPool: {
         ...common,
@@ -1592,6 +1614,8 @@ function mergeEffect(current: V1Effect, update: UpdateEffectInput): V1Effect {
         speed: readRange(update.speed, existing.speed, 0.02, 2.5, "speed"),
         scale: readRange(update.scale, existing.scale, 0.25, 12, "scale"),
         turbulence: readRange(update.turbulence, existing.turbulence, 0, 1, "turbulence"),
+        minTemperature,
+        maxTemperature,
       },
     };
   }
@@ -1609,7 +1633,7 @@ function mergeEffect(current: V1Effect, update: UpdateEffectInput): V1Effect {
 
 function validateEffectParamKeys(input: UpdateEffectInput | EffectInput, kind: EffectKind): void {
   const allowed = new Set<string>(EFFECT_PARAMS[kind]);
-  for (const key of ["density", "speed", "dropSize", "particleSize", "coverage", "bubbles", "crust", "scale", "turbulence", "width", "intensity"] as const) {
+  for (const key of ["density", "speed", "dropSize", "particleSize", "coverage", "bubbles", "crust", "minTemperature", "maxTemperature", "scale", "turbulence", "width", "intensity"] as const) {
     if ((input as Record<string, unknown>)[key] !== undefined && !allowed.has(key)) {
       throw new Error(`${key} is not valid for ${kind} effects`);
     }

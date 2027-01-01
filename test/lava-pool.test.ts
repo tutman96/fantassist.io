@@ -26,6 +26,8 @@ const LAVA_POOL: LavaPoolEffect = {
   speed: 0.22,
   scale: 2.6,
   turbulence: 0.65,
+  minTemperature: 400,
+  maxTemperature: 6000,
 };
 
 function effectsScene(effect: LavaPoolEffect = LAVA_POOL) {
@@ -64,6 +66,8 @@ test("v1 codec and adapter preserve lava pool effects through projection and pat
             speed: LAVA_POOL.speed,
             scale: LAVA_POOL.scale,
             turbulence: LAVA_POOL.turbulence,
+            minTemperature: LAVA_POOL.minTemperature,
+            maxTemperature: LAVA_POOL.maxTemperature,
           },
         }],
       },
@@ -83,7 +87,7 @@ test("v1 codec and adapter preserve lava pool effects through projection and pat
     ...document,
     layers: document.layers.map((layer) => layer.type === "effects" ? {
       ...layer,
-      effects: layer.effects.map((effect) => effect.kind === "lava-pool" ? { ...effect, crust: 0.3, speed: 0.7, visible: false } : effect),
+      effects: layer.effects.map((effect) => effect.kind === "lava-pool" ? { ...effect, crust: 0.3, speed: 0.7, minTemperature: 600, maxTemperature: 5000, visible: false } : effect),
     } : layer),
   }, 4);
   assert.equal(patched.version, 4);
@@ -91,6 +95,8 @@ test("v1 codec and adapter preserve lava pool effects through projection and pat
     ...scene.layers[0].effectsLayer?.effects[0].lavaPool,
     crust: 0.3,
     speed: 0.7,
+    minTemperature: 600,
+    maxTemperature: 5000,
     visible: false,
   });
 });
@@ -100,7 +106,7 @@ test("lava pool effects validate procedural parameters and preserve history", ()
   assert.deepEqual(engine.dispatch({ type: "effect.insert", layerId: "effects", effect: { ...LAVA_POOL, id: "lava-pool/two" } }), {
     ok: true, changed: true, revision: 1,
   });
-  const updated = { ...LAVA_POOL, id: "lava-pool/two", crust: 0.35, scale: 4.5, turbulence: 0.35 };
+  const updated = { ...LAVA_POOL, id: "lava-pool/two", crust: 0.35, scale: 4.5, turbulence: 0.35, minTemperature: 600, maxTemperature: 5000 };
   assert.equal(engine.dispatch({ type: "effect.update", layerId: "effects", effectId: "lava-pool/two", effect: updated }).ok, true);
   const current = () => {
     const layer = engine.getSnapshot().scene.layers[1];
@@ -120,6 +126,9 @@ test("lava pool effects validate procedural parameters and preserve history", ()
     { ...LAVA_POOL, scale: 12.1 },
     { ...LAVA_POOL, turbulence: -0.1 },
     { ...LAVA_POOL, turbulence: 1.1 },
+    { ...LAVA_POOL, minTemperature: 300 },
+    { ...LAVA_POOL, maxTemperature: 10001 },
+    { ...LAVA_POOL, minTemperature: 6000, maxTemperature: 4000 },
   ]) {
     assert.equal(engine.dispatch({ type: "effect.update", layerId: "effects", effectId: LAVA_POOL.id, effect }).ok, false);
   }
@@ -153,13 +162,15 @@ test("MCP/cloud lava pool tools apply defaults, persist updates, validate keys, 
   assert.equal(added.effect.speed, 0.22);
   assert.equal(added.effect.scale, 2.6);
   assert.equal(added.effect.turbulence, 0.65);
+  assert.equal(added.effect.minTemperature, 400);
+  assert.equal(added.effect.maxTemperature, 6000);
 
   const updated = await updateCloudSceneEffect({
     store,
     userId,
     sceneKey: created.sceneKey,
     effectId: added.effect.id,
-    update: { name: "Molten Caldera", crust: 0.75, speed: 0.7, scale: 3.5, turbulence: 0.4 },
+    update: { name: "Molten Caldera", crust: 0.75, speed: 0.7, scale: 3.5, turbulence: 0.4, minTemperature: 600, maxTemperature: 4500 },
   });
   assert.equal(updated.effect.kind, "lava-pool");
   assert.equal(updated.effect.name, "Molten Caldera");
@@ -167,6 +178,8 @@ test("MCP/cloud lava pool tools apply defaults, persist updates, validate keys, 
   assert.equal(updated.effect.speed, 0.7);
   assert.equal(updated.effect.scale, 3.5);
   assert.equal(updated.effect.turbulence, 0.4);
+  assert.equal(updated.effect.minTemperature, 600);
+  assert.equal(updated.effect.maxTemperature, 4500);
 
   await assert.rejects(
     () => addCloudSceneEffect({
@@ -196,6 +209,16 @@ test("MCP/cloud lava pool tools apply defaults, persist updates, validate keys, 
       update: { crust: 1.2 },
     }),
     /crust must be between 0 and 1/,
+  );
+  await assert.rejects(
+    () => updateCloudSceneEffect({
+      store,
+      userId,
+      sceneKey: created.sceneKey,
+      effectId: added.effect.id,
+      update: { minTemperature: 5000, maxTemperature: 4000 },
+    }),
+    /minTemperature must be less than maxTemperature/,
   );
 
   const removed = await removeCloudSceneEffect({

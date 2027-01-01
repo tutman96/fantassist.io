@@ -21,6 +21,8 @@ test("lava pool shader uses blackbody temperature, curl-noise, and shared noise 
   assert.match(shader, /blackbodyChroma/);
   assert.match(shader, /blackbodyLuminance/);
   assert.match(shader, /params\.color/);
+  assert.match(shader, /params\.min_temperature/);
+  assert.match(shader, /params\.max_temperature/);
   assert.match(shader, /procedural_curl2/);
   assert.match(shader, /procedural_fbm3/);
   assert.match(shader, /lava_plate_edge/);
@@ -49,6 +51,8 @@ function lavaScene(color = { r: 255, g: 94, b: 24 }) {
         speed: 0.22,
         scale: 2.6,
         turbulence: 0.65,
+        minTemperature: 400,
+        maxTemperature: 6000,
       }],
     }],
     assets: [],
@@ -148,6 +152,10 @@ test("lava pool supports authored color variants and crust amount changes", { ti
     if (blue.pixels[offset + 2] > blue.pixels[offset] + 8) blueDominant++;
   }
   assert.ok(blueDominant > 100, `${blueDominant} blue lava pixels should reflect the authored color`);
+  const cooler = await renderHeadlessScene({ ...options, scene: updateLava(base, { maxTemperature: 2200 }) });
+  const hotter = await renderHeadlessScene({ ...options, scene: updateLava(base, { maxTemperature: 9000 }) });
+  assert.notEqual(digest(orange.pixels), digest(cooler.pixels));
+  assert.notEqual(digest(cooler.pixels), digest(hotter.pixels));
   const thinCrust = await renderHeadlessScene({ ...options, scene: updateLava(base, { crust: 0.2 }) });
   const thickCrust = await renderHeadlessScene({ ...options, scene: updateLava(base, { crust: 0.9 }) });
   const bareMelt = await renderHeadlessScene({ ...options, scene: updateLava(base, { crust: 0 }) });

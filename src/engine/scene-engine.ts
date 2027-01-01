@@ -2785,6 +2785,9 @@ function validateEffect(effect: SceneEffect, preview = false): string | null {
     if (effect.speed < 0.02 || effect.speed > 2.5) return "Lava Pool speed must be between 0.02 and 2.5 grid units per second";
     if (!Number.isFinite(effect.scale) || effect.scale < 0.25 || effect.scale > 12) return "Lava Pool scale must be between 0.25 and 12 grid units";
     if (!Number.isFinite(effect.turbulence) || effect.turbulence < 0 || effect.turbulence > 1) return "Lava Pool turbulence must be between 0 and 1";
+    if (!Number.isFinite(effect.minTemperature) || effect.minTemperature < 400 || effect.minTemperature > 10000) return "Lava Pool minimum temperature must be between 400 and 10000 kelvin";
+    if (!Number.isFinite(effect.maxTemperature) || effect.maxTemperature < 400 || effect.maxTemperature > 10000) return "Lava Pool maximum temperature must be between 400 and 10000 kelvin";
+    if (effect.minTemperature >= effect.maxTemperature) return "Lava Pool minimum temperature must be less than maximum temperature";
     return null;
   }
   if (effect.kind === "wall-of-fire") {
@@ -2813,6 +2816,7 @@ function sameEffect(left: SceneEffect, right: SceneEffect): boolean {
           ? left.bubbles === (right as typeof left).bubbles && left.speed === (right as typeof left).speed && left.scale === (right as typeof left).scale && left.turbulence === (right as typeof left).turbulence
           : left.kind === "lava-pool"
             ? left.crust === (right as typeof left).crust && left.speed === (right as typeof left).speed && left.scale === (right as typeof left).scale && left.turbulence === (right as typeof left).turbulence
+              && left.minTemperature === (right as typeof left).minTemperature && left.maxTemperature === (right as typeof left).maxTemperature
             : left.width === (right as typeof left).width && left.intensity === (right as typeof left).intensity && left.speed === (right as typeof left).speed && left.turbulence === (right as typeof left).turbulence;
   return left.id === right.id && left.name === right.name &&
     left.visible === right.visible && left.seed === right.seed &&

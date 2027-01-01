@@ -527,6 +527,8 @@ const effectParamSchemas = {
   coverage: z.number().optional().describe("Cloud coverage fraction 0-1. Default 0.58."),
   bubbles: z.number().optional().describe("Acid Pool bubble amount 0-1. Default 0.6."),
   crust: z.number().optional().describe("Lava Pool crust coverage fraction 0-1. Default 0.58."),
+  minTemperature: z.number().optional().describe("Lava Pool minimum blackbody temperature in kelvin, 400-10000. Default 400."),
+  maxTemperature: z.number().optional().describe("Lava Pool maximum blackbody temperature in kelvin, 400-10000, greater than minTemperature. Default 6000."),
   scale: z.number().optional().describe("Cloud, Acid Pool, or Lava Pool feature scale in grid units, 0.25-12. Defaults: cloud 3, acid-pool 2.4, lava-pool 2.6."),
   turbulence: z.number().optional().describe("Turbulence fraction 0-1. Defaults: cloud 0.65, acid-pool 0.72, lava-pool 0.65, wall-of-fire 0.78."),
   width: z.number().optional().describe("Wall of Fire thickness in grid units, 0.1-6. Default 1.2."),

@@ -133,6 +133,8 @@ export interface V1LavaPoolEffect extends V1EffectBase {
   readonly speed: number;
   readonly scale: number;
   readonly turbulence: number;
+  readonly minTemperature: number;
+  readonly maxTemperature: number;
 }
 
 export interface V1WallOfFireEffect extends V1EffectBase {

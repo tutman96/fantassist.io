@@ -73,6 +73,7 @@ message AcidPoolEffect {
 message LavaPoolEffect {
   string id = 1; string name = 2; bool visible = 3; repeated Vector2d vertices = 4; uint32 seed = 5; Color color = 6;
   double opacity = 7; double crust = 8; double speed = 9; double scale = 10; double turbulence = 11;
+  double minTemperature = 12; double maxTemperature = 13;
   message Color { uint32 r = 1; uint32 g = 2; uint32 b = 3; }
 }
 message WallOfFireEffect {
@@ -304,6 +305,8 @@ function normalizeLayer(value: Record<string, unknown>) {
           speed: number(lavaPool.speed),
           scale: number(lavaPool.scale),
           turbulence: number(lavaPool.turbulence),
+          minTemperature: number(lavaPool.minTemperature) || 400,
+          maxTemperature: number(lavaPool.maxTemperature) || 6000,
         } }];
         const wallOfFire = record(effect?.wallOfFire);
         if (wallOfFire) return [{ wallOfFire: {
