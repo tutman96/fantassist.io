@@ -15,6 +15,13 @@ import { renderHeadlessScene } from "../scripts/render-scene";
 
 const digest = (pixels: Uint8Array) => createHash("sha256").update(pixels).digest("hex");
 
+test("Wall of Fire uses the shared blackbody temperature palette", async () => {
+  const shaders = await loadSceneShaders();
+  assert.match(shaders.wallOfFire.wgsl, /blackbodyChroma/);
+  assert.match(shaders.wallOfFire.wgsl, /blackbodyLuminance/);
+  assert.match(shaders.wallOfFireGlow.wgsl, /procedural_gradient_noise/);
+});
+
 function fireScene(update: Partial<WallOfFireEffect> = {}) {
   const base = createSampleSceneDocument();
   const fire: WallOfFireEffect = {
