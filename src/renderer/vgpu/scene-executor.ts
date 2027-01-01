@@ -12,7 +12,7 @@ import type { MediaTextureUpload } from "../image-texture";
 import { compileSceneLayerOperations, FOG_EDGE_SPREAD_GRID } from "../render-plan";
 import type { RenderPlan, SceneLayerOperation } from "../render-plan";
 import { effectRendererDefinition, isParticleEffect } from "../effect-renderer-definitions";
-import type { AcidPoolEffectDefinition, AcidPoolSceneEffect, CloudEffectDefinition, CloudSceneEffect, CreepingVinesEffectDefinition, CreepingVinesSceneEffect, EffectRendererDefinition, IceFieldEffectDefinition, IceFieldSceneEffect, LavaPoolEffectDefinition, LavaPoolSceneEffect, ParticleEffectDefinition, ParticleSceneEffect, PathEffectDefinition, PortalEffectDefinition, PortalSceneEffect, VortexEffectDefinition, VortexSceneEffect, WallOfFireSceneEffect } from "../effect-renderer-definitions";
+import type { AcidPoolEffectDefinition, AcidPoolSceneEffect, CloudEffectDefinition, CloudSceneEffect, CreepingVinesEffectDefinition, CreepingVinesSceneEffect, EffectRendererDefinition, IceFieldEffectDefinition, IceFieldSceneEffect, LavaPoolEffectDefinition, LavaPoolSceneEffect, ParticleEffectDefinition, ParticleSceneEffect, PathEffectDefinition, PortalEffectDefinition, PortalSceneEffect, UnderwaterCausticsEffectDefinition, UnderwaterCausticsSceneEffect, VortexEffectDefinition, VortexSceneEffect, WallOfFireSceneEffect } from "../effect-renderer-definitions";
 import { buildOpenPathMesh, outlineOpenPath } from "../path-geometry";
 import { compileEffectPerspective } from "../effect-perspective";
 import { compileProjection, projectionUniforms } from "../projection";
@@ -136,7 +136,7 @@ interface CloudEffectDrawEntry extends EffectDrawEntryBase {
 
 interface AcidPoolEffectDrawEntry extends EffectDrawEntryBase {
   readonly family: "procedural-pool";
-  readonly definition: AcidPoolEffectDefinition | LavaPoolEffectDefinition | IceFieldEffectDefinition | CreepingVinesEffectDefinition | VortexEffectDefinition;
+  readonly definition: AcidPoolEffectDefinition | LavaPoolEffectDefinition | IceFieldEffectDefinition | CreepingVinesEffectDefinition | UnderwaterCausticsEffectDefinition | VortexEffectDefinition;
 }
 
 interface PathEffectDrawEntry extends EffectDrawEntryBase {
@@ -419,6 +419,40 @@ export function createSceneExecutor(
     transition,
     polygon_vertex_count: polygonVertexCount,
   });
+  const underwaterCausticsEffectParams = (
+    sceneEffect: UnderwaterCausticsSceneEffect,
+    time: number,
+    transition: number,
+    polygonVertexCount = sceneEffect.vertices.length,
+  ) => ({
+    ...effectSpatialParams(),
+    time,
+    seed: sceneEffect.seed,
+    color: [sceneEffect.color.r / 255, sceneEffect.color.g / 255, sceneEffect.color.b / 255],
+    opacity: sceneEffect.opacity,
+    intensity: sceneEffect.intensity,
+    pool_scale: sceneEffect.scale,
+    speed: sceneEffect.speed,
+    turbulence: sceneEffect.turbulence,
+    transition,
+    polygon_vertex_count: polygonVertexCount,
+  });
+  const proceduralPoolEffectParams = (
+    sceneEffect: AcidPoolSceneEffect | LavaPoolSceneEffect | IceFieldSceneEffect | CreepingVinesSceneEffect | UnderwaterCausticsSceneEffect | VortexSceneEffect,
+    time: number,
+    transition: number,
+    polygonVertexCount = sceneEffect.vertices.length,
+  ) => sceneEffect.kind === "acid-pool"
+    ? acidPoolEffectParams(sceneEffect, time, transition, polygonVertexCount)
+    : sceneEffect.kind === "lava-pool"
+      ? lavaPoolEffectParams(sceneEffect, time, transition, polygonVertexCount)
+      : sceneEffect.kind === "ice-field"
+        ? iceFieldEffectParams(sceneEffect, time, transition, polygonVertexCount)
+        : sceneEffect.kind === "creeping-vines"
+          ? creepingVinesEffectParams(sceneEffect, time, transition, polygonVertexCount)
+          : sceneEffect.kind === "underwater-caustics"
+            ? underwaterCausticsEffectParams(sceneEffect, time, transition, polygonVertexCount)
+            : vortexEffectParams(sceneEffect, time, transition, polygonVertexCount);
   const vortexEffectParams = (
     sceneEffect: VortexSceneEffect,
     time: number,
@@ -887,7 +921,7 @@ export function createSceneExecutor(
       };
     }
     if (definition.family === "procedural-pool") {
-      if (sceneEffect.kind !== "acid-pool" && sceneEffect.kind !== "lava-pool" && sceneEffect.kind !== "ice-field" && sceneEffect.kind !== "creeping-vines" && sceneEffect.kind !== "vortex") throw new Error(`Effect '${sceneEffect.kind}' does not match its renderer definition`);
+      if (sceneEffect.kind !== "acid-pool" && sceneEffect.kind !== "lava-pool" && sceneEffect.kind !== "ice-field" && sceneEffect.kind !== "creeping-vines" && sceneEffect.kind !== "underwater-caustics" && sceneEffect.kind !== "vortex") throw new Error(`Effect '${sceneEffect.kind}' does not match its renderer definition`);
       const mesh = tessellatePolygon(sceneEffect.vertices);
       const label = `${sceneEffect.kind}:${sceneEffect.id}`;
       const poolGeometry = mesh ? geometry(gpu, {
@@ -896,15 +930,7 @@ export function createSceneExecutor(
         topology: "triangle-list",
         label,
       }) : undefined;
-      const params = sceneEffect.kind === "acid-pool"
-        ? acidPoolEffectParams(sceneEffect, 0, 1, sceneEffect.vertices.length)
-        : sceneEffect.kind === "lava-pool"
-          ? lavaPoolEffectParams(sceneEffect, 0, 1, sceneEffect.vertices.length)
-          : sceneEffect.kind === "ice-field"
-            ? iceFieldEffectParams(sceneEffect, 0, 1, sceneEffect.vertices.length)
-            : sceneEffect.kind === "creeping-vines"
-              ? creepingVinesEffectParams(sceneEffect, 0, 1, sceneEffect.vertices.length)
-              : vortexEffectParams(sceneEffect, 0, 1, sceneEffect.vertices.length);
+      const params = proceduralPoolEffectParams(sceneEffect, 0, 1, sceneEffect.vertices.length);
       return {
         ...common,
         family: "procedural-pool",
@@ -1447,41 +1473,13 @@ export function createSceneExecutor(
                     effectTransitionIntensity(transition.progress),
                     entry.polygonVertexCount,
                   ) });
-                } else if (entry.family === "procedural-pool" && (transition.effect.kind === "acid-pool" || transition.effect.kind === "lava-pool" || transition.effect.kind === "ice-field" || transition.effect.kind === "creeping-vines" || transition.effect.kind === "vortex")) {
-                  entry.drawable.set({ params: transition.effect.kind === "acid-pool"
-                    ? acidPoolEffectParams(
-                        transition.effect,
-                        time,
-                        effectTransitionIntensity(transition.progress),
-                        entry.polygonVertexCount,
-                      )
-                    : transition.effect.kind === "lava-pool"
-                      ? lavaPoolEffectParams(
-                          transition.effect,
-                          time,
-                          effectTransitionIntensity(transition.progress),
-                          entry.polygonVertexCount,
-                        )
-                      : transition.effect.kind === "ice-field"
-                        ? iceFieldEffectParams(
-                            transition.effect,
-                            time,
-                            effectTransitionIntensity(transition.progress),
-                            entry.polygonVertexCount,
-                          )
-                        : transition.effect.kind === "creeping-vines"
-                          ? creepingVinesEffectParams(
-                              transition.effect,
-                              time,
-                              effectTransitionIntensity(transition.progress),
-                              entry.polygonVertexCount,
-                            )
-                          : vortexEffectParams(
-                              transition.effect,
-                              time,
-                              effectTransitionIntensity(transition.progress),
-                              entry.polygonVertexCount,
-                            ) });
+                } else if (entry.family === "procedural-pool" && (transition.effect.kind === "acid-pool" || transition.effect.kind === "lava-pool" || transition.effect.kind === "ice-field" || transition.effect.kind === "creeping-vines" || transition.effect.kind === "underwater-caustics" || transition.effect.kind === "vortex")) {
+                  entry.drawable.set({ params: proceduralPoolEffectParams(
+                    transition.effect,
+                    time,
+                    effectTransitionIntensity(transition.progress),
+                    entry.polygonVertexCount,
+                  ) });
                 } else if (entry.family === "procedural-point" && transition.effect.kind === "portal") {
                   entry.drawable.set({ params: portalEffectParams(
                     transition.effect,

@@ -11,6 +11,7 @@ export type AcidPoolSceneEffect = Extract<SceneEffect, { readonly kind: "acid-po
 export type LavaPoolSceneEffect = Extract<SceneEffect, { readonly kind: "lava-pool" }>;
 export type IceFieldSceneEffect = Extract<SceneEffect, { readonly kind: "ice-field" }>;
 export type CreepingVinesSceneEffect = Extract<SceneEffect, { readonly kind: "creeping-vines" }>;
+export type UnderwaterCausticsSceneEffect = Extract<SceneEffect, { readonly kind: "underwater-caustics" }>;
 export type VortexSceneEffect = Extract<SceneEffect, { readonly kind: "vortex" }>;
 export type PortalSceneEffect = Extract<SceneEffect, { readonly kind: "portal" }>;
 export type WallOfFireSceneEffect = Extract<SceneEffect, { readonly kind: "wall-of-fire" }>;
@@ -61,6 +62,11 @@ export interface CreepingVinesEffectDefinition extends EffectRendererDefinitionB
   readonly kind: "creeping-vines";
 }
 
+export interface UnderwaterCausticsEffectDefinition extends EffectRendererDefinitionBase {
+  readonly family: "procedural-pool";
+  readonly kind: "underwater-caustics";
+}
+
 export interface VortexEffectDefinition extends EffectRendererDefinitionBase {
   readonly family: "procedural-pool";
   readonly kind: "vortex";
@@ -77,7 +83,7 @@ export interface PathEffectDefinition extends EffectRendererDefinitionBase {
   glowShader(shaders: SceneShaders): ShaderSource;
 }
 
-export type EffectRendererDefinition = ParticleEffectDefinition | CloudEffectDefinition | AcidPoolEffectDefinition | LavaPoolEffectDefinition | IceFieldEffectDefinition | CreepingVinesEffectDefinition | VortexEffectDefinition | PortalEffectDefinition | PathEffectDefinition;
+export type EffectRendererDefinition = ParticleEffectDefinition | CloudEffectDefinition | AcidPoolEffectDefinition | LavaPoolEffectDefinition | IceFieldEffectDefinition | CreepingVinesEffectDefinition | UnderwaterCausticsEffectDefinition | VortexEffectDefinition | PortalEffectDefinition | PathEffectDefinition;
 
 interface ParticleEffectContextDefinition {
   readonly bytesPerParticle: number;
@@ -207,6 +213,17 @@ const DEFINITIONS: Readonly<Record<SceneEffect["kind"], EffectRendererDefinition
     handleColor: [0.38, 0.88, 0.24, 1],
     drawingHandleColor: [0.72, 1, 0.48, 1],
     shader: (shaders) => shaders.creepingVines,
+  },
+  "underwater-caustics": {
+    family: "procedural-pool",
+    kind: "underwater-caustics",
+    blend: "premultiplied",
+    guideColor: [0.1, 0.42, 0.58, 0.5],
+    selectedGuideColor: [0.4, 0.88, 1, 0.95],
+    drawingGuideColor: [0.55, 0.94, 1, 1],
+    handleColor: [0.32, 0.82, 1, 1],
+    drawingHandleColor: [0.64, 0.96, 1, 1],
+    shader: (shaders) => shaders.underwaterCaustics,
   },
   portal: {
     family: "procedural-point",

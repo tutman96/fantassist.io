@@ -26,6 +26,7 @@ export interface SceneShaders {
   readonly vortex: ShaderSource;
   readonly portal: ShaderSource;
   readonly creepingVines: ShaderSource;
+  readonly underwaterCaustics: ShaderSource;
   readonly wallOfFire: ShaderSource;
   readonly wallOfFireGlow: ShaderSource;
   readonly sceneCopy: ShaderSource;

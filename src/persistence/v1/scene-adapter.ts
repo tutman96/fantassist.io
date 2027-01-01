@@ -107,6 +107,12 @@ export function projectV1Scene(scene: V1Scene): SceneDocument {
             vertices: effect.creepingVines.vertices.map((vertex) => ({ ...vertex })),
             color: { ...(effect.creepingVines.color ?? { r: 255, g: 255, b: 255 }) },
           }];
+          if (effect.underwaterCaustics) return [{
+            ...effect.underwaterCaustics,
+            kind: "underwater-caustics" as const,
+            vertices: effect.underwaterCaustics.vertices.map((vertex) => ({ ...vertex })),
+            color: { ...(effect.underwaterCaustics.color ?? { r: 255, g: 255, b: 255 }) },
+          }];
           if (effect.portal) return [{
             ...effect.portal,
             kind: "portal" as const,
@@ -368,6 +374,15 @@ function persistEffects(effects: readonly PersistableSceneEffect[]) {
           ...common,
           vertices,
           growth: effect.growth,
+          speed: effect.speed,
+          scale: effect.scale,
+          turbulence: effect.turbulence,
+        } };
+      case "underwater-caustics":
+        return { underwaterCaustics: {
+          ...common,
+          vertices,
+          intensity: effect.intensity,
           speed: effect.speed,
           scale: effect.scale,
           turbulence: effect.turbulence,

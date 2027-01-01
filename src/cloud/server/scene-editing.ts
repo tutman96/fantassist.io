@@ -128,6 +128,7 @@ export type CloudEffectState =
   | (CloudEffectStateBase & { readonly kind: "lava-pool"; readonly crust: number; readonly speed: number; readonly scale: number; readonly turbulence: number; readonly minTemperature: number; readonly maxTemperature: number })
   | (CloudEffectStateBase & { readonly kind: "ice-field"; readonly frost: number; readonly speed: number; readonly scale: number; readonly turbulence: number })
   | (CloudEffectStateBase & { readonly kind: "creeping-vines"; readonly growth: number; readonly speed: number; readonly scale: number; readonly turbulence: number })
+  | (CloudEffectStateBase & { readonly kind: "underwater-caustics"; readonly intensity: number; readonly speed: number; readonly scale: number; readonly turbulence: number })
   | (CloudEffectStateBase & { readonly kind: "vortex"; readonly swirl: number; readonly speed: number; readonly eyeSize: number; readonly clockwise: boolean; readonly turbulence: number })
   | { readonly layerId: string; readonly id: string; readonly name: string; readonly visible: boolean; readonly seed: number; readonly color: { readonly r: number; readonly g: number; readonly b: number }; readonly opacity: number; readonly kind: "portal"; readonly position: { readonly x: number; readonly y: number }; readonly radius: number; readonly swirl: number; readonly rim: number; readonly speed: number; readonly turbulence: number }
   | (CloudEffectStateBase & { readonly kind: "wall-of-fire"; readonly width: number; readonly intensity: number; readonly speed: number; readonly turbulence: number });
@@ -358,7 +359,7 @@ function fogLayerState(layer: V1FogLayer, index: number): CloudSceneLayerState {
 }
 
 function effectState(effect: V1Effect, layerId: string): CloudEffectState | null {
-  const base = effect.rain ?? effect.embers ?? effect.fireflies ?? effect.cloud ?? effect.acidPool ?? effect.lavaPool ?? effect.iceField ?? effect.creepingVines ?? effect.vortex ?? effect.portal ?? effect.wallOfFire;
+  const base = effect.rain ?? effect.embers ?? effect.fireflies ?? effect.cloud ?? effect.acidPool ?? effect.lavaPool ?? effect.iceField ?? effect.creepingVines ?? effect.underwaterCaustics ?? effect.vortex ?? effect.portal ?? effect.wallOfFire;
   if (!base) return null;
   const baseCommon = {
     layerId,
@@ -385,7 +386,7 @@ function effectState(effect: V1Effect, layerId: string): CloudEffectState | null
       turbulence: effect.portal.turbulence,
     };
   }
-  const polygonBase = effect.rain ?? effect.embers ?? effect.fireflies ?? effect.cloud ?? effect.acidPool ?? effect.lavaPool ?? effect.iceField ?? effect.creepingVines ?? effect.vortex ?? effect.wallOfFire;
+  const polygonBase = effect.rain ?? effect.embers ?? effect.fireflies ?? effect.cloud ?? effect.acidPool ?? effect.lavaPool ?? effect.iceField ?? effect.creepingVines ?? effect.underwaterCaustics ?? effect.vortex ?? effect.wallOfFire;
   if (!polygonBase) return null;
   const common = {
     ...baseCommon,
@@ -450,6 +451,16 @@ function effectState(effect: V1Effect, layerId: string): CloudEffectState | null
       speed: effect.creepingVines.speed,
       scale: effect.creepingVines.scale,
       turbulence: effect.creepingVines.turbulence,
+    };
+  }
+  if (effect.underwaterCaustics) {
+    return {
+      ...common,
+      kind: "underwater-caustics",
+      intensity: effect.underwaterCaustics.intensity,
+      speed: effect.underwaterCaustics.speed,
+      scale: effect.underwaterCaustics.scale,
+      turbulence: effect.underwaterCaustics.turbulence,
     };
   }
   if (effect.vortex) {

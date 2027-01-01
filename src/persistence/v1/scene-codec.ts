@@ -43,7 +43,7 @@ message FogLayer {
 message EffectsLayer {
   string id = 1; string name = 3; bool visible = 4; Layer.LayerType type = 5; repeated Effect effects = 6;
 }
-message Effect { oneof effectType { RainEffect rain = 1; EmbersEffect embers = 2; CloudEffect cloud = 3; WallOfFireEffect wallOfFire = 4; AcidPoolEffect acidPool = 5; FirefliesEffect fireflies = 6; LavaPoolEffect lavaPool = 7; IceFieldEffect iceField = 8; VortexEffect vortex = 9; PortalEffect portal = 10; CreepingVinesEffect creepingVines = 11; } }
+message Effect { oneof effectType { RainEffect rain = 1; EmbersEffect embers = 2; CloudEffect cloud = 3; WallOfFireEffect wallOfFire = 4; AcidPoolEffect acidPool = 5; FirefliesEffect fireflies = 6; LavaPoolEffect lavaPool = 7; IceFieldEffect iceField = 8; VortexEffect vortex = 9; PortalEffect portal = 10; CreepingVinesEffect creepingVines = 11; UnderwaterCausticsEffect underwaterCaustics = 12; } }
 message RainEffect {
   reserved 10;
   string id = 1; string name = 2; bool visible = 3; repeated Vector2d vertices = 4; uint32 seed = 5; Color color = 6;
@@ -90,6 +90,11 @@ message VortexEffect {
 message CreepingVinesEffect {
   string id = 1; string name = 2; bool visible = 3; repeated Vector2d vertices = 4; uint32 seed = 5; Color color = 6;
   double opacity = 7; double growth = 8; double speed = 9; double scale = 10; double turbulence = 11;
+  message Color { uint32 r = 1; uint32 g = 2; uint32 b = 3; }
+}
+message UnderwaterCausticsEffect {
+  string id = 1; string name = 2; bool visible = 3; repeated Vector2d vertices = 4; uint32 seed = 5; Color color = 6;
+  double opacity = 7; double intensity = 8; double speed = 9; double scale = 10; double turbulence = 11;
   message Color { uint32 r = 1; uint32 g = 2; uint32 b = 3; }
 }
 message PortalEffect {
@@ -353,6 +358,14 @@ function normalizeLayer(value: Record<string, unknown>) {
           speed: number(creepingVines.speed),
           scale: number(creepingVines.scale),
           turbulence: number(creepingVines.turbulence),
+        } }];
+        const underwaterCaustics = record(effect?.underwaterCaustics);
+        if (underwaterCaustics) return [{ underwaterCaustics: {
+          ...normalizeEffect(underwaterCaustics),
+          intensity: number(underwaterCaustics.intensity),
+          speed: number(underwaterCaustics.speed),
+          scale: number(underwaterCaustics.scale),
+          turbulence: number(underwaterCaustics.turbulence),
         } }];
         const portal = record(effect?.portal);
         if (portal) return [{ portal: {
