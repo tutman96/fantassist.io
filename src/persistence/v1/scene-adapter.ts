@@ -70,6 +70,12 @@ export function projectV1Scene(scene: V1Scene): SceneDocument {
             vertices: effect.cloud.vertices.map((vertex) => ({ ...vertex })),
             color: { ...(effect.cloud.color ?? { r: 255, g: 255, b: 255 }) },
           }];
+          if (effect.acidPool) return [{
+            ...effect.acidPool,
+            kind: "acid-pool" as const,
+            vertices: effect.acidPool.vertices.map((vertex) => ({ ...vertex })),
+            color: { ...(effect.acidPool.color ?? { r: 255, g: 255, b: 255 }) },
+          }];
           if (effect.wallOfFire) return [{
             ...effect.wallOfFire,
             kind: "wall-of-fire" as const,
@@ -271,6 +277,14 @@ function persistEffects(effects: readonly PersistableSceneEffect[]) {
         return { embers: { ...common, density: effect.density, speed: effect.speed, particleSize: effect.particleSize } };
       case "cloud":
         return { cloud: {
+          ...common,
+          coverage: effect.coverage,
+          speed: effect.speed,
+          scale: effect.scale,
+          turbulence: effect.turbulence,
+        } };
+      case "acid-pool":
+        return { acidPool: {
           ...common,
           coverage: effect.coverage,
           speed: effect.speed,

@@ -123,6 +123,7 @@ export type CloudEffectState =
   | (CloudEffectStateBase & { readonly kind: "rain"; readonly density: number; readonly speed: number; readonly dropSize: number })
   | (CloudEffectStateBase & { readonly kind: "embers"; readonly density: number; readonly speed: number; readonly particleSize: number })
   | (CloudEffectStateBase & { readonly kind: "cloud"; readonly coverage: number; readonly speed: number; readonly scale: number; readonly turbulence: number })
+  | (CloudEffectStateBase & { readonly kind: "acid-pool"; readonly coverage: number; readonly speed: number; readonly scale: number; readonly turbulence: number })
   | (CloudEffectStateBase & { readonly kind: "wall-of-fire"; readonly width: number; readonly intensity: number; readonly speed: number; readonly turbulence: number });
 
 export type CloudSceneLayerState =
@@ -351,7 +352,7 @@ function fogLayerState(layer: V1FogLayer, index: number): CloudSceneLayerState {
 }
 
 function effectState(effect: V1Effect, layerId: string): CloudEffectState | null {
-  const base = effect.rain ?? effect.embers ?? effect.cloud ?? effect.wallOfFire;
+  const base = effect.rain ?? effect.embers ?? effect.cloud ?? effect.acidPool ?? effect.wallOfFire;
   if (!base) return null;
   const common = {
     layerId,
@@ -381,6 +382,16 @@ function effectState(effect: V1Effect, layerId: string): CloudEffectState | null
       speed: effect.cloud.speed,
       scale: effect.cloud.scale,
       turbulence: effect.cloud.turbulence,
+    };
+  }
+  if (effect.acidPool) {
+    return {
+      ...common,
+      kind: "acid-pool",
+      coverage: effect.acidPool.coverage,
+      speed: effect.acidPool.speed,
+      scale: effect.acidPool.scale,
+      turbulence: effect.acidPool.turbulence,
     };
   }
   if (effect.wallOfFire) {

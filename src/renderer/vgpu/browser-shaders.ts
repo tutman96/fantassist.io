@@ -19,6 +19,7 @@ import rain from "./shaders/rain.wgsl";
 import rainContext from "./shaders/rain-context.wgsl";
 import embers from "./shaders/embers.wgsl";
 import cloud from "./shaders/cloud.wgsl";
+import acidPool from "./shaders/acid-pool.wgsl";
 import wallOfFire from "./shaders/wall-of-fire.wgsl";
 import wallOfFireGlow from "./shaders/wall-of-fire-glow.wgsl";
 import sceneCopy from "./shaders/scene-copy.wgsl";
@@ -47,6 +48,7 @@ export const browserSceneShaders = {
   rainContext,
   embers,
   cloud,
+  acidPool,
   wallOfFire,
   wallOfFireGlow,
   sceneCopy,
