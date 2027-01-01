@@ -140,6 +140,23 @@ export const EDITOR_EFFECT_DEFINITIONS: Readonly<Record<EffectTool, EditorEffect
       minTemperature: 400, maxTemperature: 6000,
     }),
   },
+  "ice-field": {
+    kind: "ice-field",
+    label: "Ice Field",
+    iconClassName: "size-3 text-sky-200/85",
+    geometry: "polygon",
+    geometryNoun: "area",
+    controls: [
+      effectControl("Frost", 0, 100, 1, 0, "%", (effect) => effect.kind === "ice-field" ? effect.frost * 100 : 0, (effect, frost) => effect.kind === "ice-field" ? { ...effect, frost: frost / 100 } : effect),
+      effectControl("Shimmer speed", 0.02, 2.5, 0.02, 2, "", (effect) => effect.kind === "ice-field" ? effect.speed : 0, (effect, speed) => effect.kind === "ice-field" ? { ...effect, speed } : effect),
+      effectControl("Field scale", 0.25, 12, 0.25, 2, " grid", (effect) => effect.kind === "ice-field" ? effect.scale : 0, (effect, scale) => effect.kind === "ice-field" ? { ...effect, scale } : effect),
+      effectControl("Turbulence", 0, 100, 1, 0, "%", (effect) => effect.kind === "ice-field" ? effect.turbulence * 100 : 0, (effect, turbulence) => effect.kind === "ice-field" ? { ...effect, turbulence: turbulence / 100 } : effect),
+    ],
+    create: (id, seed) => ({
+      id, seed, kind: "ice-field", name: "Ice Field", visible: true, vertices: [],
+      color: { r: 146, g: 218, b: 255 }, opacity: 0.88, frost: 0.55, speed: 0.24, scale: 2.8, turbulence: 0.58,
+    }),
+  },
   "wall-of-fire": {
     kind: "wall-of-fire",
     label: "Wall of Fire",

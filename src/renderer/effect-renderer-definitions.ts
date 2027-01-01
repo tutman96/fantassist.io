@@ -9,6 +9,7 @@ export type ParticleSceneEffect = Extract<SceneEffect, { readonly kind: "rain" |
 export type CloudSceneEffect = Extract<SceneEffect, { readonly kind: "cloud" }>;
 export type AcidPoolSceneEffect = Extract<SceneEffect, { readonly kind: "acid-pool" }>;
 export type LavaPoolSceneEffect = Extract<SceneEffect, { readonly kind: "lava-pool" }>;
+export type IceFieldSceneEffect = Extract<SceneEffect, { readonly kind: "ice-field" }>;
 export type WallOfFireSceneEffect = Extract<SceneEffect, { readonly kind: "wall-of-fire" }>;
 
 interface EffectRendererDefinitionBase {
@@ -47,13 +48,18 @@ export interface LavaPoolEffectDefinition extends EffectRendererDefinitionBase {
   readonly kind: "lava-pool";
 }
 
+export interface IceFieldEffectDefinition extends EffectRendererDefinitionBase {
+  readonly family: "procedural-pool";
+  readonly kind: "ice-field";
+}
+
 export interface PathEffectDefinition extends EffectRendererDefinitionBase {
   readonly family: "procedural-path";
   readonly kind: "wall-of-fire";
   glowShader(shaders: SceneShaders): ShaderSource;
 }
 
-export type EffectRendererDefinition = ParticleEffectDefinition | CloudEffectDefinition | AcidPoolEffectDefinition | LavaPoolEffectDefinition | PathEffectDefinition;
+export type EffectRendererDefinition = ParticleEffectDefinition | CloudEffectDefinition | AcidPoolEffectDefinition | LavaPoolEffectDefinition | IceFieldEffectDefinition | PathEffectDefinition;
 
 interface ParticleEffectContextDefinition {
   readonly bytesPerParticle: number;
@@ -150,6 +156,17 @@ const DEFINITIONS: Readonly<Record<SceneEffect["kind"], EffectRendererDefinition
     handleColor: [1, 0.38, 0.1, 1],
     drawingHandleColor: [1, 0.72, 0.24, 1],
     shader: (shaders) => shaders.lavaPool,
+  },
+  "ice-field": {
+    family: "procedural-pool",
+    kind: "ice-field",
+    blend: "premultiplied",
+    guideColor: [0.2, 0.48, 0.68, 0.5],
+    selectedGuideColor: [0.6, 0.9, 1, 0.95],
+    drawingGuideColor: [0.78, 0.96, 1, 1],
+    handleColor: [0.48, 0.84, 0.98, 1],
+    drawingHandleColor: [0.84, 0.97, 1, 1],
+    shader: (shaders) => shaders.iceField,
   },
   "wall-of-fire": {
     family: "procedural-path",

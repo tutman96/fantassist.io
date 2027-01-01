@@ -137,6 +137,13 @@ export interface V1LavaPoolEffect extends V1EffectBase {
   readonly maxTemperature: number;
 }
 
+export interface V1IceFieldEffect extends V1EffectBase {
+  readonly frost: number;
+  readonly speed: number;
+  readonly scale: number;
+  readonly turbulence: number;
+}
+
 export interface V1WallOfFireEffect extends V1EffectBase {
   readonly width: number;
   readonly intensity: number;
@@ -151,6 +158,7 @@ export interface V1Effect {
   readonly cloud?: V1CloudEffect;
   readonly acidPool?: V1AcidPoolEffect;
   readonly lavaPool?: V1LavaPoolEffect;
+  readonly iceField?: V1IceFieldEffect;
   readonly wallOfFire?: V1WallOfFireEffect;
 }
 
