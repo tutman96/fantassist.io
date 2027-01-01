@@ -373,6 +373,13 @@ test("rain shader keeps the requested travel, smear, radial, and variation calib
   assert.match(contextShader, /initialization_seed: u32,\s+initialized: u32,\s+vanishing_point: vec2f/);
 });
 
+test("rain shader adapts the after-rain bead head and glint highlight", async () => {
+  const shader = (await loadSceneShaders()).rain.wgsl;
+  assert.match(shader, /head_core/);
+  assert.match(shader, /bead_glint/);
+  assert.match(shader, /example:after-rain/);
+});
+
 test("deterministic emission channels keep width and opacity variation narrow and independent", () => {
   const samples = Array.from({ length: 4096 }, (_, seed) => {
     const initializationSeed = packageHash(seed + 1);

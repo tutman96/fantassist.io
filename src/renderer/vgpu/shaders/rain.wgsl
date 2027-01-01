@@ -1,6 +1,9 @@
 import { VgpuParticle, particle_alpha_envelope, particle_is_alive } from "../../particles/wgsl/particle-library.wgsl";
 import { particle_normalized_age, particle_random, particle_spawn_2d } from "../../particles/wgsl/particle-library.wgsl";
 
+// The leading drop head and bright bead glint adapt the wet-glass droplet highlights from the
+// vgpu `example:after-rain` (MIT, Copyright (c) 2025 Vercel, Inc.) to our perspective rain streaks.
+
 // Emission and particle records are owned by the shared renderer particle emitter.
 struct Params {
   target_size: vec2f,
@@ -111,11 +114,19 @@ fn inside_polygon(point: vec2f) -> bool {
   let offset = input.point_grid - input.projected_grid;
   let parallel = dot(offset, input.radial) / input.character.x;
   let perpendicular = dot(offset, vec2f(-input.radial.y, input.radial.x)) / input.character.y;
-  let streak_shape = exp(-0.5 * (parallel * parallel + perpendicular * perpendicular));
+  let gaussian = exp(-0.5 * (parallel * parallel + perpendicular * perpendicular));
+  // A rounded leading bead with a bright glint, then a dimmer tapered motion-blur tail.
+  let head_center = parallel - 0.82;
+  let head_core = exp(-2.8 * (head_center * head_center + perpendicular * perpendicular));
+  let bead_glint = exp(-4.2 * (head_center * head_center * 1.5 + perpendicular * perpendicular * 2.5));
+  let tail_taper = mix(0.06, 1.0, smoothstep(-2.4, 0.7, parallel));
+  let streak_shape = gaussian * tail_taper * 0.45 + head_core * 0.92 + bead_glint * 0.28;
   let alpha_envelope = particle_alpha_envelope(phase, 0.36, 0.56, 0.88);
   let streak = streak_shape * alpha_envelope;
 
   let enabled = select(0.0, 1.0, params.drop_size > 0.0);
   let alpha = clamp(params.opacity * streak * intensity_random * input.state.w * enabled, 0.0, params.opacity);
-  return vec4f(params.color * alpha, alpha);
+  let glint_mix = clamp(bead_glint * 0.72 + head_core * 0.22, 0.0, 1.0);
+  let drop_color = mix(params.color, min(params.color * 1.45 + vec3f(0.06), vec3f(1.0)), glint_mix);
+  return vec4f(drop_color * alpha, alpha);
 }
