@@ -183,14 +183,29 @@ fn acid_bubble(point: vec2f, seed: u32, time: f32, channel: u32) -> vec4f {
   let depth = clamp(0.15 + 0.58 * depth_from_edge + 0.42 * (broad * 0.5 + 0.5), 0.0, 1.0);
   let caustic = pow(clamp(1.0 - abs(veins) * 2.8, 0.0, 1.0), 2.4);
   let authored_hsv = rgb_to_hsv(params.color);
+  let caustic_color = hsv_to_rgb(vec3f(
+    fract(authored_hsv.x + mix(0.05, -0.02, depth)),
+    clamp(authored_hsv.y * 0.7, 0.0, 1.0),
+    1.0,
+  ));
+  let rim_color = hsv_to_rgb(vec3f(
+    fract(authored_hsv.x + 0.035),
+    clamp(authored_hsv.y * 0.85, 0.0, 1.0),
+    1.0,
+  ));
+  let glint_color = hsv_to_rgb(vec3f(
+    authored_hsv.x,
+    clamp(authored_hsv.y * 0.16, 0.0, 1.0),
+    1.0,
+  ));
   var acid_color = hsv_to_rgb(vec3f(
     fract(authored_hsv.x + mix(0.07, -0.035, depth) + veins * 0.018),
     clamp(authored_hsv.y * mix(0.88, 1.18, depth), 0.0, 1.0),
     clamp(authored_hsv.z * mix(1.15, 0.06, depth), 0.03, 1.0),
   ));
   acid_color *= mix(0.42, 1.24, diffuse);
-  acid_color += mix(acid_color, vec3f(0.78, 1.0, 0.54), 0.76) * caustic * mix(0.28, 0.58, depth);
-  acid_color += vec3f(0.82, 1.0, 0.62) * (specular_broad * 0.9 + specular_sharp * 1.25) * mix(0.5, 1.0, depth_from_edge);
+  acid_color += mix(acid_color, caustic_color, 0.76) * caustic * mix(0.28, 0.58, depth);
+  acid_color += glint_color * (specular_broad * 0.9 + specular_sharp * 1.25) * mix(0.5, 1.0, depth_from_edge);
   let edge_shadow = smoothstep(0.04, 0.2, shore_boundary) * (1.0 - smoothstep(0.2, 0.5, shore_boundary));
   acid_color *= 1.0 - edge_shadow * 0.35;
 
@@ -201,9 +216,10 @@ fn acid_bubble(point: vec2f, seed: u32, time: f32, channel: u32) -> vec4f {
   let bubble_glint = clamp(max(bubble_a.z, bubble_b.z * 0.72), 0.0, 1.0);
   let bubble_shadow = clamp(max(bubble_a.w, bubble_b.w * 0.72), 0.0, 1.0) * (1.0 - bubble_body * 0.55);
   acid_color *= 1.0 - bubble_shadow * 0.4;
-  acid_color = mix(acid_color, min(acid_color * 1.45 + vec3f(0.05, 0.07, 0.025), vec3f(1.0)), bubble_body * 0.4);
-  acid_color = min(acid_color + vec3f(0.68, 0.96, 0.44) * bubble_rim * 0.62 + vec3f(0.95, 1.0, 0.78) * bubble_glint * 1.05, vec3f(1.0));
-  acid_color += vec3f(0.72, 0.95, 0.44) * meniscus * 0.32;
+  let bubble_tint = min(acid_color * 1.45 + glint_color * 0.08, vec3f(1.0));
+  acid_color = mix(acid_color, bubble_tint, bubble_body * 0.4);
+  acid_color = min(acid_color + rim_color * bubble_rim * 0.62 + glint_color * bubble_glint * 1.05, vec3f(1.0));
+  acid_color += rim_color * meniscus * 0.32;
   acid_color = min(acid_color, vec3f(1.0));
 
   let alpha = clamp(params.opacity * params.transition * liquid_mask, 0.0, 1.0);
