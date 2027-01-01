@@ -74,12 +74,20 @@ export function WorkspacePanels({
       setInspectorOpen(true);
     }
   };
+  const handleInspectorOpenChange = (open: boolean) => {
+    setInspectorOpen(open);
+    if (open && window.matchMedia("(max-width: 639px)").matches) setLayersOpen(false);
+  };
+  const handleLayersOpenChange = (open: boolean) => {
+    setLayersOpen(open);
+    if (open && window.matchMedia("(max-width: 639px)").matches) setInspectorOpen(false);
+  };
 
   return (
     <div className="contents sm:pointer-events-none sm:absolute sm:inset-y-4 sm:right-4 sm:z-10 sm:flex sm:w-[19rem] sm:flex-col sm:gap-4">
       <EditorPanel
         open={inspectorOpen}
-        onOpenChange={setInspectorOpen}
+        onOpenChange={handleInspectorOpenChange}
         eyebrow="Inspector"
         title={assetSelected ? asset.name : selectedEffect ? selectedEffect.name : selectedLight && lightSelection ? (selectedLight.name?.trim() || `Light ${lightSelection.lightIndex + 1}`) : selectedFogPolygon && fogSelection ? (selectedFogPolygon.name?.trim() || `${fogSelection.collection === "fog" ? "Fog" : fogSelection.collection === "clear" ? "Clear" : "Wall"} ${fogSelection.collection === "wall" ? "" : "polygon "}${fogSelection.polygonIndex + 1}`) : sceneSnapshot.scene.name}
         detail={assetSelected ? `${asset.type === "video" ? "Video" : "Image"} · revision ${sceneSnapshot.revision}` : selectedEffect && selectedEffectDefinition ? `${selectedEffectDefinition.label} ${selectedEffectDefinition.geometryNoun} · ${selectedEffect.kind === "portal" ? `radius ${selectedEffect.radius.toFixed(1)}` : `${selectedEffect.vertices.length} points`} · revision ${sceneSnapshot.revision}` : selectedLight ? `Colored light · revision ${sceneSnapshot.revision}` : selectedFogPolygon ? `${selectedFogPolygon.vertices.length} points · revision ${sceneSnapshot.revision}` : `${sceneSnapshot.scene.assets.length} asset${sceneSnapshot.scene.assets.length === 1 ? "" : "s"} · ${sceneSnapshot.scene.layers.length} layer${sceneSnapshot.scene.layers.length === 1 ? "" : "s"}`}
@@ -105,7 +113,7 @@ export function WorkspacePanels({
 
       <EditorPanel
         open={layersOpen}
-        onOpenChange={setLayersOpen}
+        onOpenChange={handleLayersOpenChange}
         eyebrow="Layer stack"
         title="Scene layers"
         detail={`${sceneSnapshot.scene.layers.length} layer${sceneSnapshot.scene.layers.length === 1 ? "" : "s"}`}
@@ -232,7 +240,7 @@ export function WorkspacePanels({
                               engine.dispatch({ type: "effect.selection.set", selection: { layerId: layer.id, effectId: effect.id } });
                               revealInspector();
                             }}
-                            className="h-7 min-w-0 flex-1 justify-start px-1 font-mono text-[9px] tracking-wide text-violet-100/60 uppercase hover:bg-transparent aria-pressed:text-cyan-100"
+                            className="max-sm:h-9 h-7 min-w-0 flex-1 justify-start px-1 font-mono text-[9px] tracking-wide text-violet-100/60 uppercase hover:bg-transparent aria-pressed:text-cyan-100"
                           >
                             <span className="truncate">{effect.name} · {effect.kind === "portal" ? `r ${effect.radius.toFixed(1)}` : `${effect.vertices.length} points`}</span>
                           </Button>
@@ -267,7 +275,7 @@ export function WorkspacePanels({
                            <Button type="button" variant="ghost" aria-pressed={selected} onClick={() => {
                              engine.dispatch({ type: "light.selection.set", selection: { layerId: layer.id, lightIndex: index } });
                              revealInspector();
-                           }} className="h-7 min-w-0 flex-1 justify-start px-1 font-mono text-[9px] tracking-wide text-violet-100/60 uppercase hover:bg-transparent aria-pressed:text-violet-100">
+                           }} className="max-sm:h-9 h-7 min-w-0 flex-1 justify-start px-1 font-mono text-[9px] tracking-wide text-violet-100/60 uppercase hover:bg-transparent aria-pressed:text-violet-100">
                               <span className="truncate">{light.name?.trim() || `Light ${index + 1}`} · {formatFeet(light.dimLightDistance)} ft</span>
                            </Button>
                           <LayerIconButton label={`Delete light ${index + 1}`} onClick={() => engine.dispatch({ type: "light.remove", layerId: layer.id, lightIndex: index })}><Trash2 /></LayerIconButton>
@@ -294,7 +302,7 @@ export function WorkspacePanels({
                               engine.dispatch({ type: "fog.selection.set", selection: { layerId: layer.id, collection, polygonIndex: index } });
                               revealInspector();
                             }}
-                            className="h-7 min-w-0 flex-1 justify-start px-1 font-mono text-[9px] tracking-wide text-violet-100/60 uppercase hover:bg-transparent aria-pressed:text-violet-100"
+                            className="max-sm:h-9 h-7 min-w-0 flex-1 justify-start px-1 font-mono text-[9px] tracking-wide text-violet-100/60 uppercase hover:bg-transparent aria-pressed:text-violet-100"
                           >
                             <span className="truncate">{polygon.name?.trim() || `${collection === "fog" ? "Fog" : collection === "clear" ? "Clear" : "Wall"} ${index + 1}`} · {polygon.vertices.length} points</span>
                           </Button>
@@ -421,7 +429,7 @@ function LayerHeader({ engine, layer, layerIndex, layerCount, selectedLayerId, o
         variant="ghost"
         aria-pressed={selected}
         onClick={() => engine.dispatch({ type: "layer.select", layerId: layer.id })}
-        className={`h-7 min-w-0 flex-1 justify-start px-1 text-[11px] font-medium hover:bg-transparent aria-pressed:text-fuchsia-100 ${layer.visible ? "text-violet-50/80" : "text-violet-100/35"} ${layer.type === "assets" ? "aria-pressed:text-violet-100" : layer.type === "effects" ? "aria-pressed:text-cyan-100" : ""}`}
+        className={`max-sm:h-9 h-7 min-w-0 flex-1 justify-start px-1 text-[11px] font-medium hover:bg-transparent aria-pressed:text-fuchsia-100 ${layer.visible ? "text-violet-50/80" : "text-violet-100/35"} ${layer.type === "assets" ? "aria-pressed:text-violet-100" : layer.type === "effects" ? "aria-pressed:text-cyan-100" : ""}`}
         title={`Select ${layer.name}`}
       >
         <span className="truncate">{layer.name}</span>
@@ -466,7 +474,7 @@ function LayerIconButton({
       title={label}
       disabled={disabled}
       onClick={onClick}
-      className="text-violet-100/50 hover:text-white [&_svg]:size-3"
+      className="max-sm:size-8 text-violet-100/50 hover:text-white [&_svg]:size-3"
     >
       {children}
     </Button>

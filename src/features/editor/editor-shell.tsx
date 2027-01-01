@@ -9,7 +9,7 @@ import { TableMenu } from "@/features/table/table-menu";
 export function EditorShell() {
   return (
     <main className="flex h-svh flex-col overflow-hidden bg-[#050713] text-white">
-        <header className="relative z-20 flex h-12 shrink-0 items-center justify-between border-b border-violet-300/12 bg-[#090817] px-3 shadow-[0_10px_30px_rgba(2,4,14,0.32)] sm:px-4">
+        <header className="relative z-20 flex h-12 shrink-0 items-center justify-between gap-2 border-b border-violet-300/12 bg-[#090817] px-3 shadow-[0_10px_30px_rgba(2,4,14,0.32)] sm:px-4">
           <div className="flex min-w-0 flex-1 items-center gap-2.5 overflow-hidden">
             <Link href="/campaigns" className="group/logo relative grid size-8 shrink-0 place-items-center" aria-label="Campaign observatory">
               <span className="absolute inset-0 rotate-12 bg-violet-500/0 blur-lg transition-colors duration-300 group-hover/logo:bg-violet-500/25" aria-hidden="true" />
@@ -35,7 +35,7 @@ export function EditorShell() {
             <SceneSelector />
           </div>
 
-          <div className="absolute left-1/2 -translate-x-1/2">
+          <div className="shrink-0 sm:absolute sm:left-1/2 sm:-translate-x-1/2">
             <DisplayedSceneControl />
           </div>
 

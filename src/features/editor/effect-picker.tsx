@@ -11,6 +11,7 @@ import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip
 import type { EffectTool } from "@/features/editor/editor-tool";
 import { EDITOR_EFFECT_DEFINITIONS } from "@/features/editor/effect-definitions";
 import { EffectIcon } from "@/features/editor/effect-icon";
+import { useMediaQuery } from "@/features/editor/use-media-query";
 
 const SEARCH_KEYWORDS: Readonly<Record<EffectTool, string>> = {
   rain: "water precipitation drops storm",
@@ -42,6 +43,7 @@ export function EffectPicker({ active, effect, label = "Effects", onSelect }: {
 }) {
   const [open, setOpen] = useState(false);
   const [query, setQuery] = useState("");
+  const compact = useMediaQuery("(max-width: 639px)");
   const queryTokens = query.trim().toLowerCase().split(/\s+/).filter(Boolean);
   const filteredOptions = queryTokens.length === 0
     ? EFFECT_OPTIONS
@@ -62,7 +64,7 @@ export function EffectPicker({ active, effect, label = "Effects", onSelect }: {
               aria-label={label}
               pressed={active}
               style={{ borderRadius: 0 }}
-              className="size-9 border border-transparent text-violet-100/60 hover:border-violet-300/20 hover:bg-violet-400/12 hover:text-white data-[state=on]:border-violet-300/50 data-[state=on]:bg-violet-500/35 data-[state=on]:text-white data-[state=on]:shadow-[inset_3px_0_0_#c4b5fd,0_0_14px_rgba(139,92,246,0.35)] data-[state=on]:[&_svg]:stroke-white data-[state=on]:[&_svg]:stroke-[2.5] data-[state=on]:[&_svg]:drop-shadow-[0_0_4px_rgba(221,214,254,0.7)]"
+              className="size-9 max-sm:size-10 border border-transparent text-violet-100/60 hover:border-violet-300/20 hover:bg-violet-400/12 hover:text-white data-[state=on]:border-violet-300/50 data-[state=on]:bg-violet-500/35 data-[state=on]:text-white data-[state=on]:shadow-[inset_3px_0_0_#c4b5fd,0_0_14px_rgba(139,92,246,0.35)] data-[state=on]:[&_svg]:stroke-white data-[state=on]:[&_svg]:stroke-[2.5] data-[state=on]:[&_svg]:drop-shadow-[0_0_4px_rgba(221,214,254,0.7)]"
             >
               <WandSparkles aria-hidden="true" />
             </Toggle>
@@ -71,10 +73,11 @@ export function EffectPicker({ active, effect, label = "Effects", onSelect }: {
         <TooltipContent side="right" className="rounded-none">{label}</TooltipContent>
       </Tooltip>
       <PopoverContent
-        side="right"
+        side={compact ? "bottom" : "right"}
         align="start"
+        sideOffset={compact ? 6 : 4}
         collisionPadding={12}
-        className="w-80 max-w-[calc(100vw-1.5rem)] gap-2 rounded-none border-violet-300/20 bg-[#100d20] p-2 text-violet-50"
+        className="max-h-[calc(var(--radix-popover-content-available-height)-0.5rem)] w-80 max-w-[calc(100vw-1.5rem)] gap-2 overflow-hidden rounded-none border-violet-300/20 bg-[#100d20] p-2 text-violet-50"
       >
         <div className="flex items-center justify-between px-1">
           <p className="font-mono text-[9px] tracking-[0.12em] text-violet-100/45 uppercase">Choose effect</p>
@@ -88,12 +91,12 @@ export function EffectPicker({ active, effect, label = "Effects", onSelect }: {
             onChange={(event) => setQuery(event.target.value)}
             placeholder="Search effects"
             aria-label="Search effects"
-            autoFocus
-            className="h-8 rounded-none border-violet-300/15 bg-black/25 pr-2 pl-8 text-xs text-violet-50 placeholder:text-violet-200/30"
+            autoFocus={!compact}
+            className="h-10 rounded-none border-violet-300/15 bg-black/25 pr-2 pl-8 text-base text-violet-50 placeholder:text-violet-200/30 sm:h-8 sm:text-xs"
           />
         </div>
         {filteredOptions.length > 0 ? (
-          <div className="grid max-h-[min(62vh,22rem)] grid-cols-4 gap-1.5 overflow-y-auto p-0.5">
+          <div className="grid max-h-[min(22rem,calc(var(--radix-popover-content-available-height)-8rem))] grid-cols-4 gap-1.5 overflow-y-auto overscroll-contain p-0.5 [scrollbar-color:rgba(167,139,250,0.35)_transparent] [scrollbar-width:thin] [&::-webkit-scrollbar]:w-1 [&::-webkit-scrollbar-track]:bg-transparent [&::-webkit-scrollbar-thumb]:bg-violet-300/25">
             {filteredOptions.map((option) => {
               const selected = active && effect === option.effect;
               return (
