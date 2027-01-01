@@ -1,8 +1,8 @@
 import { procedural_curl2 } from "./curl-noise-2d.wgsl";
 import { procedural_fbm3, procedural_gradient_noise, procedural_hash_u32 } from "./procedural-noise.wgsl";
 
-// Underwater Caustics: a fixed top-down water polygon with shimmering refracted-light
-// networks, layered depth tint, and a soft wavy shoreline.
+// Underwater Caustics: a top-down water polygon filled edge to edge with a
+// shimmering network of refracted-light cells, bright filaments, and hot nodes.
 
 struct Params {
   target_size: vec2f,
@@ -56,6 +56,14 @@ fn polygon_edge_distance(point: vec2f) -> f32 {
   return closest;
 }
 
+fn caustic_hash_cell(cell: vec2i, seed: u32, channel: u32) -> f32 {
+  let mixed = (bitcast<u32>(cell.x) * 0x9e3779b9u)
+    ^ (bitcast<u32>(cell.y) * 0x85ebca6bu)
+    ^ seed
+    ^ (channel * 0xc2b2ae35u);
+  return f32(procedural_hash_u32(mixed)) / 4294967295.0;
+}
+
 fn caustic_fbm01(point: vec2f, seed: u32, channel: u32) -> f32 {
   return clamp(0.5 + 0.85 * procedural_fbm3(point, seed, channel), 0.0, 1.0);
 }
@@ -64,12 +72,15 @@ fn caustic_grad01(point: vec2f, seed: u32, channel: u32) -> f32 {
   return clamp(0.5 + 0.78 * procedural_gradient_noise(point, seed, channel), 0.0, 1.0);
 }
 
-// Returns (distance to the nearest caustic cell boundary, per-cell random value).
-fn caustic_cell(point: vec2f, seed: u32) -> vec2f {
+// Returns (distance to nearest cell edge, distance to nearest cell corner, cell hash).
+// The corner term is the gap between the third and first nearest sites, which closes
+// to zero where three caustic cells meet and produces bright nodes.
+fn caustic_cell(point: vec2f, seed: u32) -> vec3f {
   let cell = vec2i(floor(point));
   let local = fract(point);
   var nearest = 8.0;
   var second = 8.0;
+  var third = 8.0;
   var cell_hash = 0.0;
   for (var y = -1; y <= 1; y++) {
     for (var x = -1; x <= 1; x++) {
@@ -81,36 +92,19 @@ fn caustic_cell(point: vec2f, seed: u32) -> vec2f {
       let delta = vec2f(offset) + jitter - local;
       let distance = dot(delta, delta);
       if (distance < nearest) {
+        third = second;
         second = nearest;
         nearest = distance;
         cell_hash = caustic_hash_cell(cell + offset, seed, 419u);
       } else if (distance < second) {
+        third = second;
         second = distance;
+      } else if (distance < third) {
+        third = distance;
       }
     }
   }
-  return vec2f(sqrt(second) - sqrt(nearest), cell_hash);
-}
-
-// Iterative sine-warped interference field tracing refracted-light filaments.
-// Returns (sharp filament core, broad soft glow) from the same field evaluation.
-fn caustic_wave(uv: vec2f, time: f32) -> vec2f {
-  let p = uv * 6.28318530718 - 250.0;
-  var i = p;
-  var c = 1.0;
-  let inten = 0.005;
-  for (var n = 0u; n < 4u; n = n + 1u) {
-    let t = time * (1.0 - (3.5 / f32(n + 1u)));
-    i = p + vec2f(cos(t - i.x) + sin(t + i.y), sin(t - i.y) + cos(t + i.x));
-    c += 1.0 / length(vec2f(p.x / (sin(i.x + t) / inten), p.y / (cos(i.y + t) / inten)));
-  }
-  c /= 4.0;
-  c = 1.17 - pow(c, 1.4);
-  let level = abs(c);
-  return vec2f(
-    clamp(pow(level, 8.0), 0.0, 1.0),
-    clamp(pow(level, 4.0) * 0.5, 0.0, 1.0),
-  );
+  return vec3f(sqrt(second) - sqrt(nearest), sqrt(third) - sqrt(nearest), cell_hash);
 }
 
 @fragment fn fs_main(input: VertexOutput) -> @location(0) vec4f {
@@ -125,50 +119,56 @@ fn caustic_wave(uv: vec2f, time: f32) -> vec2f {
   ) * 37.0;
   let base = input.point_grid / scale + seed_offset;
 
-  // The water stays anchored to its polygon; slow evolving warp bends the refracted
-  // light field in place without moving the pattern off the authored area.
-  let warp_domain = base * 0.24 + vec2f(phase * 0.16, -phase * 0.12);
+  // Slow evolving domain bending turns the cell web into organic wavy caustics and
+  // keeps it shimmering in place without drifting away from the authored polygon.
+  let warp_domain = base * 0.3 + vec2f(phase * 0.15, -phase * 0.11);
   let warp = vec2f(
     procedural_gradient_noise(warp_domain + vec2f(7.3, 19.1), params.seed, 17u),
     procedural_gradient_noise(warp_domain + vec2f(31.7, 5.9), params.seed, 47u),
   );
-  let churn = procedural_curl2(base * 0.3 + vec2f(3.7, 8.1), phase * 0.42, params.seed);
-  let wave_base = base * 0.7 + warp * mix(0.22, 0.55, turbulence) + churn * mix(0.08, 0.24, turbulence);
+  let churn = procedural_curl2(base * 0.85 + vec2f(3.7, 8.1), phase * 0.48, params.seed);
+  let domain = base + warp * mix(0.18, 0.5, turbulence) + churn * mix(0.08, 0.22, turbulence);
 
-  let primary = caustic_wave(wave_base, phase);
-  let secondary = caustic_wave(mat2x2f(0.622, -0.783, 0.783, 0.622) * wave_base * 1.33 + vec2f(0.41, 0.23), phase * 0.79 + 11.0);
-  let activity = caustic_fbm01(base * 0.55 + vec2f(2.9, 6.2), params.seed, 79u);
-  let ripple = caustic_grad01(base * 1.18 + churn * 0.5 + vec2f(4.1, 11.7), params.seed, 101u);
-  let core = clamp(
-    primary.x * (0.45 + 0.55 * activity)
-      + secondary.x * 0.46
-      + primary.x * secondary.x * 1.05
-      + primary.x * secondary.y * 0.4,
-    0.0,
-    1.0,
-  );
-  let halo = clamp(primary.y * (0.35 + 0.65 * activity) + secondary.y * 0.42 + primary.y * secondary.y * 0.55, 0.0, 1.0);
-  let shimmer = clamp(core * 1.25 + halo * 0.3, 0.0, 1.0);
+  let primary = caustic_cell(domain * 1.38 + vec2f(1.7, 5.3), params.seed);
+  let secondary = caustic_cell(mat2x2f(0.8, -0.6, 0.6, 0.8) * domain * 1.9 + vec2f(9.4, 2.1), params.seed ^ 0x9e3779b9u);
+  let activity = caustic_fbm01(base * 0.62 + vec2f(2.9, 6.2), params.seed, 79u);
+  let ripple = caustic_grad01(base * 1.4 + churn * 0.6 + vec2f(4.1, 11.7), params.seed, 101u);
+
+  let primary_width = 0.07 + 0.09 * primary.z;
+  let primary_line = pow(1.0 - smoothstep(0.0, primary_width, primary.x), 1.7);
+  let primary_glow = exp(-primary.x * 5.2) * 0.7 + exp(-primary.x * 2.6) * 0.16;
+  let primary_node = 1.0 - smoothstep(0.0, 0.18, primary.y);
+  let secondary_width = 0.028 + 0.038 * secondary.z;
+  let secondary_line = pow(1.0 - smoothstep(0.0, secondary_width, secondary.x), 2.2);
+  let secondary_glow = exp(-secondary.x * 9.0) * 0.18;
+  let secondary_node = 1.0 - smoothstep(0.0, 0.09, secondary.y);
+
+  let line_energy = 0.4 + 0.6 * smoothstep(0.08, 0.8, ripple);
+  let primary_energy = primary_line * (0.5 + 0.5 * activity) * line_energy;
+  let secondary_energy = secondary_line * (0.015 + 0.045 * (1.0 - activity)) * (0.5 + 0.5 * ripple);
+  let crossings = primary_line * secondary_line * 0.35;
+  let nodes = primary_node * (0.45 + 0.55 * activity) * 1.2 + secondary_node * 0.08 + crossings;
+  let glow = primary_glow * (0.5 + 0.5 * activity) + secondary_glow * (0.4 + 0.3 * (1.0 - activity));
+  let caustic = clamp(primary_energy * 1.08 + secondary_energy + nodes, 0.0, 1.0);
 
   let authored = params.color;
   let authored_max = max(max(authored.r, authored.g), authored.b);
   let tint = authored / max(authored_max, 0.001);
-  let rich = mix(authored, tint * tint * authored_max, 0.6);
-  let deep = rich * 0.09 + vec3f(0.002, 0.004, 0.006);
-  let body = rich * 0.36 + vec3f(0.006, 0.012, 0.02);
-  let glow_color = mix(rich, vec3f(1.0), 0.35);
-  let core_color = mix(rich, vec3f(1.0), 0.82);
-  let water_color = mix(deep, body, activity * 0.55 + ripple * 0.25);
-  var color = mix(water_color, glow_color, clamp(halo * intensity * 0.78, 0.0, 1.0));
-  color = mix(color, core_color, clamp(shimmer * intensity * 1.35, 0.0, 1.0));
-  color += core_color * core * core * intensity * 0.28;
+  let rich = mix(authored, tint * tint * authored_max, 0.78);
+  let deep = rich * 0.26 + vec3f(0.006, 0.014, 0.028);
+  let body = rich * 0.82 + vec3f(0.02, 0.04, 0.07);
+  let glow_color = mix(rich, vec3f(1.0), 0.5);
+  let core_color = mix(rich, vec3f(1.0), 0.9);
+  let water_color = mix(deep, body, activity * 0.5 + ripple * 0.25);
+  var color = mix(water_color, glow_color, clamp(glow * intensity * 1.1, 0.0, 1.0));
+  color = mix(color, core_color, clamp(caustic * intensity * 1.35, 0.0, 1.0));
+  color += core_color * caustic * caustic * intensity * 0.22;
 
-  // The caustic field fills the authored polygon right up to its boundary, using
-  // only a narrow edge fade for antialiasing.
+  // Fill the authored polygon right up to its boundary with a narrow antialiased edge.
   let edge_distance = polygon_edge_distance(input.point_grid);
   let water_mask = smoothstep(0.0, 0.03, edge_distance);
   color = min(color, vec3f(1.0));
 
-  let alpha = clamp(params.opacity * params.transition * water_mask * (0.17 + 0.11 * activity + shimmer * intensity * 0.68), 0.0, 1.0);
+  let alpha = clamp(params.opacity * params.transition * water_mask * (0.62 + 0.14 * activity + (glow * 0.25 + caustic * 0.4) * intensity), 0.0, 1.0);
   return vec4f(color * alpha, alpha);
 }

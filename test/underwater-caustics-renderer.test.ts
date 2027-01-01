@@ -15,13 +15,16 @@ import { renderHeadlessScene } from "../scripts/render-scene";
 
 const digest = (pixels: Uint8Array) => createHash("sha256").update(pixels).digest("hex");
 
-test("underwater caustics shader uses refracted-light waves, curl-noise, and shared noise helpers", async () => {
+test("underwater caustics shader uses a warped cell network, hot nodes, and shared noise helpers", async () => {
   const shader = (await loadSceneShaders()).underwaterCaustics.wgsl;
-  assert.match(shader, /caustic_wave/);
+  assert.match(shader, /caustic_cell/);
+  assert.match(shader, /caustic_hash_cell/);
+  assert.match(shader, /primary_node/);
   assert.match(shader, /procedural_curl2/);
   assert.match(shader, /procedural_fbm3/);
   assert.match(shader, /params\.intensity/);
   assert.match(shader, /params\.color/);
+  assert.doesNotMatch(shader, /shore_/);
   assert.doesNotMatch(shader, /\bdrift\b/);
 });
 
