@@ -18,6 +18,7 @@ export interface SceneShaders {
   readonly rain: ShaderSource;
   readonly rainContext: ShaderSource;
   readonly embers: ShaderSource;
+  readonly fireflies: ShaderSource;
   readonly cloud: ShaderSource;
   readonly acidPool: ShaderSource;
   readonly wallOfFire: ShaderSource;

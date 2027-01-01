@@ -18,6 +18,7 @@ import radianceResolve from "./shaders/radiance-resolve.wgsl";
 import rain from "./shaders/rain.wgsl";
 import rainContext from "./shaders/rain-context.wgsl";
 import embers from "./shaders/embers.wgsl";
+import fireflies from "./shaders/fireflies.wgsl";
 import cloud from "./shaders/cloud.wgsl";
 import acidPool from "./shaders/acid-pool.wgsl";
 import wallOfFire from "./shaders/wall-of-fire.wgsl";
@@ -47,6 +48,7 @@ export const browserSceneShaders = {
   rain,
   rainContext,
   embers,
+  fireflies,
   cloud,
   acidPool,
   wallOfFire,

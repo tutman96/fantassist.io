@@ -122,6 +122,7 @@ interface CloudEffectStateBase {
 export type CloudEffectState =
   | (CloudEffectStateBase & { readonly kind: "rain"; readonly density: number; readonly speed: number; readonly dropSize: number })
   | (CloudEffectStateBase & { readonly kind: "embers"; readonly density: number; readonly speed: number; readonly particleSize: number })
+  | (CloudEffectStateBase & { readonly kind: "fireflies"; readonly density: number; readonly speed: number; readonly particleSize: number })
   | (CloudEffectStateBase & { readonly kind: "cloud"; readonly coverage: number; readonly speed: number; readonly scale: number; readonly turbulence: number })
   | (CloudEffectStateBase & { readonly kind: "acid-pool"; readonly bubbles: number; readonly speed: number; readonly scale: number; readonly turbulence: number })
   | (CloudEffectStateBase & { readonly kind: "wall-of-fire"; readonly width: number; readonly intensity: number; readonly speed: number; readonly turbulence: number });
@@ -352,7 +353,7 @@ function fogLayerState(layer: V1FogLayer, index: number): CloudSceneLayerState {
 }
 
 function effectState(effect: V1Effect, layerId: string): CloudEffectState | null {
-  const base = effect.rain ?? effect.embers ?? effect.cloud ?? effect.acidPool ?? effect.wallOfFire;
+  const base = effect.rain ?? effect.embers ?? effect.fireflies ?? effect.cloud ?? effect.acidPool ?? effect.wallOfFire;
   if (!base) return null;
   const common = {
     layerId,
@@ -373,6 +374,9 @@ function effectState(effect: V1Effect, layerId: string): CloudEffectState | null
   }
   if (effect.embers) {
     return { ...common, kind: "embers", density: effect.embers.density, speed: effect.embers.speed, particleSize: effect.embers.particleSize };
+  }
+  if (effect.fireflies) {
+    return { ...common, kind: "fireflies", density: effect.fireflies.density, speed: effect.fireflies.speed, particleSize: effect.fireflies.particleSize };
   }
   if (effect.cloud) {
     return {

@@ -5,7 +5,7 @@ import type { DisplayConfiguration, TableCamera } from "@/engine/table-camera";
 import { effectPerspectiveCenter } from "@/renderer/effect-perspective";
 import type { SceneShaders } from "@/renderer/vgpu/scene-shaders";
 
-export type ParticleSceneEffect = Extract<SceneEffect, { readonly kind: "rain" | "embers" }>;
+export type ParticleSceneEffect = Extract<SceneEffect, { readonly kind: "rain" | "embers" | "fireflies" }>;
 export type CloudSceneEffect = Extract<SceneEffect, { readonly kind: "cloud" }>;
 export type AcidPoolSceneEffect = Extract<SceneEffect, { readonly kind: "acid-pool" }>;
 export type WallOfFireSceneEffect = Extract<SceneEffect, { readonly kind: "wall-of-fire" }>;
@@ -96,6 +96,22 @@ const DEFINITIONS: Readonly<Record<SceneEffect["kind"], EffectRendererDefinition
     particleLifetime: (speed) => 3.6 / Math.max(speed, 0.25),
     liveUniforms: (effect) => ({ particle_size: effect.kind === "embers" ? Math.max(effect.particleSize, 0) : 0 }),
   },
+  fireflies: {
+    family: "particle",
+    kind: "fireflies",
+    blend: "additive",
+    context: null,
+    maxParticleLifetime: 4.5 / 0.25,
+    maxDensity: 4,
+    guideColor: [0.34, 0.42, 0.12, 0.42],
+    selectedGuideColor: [0.82, 1, 0.34, 0.95],
+    drawingGuideColor: [0.9, 1, 0.45, 1],
+    handleColor: [0.78, 0.98, 0.28, 1],
+    drawingHandleColor: [0.94, 1, 0.5, 1],
+    shader: (shaders) => shaders.fireflies,
+    particleLifetime: (speed) => 4.5 / Math.max(speed, 0.25),
+    liveUniforms: (effect) => ({ particle_size: effect.kind === "fireflies" ? Math.max(effect.particleSize, 0) : 0 }),
+  },
   cloud: {
     family: "procedural-cloud",
     kind: "cloud",
@@ -137,5 +153,5 @@ export function effectRendererDefinition(effect: SceneEffect): EffectRendererDef
 }
 
 export function isParticleEffect(effect: SceneEffect): effect is ParticleSceneEffect {
-  return effect.kind === "rain" || effect.kind === "embers";
+  return effect.kind === "rain" || effect.kind === "embers" || effect.kind === "fireflies";
 }

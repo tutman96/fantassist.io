@@ -54,6 +54,22 @@ export const EDITOR_EFFECT_DEFINITIONS: Readonly<Record<EffectTool, EditorEffect
       color: { r: 255, g: 113, b: 42 }, opacity: 0.78, density: 1.6, speed: 1.2, particleSize: 0.12,
     }),
   },
+  fireflies: {
+    kind: "fireflies",
+    label: "Fireflies",
+    iconClassName: "size-3 text-lime-200/85",
+    geometry: "polygon",
+    geometryNoun: "area",
+    controls: [
+      effectControl("Emission density", 0.1, 6, 0.1, 1, " / grid² / s", (effect) => effect.kind === "fireflies" ? effect.density : 0, (effect, density) => effect.kind === "fireflies" ? { ...effect, density } : effect),
+      effectControl("Wander speed", 0.25, 4, 0.05, 2, "", (effect) => effect.kind === "fireflies" ? effect.speed : 0, (effect, speed) => effect.kind === "fireflies" ? { ...effect, speed } : effect),
+      effectControl("Glow size", 0.03, 0.5, 0.01, 2, " grid", (effect) => effect.kind === "fireflies" ? effect.particleSize : 0, (effect, particleSize) => effect.kind === "fireflies" ? { ...effect, particleSize } : effect),
+    ],
+    create: (id, seed) => ({
+      id, seed, kind: "fireflies", name: "Fireflies", visible: true, vertices: [],
+      color: { r: 224, g: 255, b: 122 }, opacity: 0.9, density: 0.35, speed: 0.9, particleSize: 0.09,
+    }),
+  },
   cloud: {
     kind: "cloud",
     label: "Cloud",
