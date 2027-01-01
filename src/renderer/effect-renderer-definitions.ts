@@ -8,6 +8,7 @@ import type { SceneShaders } from "@/renderer/vgpu/scene-shaders";
 export type ParticleSceneEffect = Extract<SceneEffect, { readonly kind: "rain" | "embers" | "fireflies" }>;
 export type CloudSceneEffect = Extract<SceneEffect, { readonly kind: "cloud" }>;
 export type AcidPoolSceneEffect = Extract<SceneEffect, { readonly kind: "acid-pool" }>;
+export type LavaPoolSceneEffect = Extract<SceneEffect, { readonly kind: "lava-pool" }>;
 export type WallOfFireSceneEffect = Extract<SceneEffect, { readonly kind: "wall-of-fire" }>;
 
 interface EffectRendererDefinitionBase {
@@ -41,13 +42,18 @@ export interface AcidPoolEffectDefinition extends EffectRendererDefinitionBase {
   readonly kind: "acid-pool";
 }
 
+export interface LavaPoolEffectDefinition extends EffectRendererDefinitionBase {
+  readonly family: "procedural-pool";
+  readonly kind: "lava-pool";
+}
+
 export interface PathEffectDefinition extends EffectRendererDefinitionBase {
   readonly family: "procedural-path";
   readonly kind: "wall-of-fire";
   glowShader(shaders: SceneShaders): ShaderSource;
 }
 
-export type EffectRendererDefinition = ParticleEffectDefinition | CloudEffectDefinition | AcidPoolEffectDefinition | PathEffectDefinition;
+export type EffectRendererDefinition = ParticleEffectDefinition | CloudEffectDefinition | AcidPoolEffectDefinition | LavaPoolEffectDefinition | PathEffectDefinition;
 
 interface ParticleEffectContextDefinition {
   readonly bytesPerParticle: number;
@@ -133,6 +139,17 @@ const DEFINITIONS: Readonly<Record<SceneEffect["kind"], EffectRendererDefinition
     handleColor: [0.38, 0.9, 0.26, 1],
     drawingHandleColor: [0.62, 1, 0.42, 1],
     shader: (shaders) => shaders.acidPool,
+  },
+  "lava-pool": {
+    family: "procedural-pool",
+    kind: "lava-pool",
+    blend: "premultiplied",
+    guideColor: [0.48, 0.16, 0.04, 0.48],
+    selectedGuideColor: [1, 0.45, 0.1, 0.95],
+    drawingGuideColor: [1, 0.62, 0.18, 1],
+    handleColor: [1, 0.38, 0.1, 1],
+    drawingHandleColor: [1, 0.72, 0.24, 1],
+    shader: (shaders) => shaders.lavaPool,
   },
   "wall-of-fire": {
     family: "procedural-path",

@@ -82,6 +82,12 @@ export function projectV1Scene(scene: V1Scene): SceneDocument {
             vertices: effect.acidPool.vertices.map((vertex) => ({ ...vertex })),
             color: { ...(effect.acidPool.color ?? { r: 255, g: 255, b: 255 }) },
           }];
+          if (effect.lavaPool) return [{
+            ...effect.lavaPool,
+            kind: "lava-pool" as const,
+            vertices: effect.lavaPool.vertices.map((vertex) => ({ ...vertex })),
+            color: { ...(effect.lavaPool.color ?? { r: 255, g: 255, b: 255 }) },
+          }];
           if (effect.wallOfFire) return [{
             ...effect.wallOfFire,
             kind: "wall-of-fire" as const,
@@ -295,6 +301,14 @@ function persistEffects(effects: readonly PersistableSceneEffect[]) {
         return { acidPool: {
           ...common,
           bubbles: effect.bubbles,
+          speed: effect.speed,
+          scale: effect.scale,
+          turbulence: effect.turbulence,
+        } };
+      case "lava-pool":
+        return { lavaPool: {
+          ...common,
+          crust: effect.crust,
           speed: effect.speed,
           scale: effect.scale,
           turbulence: effect.turbulence,

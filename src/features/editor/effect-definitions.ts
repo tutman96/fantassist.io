@@ -104,6 +104,23 @@ export const EDITOR_EFFECT_DEFINITIONS: Readonly<Record<EffectTool, EditorEffect
       color: { r: 118, g: 222, b: 74 }, opacity: 0.86, bubbles: 0.6, speed: 0.34, scale: 2.4, turbulence: 0.72,
     }),
   },
+  "lava-pool": {
+    kind: "lava-pool",
+    label: "Lava Pool",
+    iconClassName: "size-3 text-orange-300/85",
+    geometry: "polygon",
+    geometryNoun: "area",
+    controls: [
+      effectControl("Crust", 0, 100, 1, 0, "%", (effect) => effect.kind === "lava-pool" ? effect.crust * 100 : 0, (effect, crust) => effect.kind === "lava-pool" ? { ...effect, crust: crust / 100 } : effect),
+      effectControl("Flow speed", 0.02, 2.5, 0.02, 2, " grid / s", (effect) => effect.kind === "lava-pool" ? effect.speed : 0, (effect, speed) => effect.kind === "lava-pool" ? { ...effect, speed } : effect),
+      effectControl("Pool scale", 0.25, 12, 0.25, 2, " grid", (effect) => effect.kind === "lava-pool" ? effect.scale : 0, (effect, scale) => effect.kind === "lava-pool" ? { ...effect, scale } : effect),
+      effectControl("Turbulence", 0, 100, 1, 0, "%", (effect) => effect.kind === "lava-pool" ? effect.turbulence * 100 : 0, (effect, turbulence) => effect.kind === "lava-pool" ? { ...effect, turbulence: turbulence / 100 } : effect),
+    ],
+    create: (id, seed) => ({
+      id, seed, kind: "lava-pool", name: "Lava Pool", visible: true, vertices: [],
+      color: { r: 255, g: 94, b: 24 }, opacity: 0.95, crust: 0.58, speed: 0.22, scale: 2.6, turbulence: 0.65,
+    }),
+  },
   "wall-of-fire": {
     kind: "wall-of-fire",
     label: "Wall of Fire",
