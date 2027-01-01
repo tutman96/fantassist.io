@@ -700,7 +700,7 @@ function EffectRangeSlider({ display, label, max, min, minGap, onChange, onCommi
   const span = Math.max(max - min, 1);
   const lowPercent = Math.max(0, Math.min(100, ((low - min) / span) * 100));
   const highPercent = Math.max(0, Math.min(100, ((high - min) / span) * 100));
-  const inputClassName = "pointer-events-none absolute inset-0 h-3 w-full appearance-none bg-transparent [&::-moz-range-thumb]:pointer-events-auto [&::-moz-range-thumb]:size-3.5 [&::-moz-range-thumb]:appearance-none [&::-moz-range-thumb]:rounded-full [&::-moz-range-thumb]:border [&::-moz-range-thumb]:border-cyan-100 [&::-moz-range-thumb]:bg-[#100d20] [&::-moz-range-track]:h-3 [&::-moz-range-track]:bg-transparent [&::-webkit-slider-runnable-track]:h-3 [&::-webkit-slider-runnable-track]:bg-transparent [&::-webkit-slider-thumb]:pointer-events-auto [&::-webkit-slider-thumb]:size-3.5 [&::-webkit-slider-thumb]:appearance-none [&::-webkit-slider-thumb]:rounded-full [&::-webkit-slider-thumb]:border [&::-webkit-slider-thumb]:border-cyan-100 [&::-webkit-slider-thumb]:bg-[#100d20]";
+  const inputClassName = "pointer-events-none absolute inset-0 h-3 w-full cursor-ew-resize appearance-none bg-transparent [&::-moz-range-thumb]:pointer-events-auto [&::-moz-range-thumb]:size-3.5 [&::-moz-range-thumb]:appearance-none [&::-moz-range-thumb]:rounded-full [&::-moz-range-thumb]:border-0 [&::-moz-range-thumb]:bg-cyan-300 [&::-moz-range-track]:h-3 [&::-moz-range-track]:bg-transparent [&::-webkit-slider-runnable-track]:h-3 [&::-webkit-slider-runnable-track]:bg-transparent [&::-webkit-slider-thumb]:pointer-events-auto [&::-webkit-slider-thumb]:size-3.5 [&::-webkit-slider-thumb]:appearance-none [&::-webkit-slider-thumb]:rounded-full [&::-webkit-slider-thumb]:border-0 [&::-webkit-slider-thumb]:bg-cyan-300";
   const handleKey = (event: React.KeyboardEvent<HTMLInputElement>, start: boolean) => {
     if (!isRangeChangeKey(event.key)) return;
     if (start) onStart();
@@ -717,7 +717,7 @@ function EffectRangeSlider({ display, label, max, min, minGap, onChange, onCommi
           aria-label={`${label} minimum`}
           aria-valuetext={`${low} K`}
           min={min}
-          max={Math.max(min, high - minGap)}
+          max={max}
           step={step}
           value={low}
           onPointerDown={onStart}
@@ -726,14 +726,14 @@ function EffectRangeSlider({ display, label, max, min, minGap, onChange, onCommi
           onBlur={onCommit}
           onKeyDown={(event) => handleKey(event, true)}
           onKeyUp={(event) => handleKey(event, false)}
-          onChange={(event) => onChange([Math.min(Number(event.currentTarget.value), high - minGap), high])}
+          onChange={(event) => onChange([Math.max(min, Math.min(Number(event.currentTarget.value), high - minGap)), high])}
           className={inputClassName}
         />
         <input
           type="range"
           aria-label={`${label} maximum`}
           aria-valuetext={`${high} K`}
-          min={Math.min(max, low + minGap)}
+          min={min}
           max={max}
           step={step}
           value={high}
@@ -743,7 +743,7 @@ function EffectRangeSlider({ display, label, max, min, minGap, onChange, onCommi
           onBlur={onCommit}
           onKeyDown={(event) => handleKey(event, true)}
           onKeyUp={(event) => handleKey(event, false)}
-          onChange={(event) => onChange([low, Math.max(Number(event.currentTarget.value), low + minGap)])}
+          onChange={(event) => onChange([low, Math.min(max, Math.max(Number(event.currentTarget.value), low + minGap))])}
           className={inputClassName}
         />
       </div>
