@@ -242,6 +242,10 @@ export function createSceneExecutor(
   let renderSize = { width: size[0], height: size[1] };
   let projection = compileProjection(view, renderSize);
   const spatialParams = () => projectionUniforms(projection);
+  const spatialParamsWithCssScale = () => ({
+    ...spatialParams(),
+    target_pixels_per_css_pixel: projection.targetPixelsPerCssPixel,
+  });
   const radianceSpatialParams = () => projectionUniforms(compileProjection(
     { kind: "output", table: view.table, display: view.display },
     { width: radiance.field[0], height: radiance.field[1] }
@@ -359,6 +363,7 @@ export function createSceneExecutor(
       sourceSnapshot.scene.assets.forEach((asset, index) => {
         const upload = uploads[index] ?? createFallbackImageUpload();
         const texture = gpu.device.createTexture({
+          kind: "2d",
           size: [upload.width, upload.height],
           format: "rgba8unorm-srgb",
           usage: ["copy_dst", "texture_binding", "render_attachment"],
@@ -473,7 +478,7 @@ export function createSceneExecutor(
         shader: shaders.fogHandle,
         geometry: handleGeometry,
         label: `fog-handles:${layer.id}`,
-        set: { params: { ...spatialParams(), color: selection?.collection === "fog" ? [0.82, 0.2, 0.95, 1] : selection?.collection === "clear" ? [0.12, 0.68, 1, 1] : [1.0, 0.58, 0.12, 1] } },
+        set: { params: { ...spatialParamsWithCssScale(), color: selection?.collection === "fog" ? [0.82, 0.2, 0.95, 1] : selection?.collection === "clear" ? [0.12, 0.68, 1, 1] : [1.0, 0.58, 0.12, 1] } },
       }) : undefined;
       const segmentData = wallSegmentVertices(layer.obstructionPolygons);
       const wallStorage = storage(gpu, Math.max(16, segmentData.byteLength)) as StorageBuffer & { destroy(): void };
@@ -494,7 +499,7 @@ export function createSceneExecutor(
         set: {
           segments: wallStorage,
           params: {
-            ...spatialParams(),
+            ...spatialParamsWithCssScale(),
             light_position: [light.position.x, light.position.y],
             bright_distance: light.brightLightDistance,
             dim_distance: light.dimLightDistance,
@@ -509,7 +514,7 @@ export function createSceneExecutor(
         label: `light-guide:${layer.id}:${index}`,
         blend: "premultiplied",
         set: { params: {
-          ...spatialParams(),
+          ...spatialParamsWithCssScale(),
           position: [light.position.x, light.position.y],
           bright_distance: light.brightLightDistance,
           dim_distance: light.dimLightDistance,
@@ -624,7 +629,7 @@ export function createSceneExecutor(
         geometry: handleGeometry,
         blend: "premultiplied" as const,
         label: `${sceneEffect.kind}-handles:${sceneEffect.id}`,
-        set: { params: { ...spatialParams(), color: definition.handleColor } },
+        set: { params: { ...spatialParamsWithCssScale(), color: definition.handleColor } },
       }) : undefined,
     };
     if (definition.family === "procedural-path") {
@@ -837,7 +842,7 @@ export function createSceneExecutor(
     set: {
       scene: sceneA,
       texture_sampler: linearSampler,
-      params: { ...spatialParams(), show_editor: plan.showEditorGrid ? 1 : 0, show_grid: gridVisible ? 1 : 0, ...selectionParams() },
+      params: { ...spatialParamsWithCssScale(), show_editor: plan.showEditorGrid ? 1 : 0, show_grid: gridVisible ? 1 : 0, ...selectionParams() },
     },
   });
   const present = effect(gpu, shaders.present, {
@@ -1145,13 +1150,13 @@ export function createSceneExecutor(
         const handleSelection = snapshot.selectedFogPolygon;
         entry.handles?.set({
           params: {
-            ...spatialParams(),
+            ...spatialParamsWithCssScale(),
             color: handleSelection?.collection === "fog" ? [0.82, 0.2, 0.95, 1] : handleSelection?.collection === "clear" ? [0.12, 0.68, 1, 1] : [1.0, 0.58, 0.12, 1],
           },
         });
         layer.lightSources.forEach((light, index) => {
           entry.lightEffects[index]?.set({ params: {
-            ...spatialParams(),
+            ...spatialParamsWithCssScale(),
             light_position: [light.position.x, light.position.y],
             bright_distance: light.brightLightDistance,
             dim_distance: light.dimLightDistance,
@@ -1160,7 +1165,7 @@ export function createSceneExecutor(
             energy: light.color.a / 255,
           } });
           entry.lightGuides[index]?.set({ params: {
-            ...spatialParams(),
+            ...spatialParamsWithCssScale(),
             position: [light.position.x, light.position.y],
             bright_distance: light.brightLightDistance,
             dim_distance: light.dimLightDistance,
@@ -1173,7 +1178,7 @@ export function createSceneExecutor(
       let activeScene: Target = sceneA;
       let alternateScene: Target = sceneB;
       composite.set({
-        params: { ...spatialParams(), show_editor: plan.showEditorGrid ? 1 : 0, show_grid: gridVisible ? 1 : 0, ...selectionParams() },
+        params: { ...spatialParamsWithCssScale(), show_editor: plan.showEditorGrid ? 1 : 0, show_grid: gridVisible ? 1 : 0, ...selectionParams() },
       });
       const currentOperations = new Map(compileSceneLayerOperations(snapshot.scene).map((operation) => [operation.layerId, operation]));
       const operations: SceneLayerOperation[] = [];
@@ -1350,7 +1355,7 @@ export function createSceneExecutor(
               const lastVertex = transition.effect.vertices.at(-1);
               const drawing = Boolean(snapshot.effectDrawingActive && cursor && lastVertex && cursor.x === lastVertex.x && cursor.y === lastVertex.y);
               entry.guide?.set({ params: { ...spatialParams(), color: drawing ? entry.definition.drawingGuideColor : selected ? entry.definition.selectedGuideColor : entry.definition.guideColor } });
-              entry.handles?.set({ params: { ...spatialParams(), color: drawing ? entry.definition.drawingHandleColor : entry.definition.handleColor } });
+              entry.handles?.set({ params: { ...spatialParamsWithCssScale(), color: drawing ? entry.definition.drawingHandleColor : entry.definition.handleColor } });
               if (entry.guide) pass.draw(entry.guide);
               if ((selected || drawing) && entry.handles) pass.draw(entry.handles);
             }

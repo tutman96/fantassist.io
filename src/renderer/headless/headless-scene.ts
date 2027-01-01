@@ -102,7 +102,7 @@ export async function renderHeadlessScene(options: HeadlessRenderOptions): Promi
     const percentile = (value: number) =>
       sortedSamples[Math.max(Math.ceil(sortedSamples.length * value) - 1, 0)];
     const readbackStart = performance.now();
-    const pixels = await output.read();
+    const pixels = await output.color.read({ mipLevel: 0, region: "all" });
     const readback = performance.now() - readbackStart;
     return {
       pixels,

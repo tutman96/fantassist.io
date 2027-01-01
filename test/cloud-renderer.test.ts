@@ -16,7 +16,7 @@ import { renderHeadlessScene } from "../scripts/render-scene";
 const digest = (pixels: Uint8Array) => createHash("sha256").update(pixels).digest("hex");
 
 test("cloud shader uses the shared low-cost warped value-noise generator", async () => {
-  const shader = (await loadSceneShaders()).cloud as string;
+  const shader = (await loadSceneShaders()).cloud.wgsl;
   assert.match(shader, /procedural_value_fbm3/);
   assert.match(shader, /procedural_value_noise/);
   assert.match(shader, /warp_domain/);
@@ -132,16 +132,16 @@ test("procedural clouds update live parameters and fade resources in and out", {
     );
     await executor.prewarm();
     await executor.render(0);
-    const baseline = await destination.read();
+    const baseline = await destination.color.read({ mipLevel: 0, region: "all" });
     assert.equal(engine.dispatch({ type: "effect.insert", layerId: cloudLayer.id, effect: cloud }).ok, true);
     await executor.replaceEffects(engine.getSnapshot());
     executor.setSnapshot(engine.getSnapshot());
     await executor.render(0);
-    assert.equal(digest(await destination.read()), digest(baseline));
+    assert.equal(digest(await destination.color.read({ mipLevel: 0, region: "all" })), digest(baseline));
     await executor.render(0.12);
-    const entering = await destination.read();
+    const entering = await destination.color.read({ mipLevel: 0, region: "all" });
     await executor.render(0.24);
-    const full = await destination.read();
+    const full = await destination.color.read({ mipLevel: 0, region: "all" });
     assert.notEqual(digest(entering), digest(baseline));
     assert.notEqual(digest(full), digest(entering));
     assert.equal(executor.effectResourceCount, 1);
@@ -151,7 +151,7 @@ test("procedural clouds update live parameters and fade resources in and out", {
     assert.equal(engine.dispatch({ type: "effect.update", layerId: cloudLayer.id, effectId: cloud.id, effect: changed }).ok, true);
     executor.setSnapshot(engine.getSnapshot());
     await executor.render(0.24);
-    assert.notEqual(digest(await destination.read()), digest(full));
+    assert.notEqual(digest(await destination.color.read({ mipLevel: 0, region: "all" })), digest(full));
 
     assert.equal(engine.dispatch({ type: "effect.update", layerId: cloudLayer.id, effectId: cloud.id, effect: { ...changed, visible: false } }).ok, true);
     await executor.replaceEffects(engine.getSnapshot());

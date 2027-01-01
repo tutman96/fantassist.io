@@ -1,3 +1,4 @@
+import { wgslTurbopackRule } from "@vgpu/wgsl/next";
 import type { NextConfig } from "next";
 
 const nextConfig: NextConfig = {
@@ -14,10 +15,7 @@ const nextConfig: NextConfig = {
   turbopack: {
     root: process.cwd(),
     rules: {
-      "*.wgsl": {
-        loaders: ["@vgpu/wgsl/loader-webpack"],
-        as: "*.js",
-      },
+      "*.wgsl": wgslTurbopackRule(),
     },
   },
   webpack(config) {

@@ -103,7 +103,7 @@ test("persistent executor ramps rain emission, preserves live particles on stop,
     );
     await executor.prewarm();
     await executor.render(0);
-    const baseline = await destination.read();
+    const baseline = await destination.color.read({ mipLevel: 0, region: "all" });
     assert.equal(visiblePixels(baseline), 0);
     assert.equal(executor.effectResourceCount, 0);
     assert.equal(executor.hasAnimationDemand(), false);
@@ -112,13 +112,13 @@ test("persistent executor ramps rain emission, preserves live particles on stop,
     await executor.replaceEffects(engine.getSnapshot());
     executor.setSnapshot(engine.getSnapshot());
     await executor.render(0);
-    assert.equal(visiblePixels(await destination.read()), 0, "an inserted emitter starts empty");
+    assert.equal(visiblePixels(await destination.color.read({ mipLevel: 0, region: "all" })), 0, "an inserted emitter starts empty");
 
     const rampDigests = new Set<string>();
     let establishedPixels = 0;
     for (const time of [0.08, 0.16, 0.24, 0.32]) {
       await executor.render(time);
-      const pixels = await destination.read();
+      const pixels = await destination.color.read({ mipLevel: 0, region: "all" });
       rampDigests.add(digest(pixels));
       establishedPixels = Math.max(establishedPixels, visiblePixels(pixels));
       assert.equal(executor.hasAnimationDemand(), true);
@@ -151,12 +151,12 @@ test("persistent executor ramps rain emission, preserves live particles on stop,
     assert.equal(stopped.targetRate, 0);
     assert.equal(stopped.currentRate, 0);
     assert.ok(stopped.liveParticles > 0, "emitted particles survive after emission reaches zero");
-    assert.ok(visiblePixels(await destination.read()) > 0, "draining particles remain visible after stop");
+    assert.ok(visiblePixels(await destination.color.read({ mipLevel: 0, region: "all" })) > 0, "draining particles remain visible after stop");
     assert.equal(executor.hasAnimationDemand(), true);
     assert.equal(executor.effectResourceCount, 1);
 
     await executor.render(2.2);
-    const drained = await destination.read();
+    const drained = await destination.color.read({ mipLevel: 0, region: "all" });
     assert.equal(visiblePixels(drained), 0);
     assert.equal(digest(drained), digest(baseline));
     assert.equal((await executor.effectEmissionDiagnostics()).length, 0);
@@ -208,7 +208,7 @@ test("persistent editor executor renders unselected rain beyond overlay baseline
     executor.setGridVisible(false);
     await executor.prewarm();
     await executor.render(0);
-    const baseline = await destination.read();
+    const baseline = await destination.color.read({ mipLevel: 0, region: "all" });
 
     assert.equal(engine.dispatch({ type: "effect.insert", layerId, effect: rain }).ok, true);
     engine.dispatch({ type: "effect.selection.set", selection: null });
@@ -242,7 +242,7 @@ test("persistent editor executor renders unselected rain beyond overlay baseline
     let strongest = { count: 0, bins: 0 };
     for (const time of [0.08, 0.16, 0.24, 0.32, 0.4]) {
       await executor.render(time);
-      const pixels = await destination.read();
+      const pixels = await destination.color.read({ mipLevel: 0, region: "all" });
       digests.add(digest(pixels));
       const coverage = changedInteriorPixels(pixels);
       if (coverage.count > strongest.count) strongest = coverage;
@@ -265,10 +265,10 @@ test("persistent editor executor renders unselected rain beyond overlay baseline
     assert.equal(stopped.currentRate, 0);
     assert.equal(stopped.targetRate, 0);
     assert.ok(stopped.liveParticles > 0);
-    assert.ok(changedInteriorPixels(await destination.read()).count > 0);
+    assert.ok(changedInteriorPixels(await destination.color.read({ mipLevel: 0, region: "all" })).count > 0);
 
     await executor.render(2.2);
-    const drained = await destination.read();
+    const drained = await destination.color.read({ mipLevel: 0, region: "all" });
     assert.equal(digest(drained), digest(baseline));
     assert.equal(executor.effectResourceCount, 0);
     assert.equal(executor.hasAnimationDemand(), false);
@@ -319,7 +319,7 @@ test("persistent editor executor keeps unselected rain visible after DPR 2 downs
     executor.setGridVisible(false);
     await executor.prewarm();
     await executor.render(0);
-    const baseline = await destination.read();
+    const baseline = await destination.color.read({ mipLevel: 0, region: "all" });
 
     assert.equal(engine.dispatch({ type: "effect.insert", layerId, effect: rain }).ok, true);
     engine.dispatch({ type: "effect.selection.set", selection: null });
@@ -332,7 +332,7 @@ test("persistent editor executor keeps unselected rain visible after DPR 2 downs
     const digests = new Set<string>();
     for (const time of [0.08, 0.16, 0.24, 0.32, 0.4]) {
       await executor.render(time);
-      const pixels = await destination.read();
+      const pixels = await destination.color.read({ mipLevel: 0, region: "all" });
       digests.add(digest(pixels));
       let count = 0;
       const bins = new Set<string>();
@@ -407,7 +407,7 @@ test("persistent renderer emitter preserves live rain while density ramps up and
     );
     await executor.prewarm();
     await executor.render(0);
-    const initialPixels = await destination.read();
+    const initialPixels = await destination.color.read({ mipLevel: 0, region: "all" });
     const initial = (await executor.effectEmissionDiagnostics())[0];
     assert.ok(initial.liveParticles > 0);
     assert.ok(visiblePixels(initialPixels) > 0);
@@ -425,7 +425,7 @@ test("persistent renderer emitter preserves live rain while density ramps up and
     assert.ok(increasing.targetRate > increasing.currentRate);
     assert.ok(increasing.emissionSequence >= initial.emissionSequence);
     assert.ok(increasing.liveParticles > 0);
-    assert.ok(visiblePixels(await destination.read()) > 0);
+    assert.ok(visiblePixels(await destination.color.read({ mipLevel: 0, region: "all" })) > 0);
     await executor.render(0.24);
     const increased = (await executor.effectEmissionDiagnostics())[0];
     assert.ok(Math.abs(increased.currentRate - increased.targetRate) < 0.01);
@@ -444,7 +444,7 @@ test("persistent renderer emitter preserves live rain while density ramps up and
     assert.ok(decreasing.targetRate > 0);
     assert.ok(decreasing.emissionSequence >= increased.emissionSequence);
     assert.ok(decreasing.liveParticles > 0);
-    assert.ok(visiblePixels(await destination.read()) > 0);
+    assert.ok(visiblePixels(await destination.color.read({ mipLevel: 0, region: "all" })) > 0);
     await executor.render(0.48);
     const decreased = (await executor.effectEmissionDiagnostics())[0];
     assert.ok(Math.abs(decreased.currentRate - decreased.targetRate) < 0.01);
@@ -459,7 +459,7 @@ test("persistent renderer emitter preserves live rain while density ramps up and
     assert.equal(updated.capacity, capacity);
     assert.ok(updated.emissionSequence >= decreased.emissionSequence);
     assert.ok(updated.liveParticles > 0);
-    assert.ok(visiblePixels(await destination.read()) > 0);
+    assert.ok(visiblePixels(await destination.color.read({ mipLevel: 0, region: "all" })) > 0);
 
     const retimeAt = 0.56;
     const phasesBeforeRetime = new Map(updated.liveParticleRecords.map((particle) => [
@@ -486,7 +486,7 @@ test("persistent renderer emitter preserves live rain while density ramps up and
     }
     assert.ok(slowed.emissionSequence >= updated.emissionSequence);
     assert.ok(slowed.liveParticles > 0);
-    assert.ok(visiblePixels(await destination.read()) > 0);
+    assert.ok(visiblePixels(await destination.color.read({ mipLevel: 0, region: "all" })) > 0);
     assert.equal(engine.commitPreview(slowToken).ok, true);
 
     const fast = { ...slow, speed: 20 };
@@ -502,7 +502,7 @@ test("persistent renderer emitter preserves live rain while density ramps up and
     assert.ok(accelerated.liveParticleLifetimes.every((lifetime) => Math.abs(lifetime - fastLifetime) < 0.001), "acceleration retimes all live and future particles");
     assert.ok(accelerated.emissionSequence >= slowed.emissionSequence);
     assert.ok(accelerated.liveParticles > 0);
-    assert.ok(visiblePixels(await destination.read()) > 0);
+    assert.ok(visiblePixels(await destination.color.read({ mipLevel: 0, region: "all" })) > 0);
     assert.equal(engine.commitPreview(fastToken).ok, true);
   } finally {
     engine.dispose();
@@ -645,7 +645,7 @@ test("scene switch hard-resets live rain before the first empty-scene frame", { 
     );
     await executor.prewarm();
     await executor.render(0);
-    assert.ok(visiblePixels(await destination.read()) > 0);
+    assert.ok(visiblePixels(await destination.color.read({ mipLevel: 0, region: "all" })) > 0);
     assert.ok((await executor.effectEmissionDiagnostics()).some((entry) => entry.liveParticles > 0));
 
     const nextSnapshot = engineB.getSnapshot();
@@ -656,7 +656,7 @@ test("scene switch hard-resets live rain before the first empty-scene frame", { 
     assert.deepEqual(await executor.effectEmissionDiagnostics(), []);
     assert.equal(executor.hasAnimationDemand(), false);
     await executor.render(0.2);
-    assert.equal(visiblePixels(await destination.read()), 0, "old scene particles must not reach the first new-scene frame");
+    assert.equal(visiblePixels(await destination.color.read({ mipLevel: 0, region: "all" })), 0, "old scene particles must not reach the first new-scene frame");
   } finally {
     engineA.dispose();
     engineB.dispose();
@@ -724,7 +724,7 @@ test("scene switch renders only the new scene effect order and matches a fresh e
       );
       await executor.prewarm();
       await executor.render(0.5);
-      return { pixels: await destination.read(), ids: (await executor.effectEmissionDiagnostics(0.5)).map((entry) => entry.effectId) };
+      return { pixels: await destination.color.read({ mipLevel: 0, region: "all" }), ids: (await executor.effectEmissionDiagnostics(0.5)).map((entry) => entry.effectId) };
     } finally {
       engine.dispose();
       gpu.dispose();
@@ -751,7 +751,7 @@ test("scene switch renders only the new scene effect order and matches a fresh e
     assert.deepEqual(diagnostics.map((entry) => entry.effectId), ["rain/b-first", "rain/b-second"]);
     assert.deepEqual(diagnostics.map((entry) => entry.effectId), fresh.ids);
     assert.equal(diagnostics.some((entry) => entry.effectId === "rain/a"), false);
-    assert.equal(digest(await destination.read()), digest(fresh.pixels), "switched B frame should equal a fresh B executor frame");
+    assert.equal(digest(await destination.color.read({ mipLevel: 0, region: "all" })), digest(fresh.pixels), "switched B frame should equal a fresh B executor frame");
   } finally {
     engineA.dispose();
     engineB.dispose();

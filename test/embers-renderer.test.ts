@@ -153,7 +153,7 @@ test("embers update live uniforms, reactivate while draining, and retire without
     );
     await executor.prewarm();
     await executor.render(0);
-    const initial = await destination.read();
+    const initial = await destination.color.read({ mipLevel: 0, region: "all" });
     const layer = engine.getSnapshot().scene.layers[0];
     assert.equal(layer.type, "effects");
     const embers = layer.effects[0];
@@ -163,7 +163,7 @@ test("embers update live uniforms, reactivate while draining, and retire without
     assert.equal(engine.dispatch({ type: "effect.update", layerId: layer.id, effectId: embers.id, effect: restyled }).ok, true);
     executor.setSnapshot(engine.getSnapshot());
     await executor.render(0);
-    assert.notEqual(digest(await destination.read()), digest(initial), "live-only uniforms should update without replacing resources");
+    assert.notEqual(digest(await destination.color.read({ mipLevel: 0, region: "all" })), digest(initial), "live-only uniforms should update without replacing resources");
 
     const hidden = { ...restyled, visible: false };
     assert.equal(engine.dispatch({ type: "effect.update", layerId: layer.id, effectId: embers.id, effect: hidden }).ok, true);

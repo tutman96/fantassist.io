@@ -1,5 +1,6 @@
 import { resolve } from "node:path";
 
+import { prepareShader } from "@vgpu/wgsl/prepare";
 import { resolveShader } from "@vgpu/wgsl/runtime";
 
 import type { SceneShaders } from "../src/renderer/vgpu/scene-shaders";
@@ -8,7 +9,7 @@ export async function loadSceneShaders(): Promise<SceneShaders> {
   const shaderDirectory = resolve("src/renderer/vgpu/shaders");
   const particleShaderDirectory = resolve("src/renderer/particles/wgsl");
   const load = async (directory: string, name: string) =>
-    (await resolveShader({ entry: resolve(directory, name), validate: "off" })).wgsl;
+    prepareShader(await resolveShader({ entry: resolve(directory, name), validate: "off" }));
   const loadScene = (name: string) => load(shaderDirectory, name);
   const loadParticle = (name: string) => load(particleShaderDirectory, name);
   const [assets, fogMask, fogComposite, fogFeather, fogGuide, fogHandle, lightAccumulation, lightGuide, composite, present, radianceCascade, radianceResolve, rain, rainContext, embers, cloud, wallOfFire, wallOfFireGlow, sceneCopy, particleStateUpdate, particleSpawn, particleSteadyStateUpdate, particleSteadyStateFill, particleRetimeLifetime] =

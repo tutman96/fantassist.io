@@ -115,6 +115,5 @@ export function projectionUniforms(projection: CompiledProjection) {
     table_min: [projection.tableMinGrid.x, projection.tableMinGrid.y] as const,
     table_max: [projection.tableMaxGrid.x, projection.tableMaxGrid.y] as const,
     pixels_per_grid: projection.pixelsPerGrid,
-    target_pixels_per_css_pixel: projection.targetPixelsPerCssPixel,
   };
 }

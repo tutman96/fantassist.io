@@ -97,7 +97,7 @@ async function renderThumbnail(request: SceneThumbnailRequest): Promise<SceneThu
   }
 
   await executor.render(0);
-  const pixels = await destination.read();
+  const pixels = await destination.color.read({ mipLevel: 0, region: "all" });
   encodingCanvas ??= new OffscreenCanvas(WIDTH, HEIGHT);
   const context = encodingCanvas.getContext("2d");
   if (!context) throw new Error("Thumbnail image encoding is unavailable");

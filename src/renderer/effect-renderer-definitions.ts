@@ -17,7 +17,7 @@ interface EffectRendererDefinitionBase {
   readonly drawingGuideColor: readonly [number, number, number, number];
   readonly handleColor: readonly [number, number, number, number];
   readonly drawingHandleColor: readonly [number, number, number, number];
-  shader(shaders: SceneShaders): string | ShaderSource;
+  shader(shaders: SceneShaders): ShaderSource;
 }
 
 export interface ParticleEffectDefinition extends EffectRendererDefinitionBase {
@@ -38,14 +38,14 @@ export interface CloudEffectDefinition extends EffectRendererDefinitionBase {
 export interface PathEffectDefinition extends EffectRendererDefinitionBase {
   readonly family: "procedural-path";
   readonly kind: "wall-of-fire";
-  glowShader(shaders: SceneShaders): string | ShaderSource;
+  glowShader(shaders: SceneShaders): ShaderSource;
 }
 
 export type EffectRendererDefinition = ParticleEffectDefinition | CloudEffectDefinition | PathEffectDefinition;
 
 interface ParticleEffectContextDefinition {
   readonly bytesPerParticle: number;
-  shader(shaders: SceneShaders): string | ShaderSource;
+  shader(shaders: SceneShaders): ShaderSource;
   params(table: TableCamera, display: DisplayConfiguration, capacity: number): Readonly<Record<string, number | readonly number[]>>;
 }
 

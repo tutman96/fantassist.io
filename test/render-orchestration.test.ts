@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 
+import { prepareShader } from "@vgpu/wgsl/prepare";
 import { getMockGPUDeviceInstrumentation, init, target } from "vgpu/mock";
 import type { Gpu, Texture } from "vgpu";
 import type { MediaTextureUpload } from "../src/renderer/image-texture";
@@ -14,12 +15,12 @@ import { SAMPLE_ASSET_ID, createSampleSceneDocument, freezeSceneDocument } from 
 import { DEFAULT_DISPLAY, DEFAULT_TABLE_CAMERA } from "../src/engine/table-camera";
 import { loadSceneShaders } from "../scripts/load-scene-shaders";
 
-const cosmicTestShader = `
+const cosmicTestShader = prepareShader(`
 struct Params { target_size: vec2f, time: f32, intensity: f32 }
 @group(0) @binding(0) var<uniform> params: Params;
 @fragment fn fs_main(@location(0) uv: vec2f) -> @location(0) vec4f {
   return vec4f(uv, fract(params.time) * params.intensity, 1.0);
-}`;
+}`);
 
 test("browser effect resource key includes scene identity for identical and empty effects", () => {
   const base = createSampleSceneDocument();

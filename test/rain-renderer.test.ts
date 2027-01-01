@@ -174,7 +174,7 @@ async function renderPersistentOutput(scene: ReturnType<typeof topDownRainScene>
     const frames: Uint8Array[] = [];
     for (const time of times) {
       await executor.render(time);
-      frames.push(await destination.read());
+      frames.push(await destination.color.read({ mipLevel: 0, region: "all" }));
     }
     return frames;
   } finally {
@@ -354,8 +354,8 @@ test("stored fall speed controls connected motion-blur length", { timeout: 60_00
 
 test("rain shader keeps the requested travel, smear, radial, and variation calibrations", async () => {
   const shaders = await loadSceneShaders();
-  const shader = shaders.rain as string;
-  const contextShader = shaders.rainContext as string;
+  const shader = shaders.rain.wgsl;
+  const contextShader = shaders.rainContext.wgsl;
   assert.match(shader, /radial_distance \* 0\.12 \* perspective_random/);
   assert.match(shader, /0\.035 \+ speed_blur \* 0\.135 \+ radial_distance \* speed_blur \* 0\.0035/);
   assert.match(shader, /smoothstep\(0\.0, 6\.0, radial_distance\)/);
@@ -644,7 +644,7 @@ test("editor zoom scales pixel footprint while preserving grid-space shape and p
       await executor.render(0);
       const projection = compileProjection(view, { width: size[0], height: size[1] });
       return {
-        pixels: await destination.read(),
+        pixels: await destination.color.read({ mipLevel: 0, region: "all" }),
         projection,
         diagnostics: await executor.effectEmissionDiagnostics(),
       };
@@ -700,7 +700,7 @@ test("independent event streams stay populated and do not repeat after a nominal
     const quadrantHistory: number[][] = [];
     for (const time of times) {
       await executor.render(time);
-      const pixels = await destination.read();
+      const pixels = await destination.color.read({ mipLevel: 0, region: "all" });
       hashes.add(digest(pixels));
       const quadrants = [0, 0, 0, 0];
       let minX: number = size[0];
@@ -776,7 +776,7 @@ test("one drop generation fades from zero through authored peak and back to zero
     let peakFrame: Uint8Array<ArrayBufferLike> = new Uint8Array();
     for (let sample = 0; sample <= 100; sample++) {
       await executor.render(sample * 0.03);
-      const pixels = await destination.read();
+      const pixels = await destination.color.read({ mipLevel: 0, region: "all" });
       let total = 0;
       let weightedX = 0;
       let weightedY = 0;
@@ -868,16 +868,16 @@ test("editor rain guides strengthen on selection while output omits all guides",
     await Promise.all([editor.prewarm(), output.prewarm()]);
     await editor.render(1);
     await output.render(1);
-    const ordinaryEditor = await editorTarget.read();
-    const ordinaryOutput = await outputTarget.read();
+    const ordinaryEditor = await editorTarget.color.read({ mipLevel: 0, region: "all" });
+    const ordinaryOutput = await outputTarget.color.read({ mipLevel: 0, region: "all" });
 
     engine.dispatch({ type: "effect.selection.set", selection: { layerId: "weather", effectId: "rain" } });
     editor.setSnapshot(engine.getSnapshot());
     output.setSnapshot(engine.getSnapshot());
     await editor.render(1);
     await output.render(1);
-    const selectedEditor = await editorTarget.read();
-    const selectedOutput = await outputTarget.read();
+    const selectedEditor = await editorTarget.color.read({ mipLevel: 0, region: "all" });
+    const selectedOutput = await outputTarget.color.read({ mipLevel: 0, region: "all" });
     assert.notEqual(digest(ordinaryEditor), digest(selectedEditor));
     assert.equal(digest(ordinaryOutput), digest(selectedOutput));
 
@@ -888,7 +888,7 @@ test("editor rain guides strengthen on selection while output omits all guides",
     await editor.replaceEffects(engine.getSnapshot());
     editor.setSnapshot(engine.getSnapshot());
     await editor.render(1);
-    const drawingEditor = await editorTarget.read();
+    const drawingEditor = await editorTarget.color.read({ mipLevel: 0, region: "all" });
     assert.notEqual(digest(selectedEditor), digest(drawingEditor));
   } finally {
     editorGpu.dispose();

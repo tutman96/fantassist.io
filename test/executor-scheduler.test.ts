@@ -308,7 +308,7 @@ test("vgpu rain executor tolerates coalesced resize, view, table, effect, and re
     scheduler.requestRender(1);
     await scheduler.settled();
     await gpu.settled();
-    const pixels = await destination.read();
+    const pixels = await destination.color.read({ mipLevel: 0, region: "all" });
     assert.deepEqual(destination.size, finalSize);
     assert.ok(pixels.some((value, index) => index % 4 !== 3 && value > 3), "final resized frame should contain rain pixels");
     assert.equal(errors.length, 0, `unexpected GPU/scheduler errors: ${errors}`);
@@ -319,7 +319,7 @@ test("vgpu rain executor tolerates coalesced resize, view, table, effect, and re
     await scheduler.settled();
     await gpu.settled();
     assert.deepEqual(destination.size, [362, 222]);
-    assert.ok((await destination.read()).some((value, index) => index % 4 !== 3 && value > 3));
+    assert.ok((await destination.color.read({ mipLevel: 0, region: "all" })).some((value, index) => index % 4 !== 3 && value > 3));
     assert.equal(errors.length, 0, `stale-time resize should not reach the emitter: ${errors}`);
     scheduler.dispose();
   } finally {

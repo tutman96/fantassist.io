@@ -9,7 +9,7 @@ export interface CosmicExecutor {
 export function createCosmicExecutor(
   gpu: Gpu,
   destination: Target,
-  shader: string | ShaderSource
+  shader: ShaderSource
 ): CosmicExecutor {
   const drawable = effect(gpu, shader, {
     label: "campaign-cosmos",

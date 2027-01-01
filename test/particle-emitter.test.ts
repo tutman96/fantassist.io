@@ -3,6 +3,7 @@ import { createHash } from "node:crypto";
 import { resolve } from "node:path";
 import test from "node:test";
 
+import { prepareShader } from "@vgpu/wgsl/prepare";
 import { resolveShader } from "@vgpu/wgsl/runtime";
 import { draw, frame, init, target } from "vgpu/node";
 import type { Gpu } from "vgpu";
@@ -453,21 +454,21 @@ test("consumer draw reads compute storage by instance index and animates pixels"
     emitter.advance(1);
     const diagnostic = await emitter.readDiagnostics(1);
     assert.equal(new Set(diagnostic.particles.map((particle) => particle.spawnTime)).size, 12);
-    const source = (await resolveShader({ entry: resolve("test/fixtures/particle-consumer.wgsl"), validate: "require" })).wgsl;
+    const source = prepareShader(await resolveShader({ entry: resolve("test/fixtures/particle-consumer.wgsl"), validate: "require" }));
     const destination = target(gpu, { size: [48, 48], format: "rgba8unorm", label: "particle-consumer" });
     const consumer = draw(gpu, {
       shader: source,
       vertices: 6,
       instances: emitter.capacity,
-      set: { particles: emitter.particleStorage, params: { time: 1 } },
+      set: { particles: emitter.particleStorage, params: { time: 1, _padding: [0, 0, 0] } },
     });
     frame(gpu, (current) => current.pass(destination, consumer));
-    const first = await destination.read();
+    const first = await destination.color.read({ mipLevel: 0, region: "all" });
     const firstIntensities = new Set(Array.from(first).filter((value, index) => index % 4 === 2 && value > 0));
     assert.ok(firstIntensities.size > 2, `expected asynchronous alpha levels, got ${[...firstIntensities]}`);
     consumer.set({ params: { time: 1.2 } });
     frame(gpu, (current) => current.pass(destination, consumer));
-    const second = await destination.read();
+    const second = await destination.color.read({ mipLevel: 0, region: "all" });
     const digest = (pixels: Uint8Array) => createHash("sha256").update(pixels).digest("hex");
     const nonempty = (pixels: Uint8Array) => pixels.some((value, index) => index % 4 !== 3 && value > 0);
     assert.equal(nonempty(first), true);
@@ -484,20 +485,20 @@ test("consumer pixels preserve phase at the retime instant then move at the new 
     });
     emitter.setEmissionRate(6, 0);
     emitter.advance(1);
-    const source = (await resolveShader({ entry: resolve("test/fixtures/particle-consumer.wgsl"), validate: "require" })).wgsl;
+    const source = prepareShader(await resolveShader({ entry: resolve("test/fixtures/particle-consumer.wgsl"), validate: "require" }));
     const destination = target(gpu, { size: [64, 64], format: "rgba8unorm", label: "particle-retime-consumer" });
     const consumer = draw(gpu, {
       shader: source,
       vertices: 6,
       instances: emitter.capacity,
-      set: { particles: emitter.particleStorage, params: { time: 1 } },
+      set: { particles: emitter.particleStorage, params: { time: 1, _padding: [0, 0, 0] } },
     });
     frame(gpu, (current) => current.pass(destination, consumer));
-    const before = await destination.read();
+    const before = await destination.color.read({ mipLevel: 0, region: "all" });
 
     emitter.retimeParticleLifetime(4, 1);
     frame(gpu, (current) => current.pass(destination, consumer));
-    const atRetime = await destination.read();
+    const atRetime = await destination.color.read({ mipLevel: 0, region: "all" });
     let maximumDifference = 0;
     let changedChannels = 0;
     for (let index = 0; index < before.length; index++) {
@@ -510,7 +511,7 @@ test("consumer pixels preserve phase at the retime instant then move at the new 
 
     consumer.set({ params: { time: 1.2 } });
     frame(gpu, (current) => current.pass(destination, consumer));
-    const later = await destination.read();
+    const later = await destination.color.read({ mipLevel: 0, region: "all" });
     assert.notEqual(createHash("sha256").update(atRetime).digest("hex"), createHash("sha256").update(later).digest("hex"));
     emitter.dispose();
   });

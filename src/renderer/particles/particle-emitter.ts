@@ -2,11 +2,11 @@ import { compute, storage } from "vgpu";
 import type { Gpu, ShaderSource, StorageBuffer } from "vgpu";
 
 export interface ParticleEmitterShaders {
-  readonly stateUpdate: string | ShaderSource;
-  readonly spawn: string | ShaderSource;
-  readonly steadyStateUpdate: string | ShaderSource;
-  readonly steadyStateFill: string | ShaderSource;
-  readonly retimeLifetime: string | ShaderSource;
+  readonly stateUpdate: ShaderSource;
+  readonly spawn: ShaderSource;
+  readonly steadyStateUpdate: ShaderSource;
+  readonly steadyStateFill: ShaderSource;
+  readonly retimeLifetime: ShaderSource;
 }
 
 export const PARTICLE_RECORD_BYTES = 16;
@@ -250,6 +250,7 @@ export function createParticleEmitter(
       set_target: setTarget ? 1 : 0,
       particle_lifetime: particleLifetime,
       set_lifetime: setLifetime ? 1 : 0,
+      _padding: 0,
     } }).dispatch(1);
     spawn.dispatch(Math.ceil(options.maxEmissionsPerAdvance * options.particlesPerEmission / 64));
     if (emitted > 0) drainDeadline = Math.max(drainDeadline, time + hostParticleLifetime);
@@ -294,7 +295,7 @@ export function createParticleEmitter(
       assertTime(time);
       hostCurrentRate = hostRateAt(time);
       dispatchLive(time, hostTargetRate, false, lifetime, true);
-      retimeLifetime.set({ params: { time, lifetime, capacity: options.capacity } }).dispatch(Math.ceil(options.capacity / 64));
+      retimeLifetime.set({ params: { time, lifetime, capacity: options.capacity, _padding: 0 } }).dispatch(Math.ceil(options.capacity / 64));
       hostParticleLifetime = lifetime;
       drainDeadline = time + lifetime;
     },
@@ -309,7 +310,7 @@ export function createParticleEmitter(
       assertTime(time, true);
       rate = finiteNonnegative(rate, "rate");
       const population = Math.min(options.capacity, Math.ceil(rate * hostParticleLifetime * options.particlesPerEmission));
-      const params = { time, rate, population };
+      const params = { time, rate, population, _padding: 0 };
       steadyUpdate.set({ params }).dispatch(1);
       steadyFill.set({ params }).dispatch(Math.ceil(options.capacity / 64));
       lastTime = time;
