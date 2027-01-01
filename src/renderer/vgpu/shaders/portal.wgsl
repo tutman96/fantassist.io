@@ -1,7 +1,7 @@
 import { procedural_fbm3, procedural_hash_u32 } from "./procedural-noise.wgsl";
 
-// Portal: a circular gateway point effect with an opaque cosmic interior, a stable rotating
-// swirl, an arcane segmented rim, and a soft outer halo.
+// Portal: a circular gateway point effect with a deep nebula interior, a blazing irregular
+// rim, comet-like tangential sparks, and a saturated halo.
 
 struct Params {
   target_size: vec2f,
@@ -56,6 +56,43 @@ fn portal_hash_cell(cell: vec2i, seed: u32, channel: u32) -> f32 {
   return f32(procedural_hash_u32(mixed)) / 4294967295.0;
 }
 
+// Comet-like tangential spark arcs. Returns (white-hot core, colored glow).
+fn portal_sparks(
+  angle: f32,
+  r: f32,
+  cells: f32,
+  radial_min: f32,
+  radial_max: f32,
+  tail_scale: f32,
+  spin: f32,
+  cycle: f32,
+  seed: u32,
+  channel: u32,
+) -> vec2f {
+  let turn = fract((angle - spin + 3.14159265) / 6.2831853);
+  let coord = turn * cells;
+  let cell = i32(floor(coord));
+  let local = fract(coord);
+  let cell_id = vec2i(cell, i32(channel));
+  let presence = portal_hash_cell(cell_id, seed, channel);
+  if (presence < 0.38) { return vec2f(0.0); }
+  let center = 0.24 + 0.52 * portal_hash_cell(cell_id, seed, channel + 7u);
+  let radial_random = portal_hash_cell(cell_id, seed, channel + 13u);
+  let spark_radius = mix(radial_min, radial_max, radial_random * radial_random);
+  let tail = (0.055 + 0.1 * portal_hash_cell(cell_id, seed, channel + 19u)) * tail_scale;
+  let spark_width = 0.005 + 0.013 * portal_hash_cell(cell_id, seed, channel + 29u);
+  let local_delta = local - center;
+  let forward = local_delta > 0.0;
+  let along = local_delta / tail * select(1.0, 0.45, forward);
+  let radial_distance = (r - spark_radius) / spark_width;
+  let window = smoothstep(0.0, 0.1, local) * smoothstep(1.0, 0.9, local);
+  let head = select(1.0, 0.72, forward);
+  let flicker = 0.5 + 0.5 * sin(cycle * (1.8 + presence * 2.5) + presence * 53.0);
+  let core = exp(-along * along * 1.65 - radial_distance * radial_distance * 2.3) * window * head;
+  let glow = exp(-along * along * 0.55 - radial_distance * radial_distance * 0.3) * window * head * 0.38;
+  return vec2f(core, glow) * flicker * (0.55 + 0.45 * presence);
+}
+
 @fragment fn fs_main(input: VertexOutput) -> @location(0) vec4f {
   if (params.transition <= 0.0) { discard; }
   let local = input.local;
@@ -64,95 +101,132 @@ fn portal_hash_cell(cell: vec2i, seed: u32, channel: u32) -> f32 {
   let angle = atan2(local.y, local.x);
   let cycle = params.time * params.speed;
   let swirl = clamp(params.swirl, 0.0, 1.0);
-  let rim = clamp(params.rim, 0.0, 1.0);
+  let rim_control = clamp(params.rim, 0.0, 1.0);
   let turbulence = clamp(params.turbulence, 0.0, 1.0);
   let generated_seed = vec2f(
     f32(procedural_hash_u32(params.seed ^ 0x68bc21ebu)) / 4294967295.0,
     f32(procedural_hash_u32(params.seed ^ 0x02e5be93u)) / 4294967295.0,
   ) * 23.0;
 
-  let rim_center = 0.89;
-  let rim_half = mix(0.035, 0.1, rim);
-  let inner_limit = max(0.5, rim_center - rim_half - 0.015);
-  let inner_r = clamp(r / inner_limit, 0.0, 1.2);
+  let open_radius = 0.82;
+  let inner_r = clamp(r / open_radius, 0.0, 1.35);
 
   // Stable bounded swirl: uniform rotation plus periodic shear, with looping noise motion.
-  let base_spin = cycle * 1.15 - floor(cycle * 1.15 / 6.2831853) * 6.2831853;
+  let base_spin = cycle * 1.35 - floor(cycle * 1.35 / 6.2831853) * 6.2831853;
   let shear = sin(cycle * 0.57 + inner_r * 5.1) * 0.32
     + sin(cycle * 0.89 - inner_r * 7.4) * 0.15;
-  let twist = mix(1.05, 2.85, swirl);
+  let twist = mix(1.0, 2.85, swirl);
   let spiral_radius = max(inner_r, 0.02);
-  let spiral_angle = angle + log(spiral_radius + 0.04) * twist - base_spin - shear;
+  let spiral_angle = angle + log(spiral_radius + 0.045) * twist - base_spin - shear;
   let orbit = vec2f(cos(spiral_angle), sin(spiral_angle));
   let time_orbit = vec2f(cos(cycle * 0.18), sin(cycle * 0.18)) * 1.25;
   let time_orbit_fine = vec2f(cos(cycle * 0.3 + 1.7), sin(cycle * 0.3 + 1.7)) * 0.8;
 
-  let arm_warp = portal_fbm01(orbit * 1.35 + vec2f(inner_r * 1.45, 0.0) + time_orbit + generated_seed, params.seed, 101u);
-  let arm_detail = portal_fbm01(orbit * 2.45 + vec2f(inner_r * 2.9, 0.0) + time_orbit_fine + generated_seed, params.seed, 131u);
+  // Deep interior: turbulent spiral nebula with sharp ridged filaments and a dark void.
+  let swirl_coord = orbit * (1.05 + inner_r * 1.55) + vec2f(inner_r * 2.2, 0.0) + time_orbit + generated_seed;
+  let neb_a = portal_fbm01(swirl_coord * 1.35, params.seed, 101u);
+  let neb_b = portal_fbm01(swirl_coord * 2.7 + vec2f(5.2, 1.3), params.seed, 131u);
+  let ridge_a = pow(clamp(1.0 - abs(2.0 * neb_a - 1.0), 0.0, 1.0), 5.0);
+  let ridge_b = pow(clamp(1.0 - abs(2.0 * neb_b - 1.0), 0.0, 1.0), 9.0);
+  let arm_warp = portal_fbm01(orbit * 1.35 + vec2f(inner_r * 1.45, 0.0) + time_orbit + generated_seed, params.seed, 151u);
   let warp_strength = mix(0.55, 4.2, turbulence);
   let wave_a = 0.5 + 0.5 * sin(spiral_angle * 3.0 + arm_warp * warp_strength + 1.1);
-  let wave_b = 0.5 + 0.5 * sin(spiral_angle * 6.0 - arm_detail * warp_strength * 0.85 + 2.2);
-  let wave_c = 0.5 + 0.5 * sin(spiral_angle * 11.0 + arm_warp * warp_strength * 0.6 + 0.4);
-  let arms = pow(wave_a, mix(3.3, 1.65, swirl)) * 0.82
-    + pow(wave_b, 5.0) * 0.48
-    + pow(wave_c, 8.0) * 0.24;
-  let dust = portal_fbm01(orbit * 2.0 + vec2f(inner_r * 1.8, 0.0) + time_orbit * 0.7 + generated_seed * 0.35, params.seed, 151u);
-  let lanes = smoothstep(0.3, 0.82, dust);
-  let inner_energy = clamp(arms * (0.48 + 0.7 * lanes) * mix(0.62, 1.16, swirl), 0.0, 1.6);
+  let wave_b = 0.5 + 0.5 * sin(spiral_angle * 6.0 - neb_b * warp_strength * 0.7 + 2.2);
+  let dust = portal_fbm01(orbit * 2.0 + vec2f(inner_r * 1.8, 0.0) + time_orbit * 0.7 + generated_seed * 0.35, params.seed, 171u);
+  let lanes = smoothstep(0.32, 0.82, dust);
+  let filaments = ridge_a * 0.58 + ridge_b * 0.42
+    + pow(wave_a, 12.0) * 0.36 + pow(wave_a, 28.0) * 0.32
+    + pow(wave_b, 18.0) * 0.22;
+  let depth_fade = 0.28 + 0.72 * smoothstep(0.08, 0.72, inner_r);
+  let inner_energy = clamp(filaments * (0.28 + 0.95 * lanes) * depth_fade * mix(0.56, 1.32, swirl), 0.0, 2.0);
 
-  // Starfield inside the gateway, slowly orbiting and twinkling.
-  let star_coord = local * 17.0;
+  // Fine star specks and stellar dust.
+  let star_coord = local * 29.0 + vec2f(cos(base_spin), sin(base_spin)) * 0.9;
   let star_cell = vec2i(floor(star_coord));
   let star_local = fract(star_coord);
   let star_presence = portal_hash_cell(star_cell, params.seed, 201u);
-  let star_center = vec2f(0.28, 0.28) + 0.44 * vec2f(
+  let star_center = vec2f(0.26, 0.26) + 0.48 * vec2f(
     portal_hash_cell(star_cell, params.seed, 203u),
     portal_hash_cell(star_cell, params.seed, 205u),
   );
-  let star_delta = (star_local - star_center) / 0.12;
-  let star_twinkle = 0.55 + 0.45 * sin(params.time * (1.2 + params.speed * 2.6) + star_presence * 43.0);
-  let stars = exp(-dot(star_delta, star_delta) * 4.0) * step(0.78, star_presence) * star_twinkle;
+  let star_delta = (star_local - star_center) / 0.09;
+  let star_twinkle = 0.55 + 0.45 * sin(params.time * (1.4 + params.speed * 2.8) + star_presence * 43.0);
+  let stars = exp(-dot(star_delta, star_delta) * 4.5) * step(0.86, star_presence) * star_twinkle;
+  let embers = exp(-dot(star_delta * 1.7, star_delta * 1.7) * 5.0) * step(0.74, star_presence) * (0.3 + 0.7 * lanes) * star_twinkle;
 
-  // Arcane segmented rim with noise-broken runes and a bright inner edge.
-  let rim_distance = (r - rim_center) / rim_half;
-  let rim_mask = 1.0 - smoothstep(0.55, 1.0, abs(rim_distance));
-  let rim_soft = exp(-rim_distance * rim_distance * 0.7);
-  let rune_coord = vec2f(cos(angle + base_spin * 0.3), sin(angle + base_spin * 0.3));
-  let rune_noise = portal_fbm01(rune_coord * 2.1 + vec2f(r * 2.3, 0.0) + time_orbit, params.seed, 171u);
-  let rune_wave = 0.5 + 0.5 * sin(angle * 18.0 - base_spin * 2.4 + rune_noise * 3.2);
-  let runes = smoothstep(0.25, 0.78, rune_wave + rim_soft * 0.35);
-  let rim_core = rim_mask * (0.72 + 0.28 * runes);
-  let rim_glow = rim_soft * (0.42 + 0.22 * runes);
+  // Irregular blazing rim with noise-torn segments and flame tongues.
+  let rim_ang = angle - base_spin * 0.55;
+  let rim_axis = vec2f(cos(rim_ang), sin(rim_ang));
+  let rim_noise = portal_fbm01(rim_axis * 2.6 + vec2f(r * 2.1, 0.0) + time_orbit * 0.8, params.seed, 181u);
+  let rim_wobble = (rim_noise - 0.5) * (0.024 + 0.034 * turbulence);
+  let ring_radius = 0.875 + rim_wobble;
+  let rim_half = mix(0.006, 0.013, rim_control);
+  let rim_core_delta = (r - ring_radius) / rim_half;
+  let ring_core = exp(-rim_core_delta * rim_core_delta);
+  let ring_glow = exp(-pow((r - ring_radius) / 0.048, 2.0));
+  let rune_wave = 0.5 + 0.5 * sin(angle * 22.0 - base_spin * 3.1 + rim_noise * 5.0);
+  let rune_nodes = pow(rune_wave, 8.0);
+  let arc_noise = portal_fbm01(rim_axis * 3.8 + vec2f(4.0, 0.0) + time_orbit_fine * 0.8, params.seed, 191u);
+  let arc_delta = (r - (ring_radius + 0.05 + rim_wobble * 0.65)) / 0.014;
+  let outer_arcs = exp(-arc_delta * arc_delta) * smoothstep(0.34, 0.7, arc_noise) * (0.55 + 0.45 * rune_nodes);
+  let inner_arc_delta = (r - (ring_radius - 0.04)) / 0.011;
+  let inner_arcs = exp(-inner_arc_delta * inner_arc_delta) * (0.3 + 0.7 * pow(1.0 - rune_wave, 6.0));
 
-  // Outer halo and interior masks.
-  let interior_mask = 1.0 - smoothstep(inner_limit - 0.025, inner_limit + 0.035, r);
-  let halo_falloff = 1.0 - smoothstep(0.98, 1.14, r);
-  let halo = exp(-pow((r - 0.995) / 0.1, 2.0)) * 0.55 * halo_falloff;
-  let outer_alpha = halo_falloff * (rim_glow * 0.65 + halo);
+  let flame_noise = portal_fbm01(rim_axis * 5.2 + vec2f(r * 2.4, 0.0) + time_orbit, params.seed, 211u);
+  let flame_shape = smoothstep(0.44, 0.88, flame_noise);
+  let flame_extent = mix(0.025, 0.085, rim_control) * (0.35 + flame_shape);
+  let flame = pow(flame_shape, 1.35) * exp(-pow((r - (ring_radius + flame_extent)) / 0.06, 2.0));
+  let inner_flame = smoothstep(0.52, 0.9, portal_fbm01(rim_axis * 4.6 + vec2f(9.0, 0.0) + time_orbit_fine, params.seed, 217u))
+    * exp(-pow((r - (ring_radius - 0.075)) / 0.05, 2.0));
+
+  // Comet-like sparks at three scales, flying around and outward from the rim.
+  let sparks_a = portal_sparks(angle, r, 11.0, 0.82, 1.07, 2.2, base_spin * 0.92, cycle, params.seed, 311u);
+  let sparks_b = portal_sparks(angle, r, 19.0, 0.76, 1.14, 1.25, base_spin * 1.1, cycle, params.seed, 367u);
+  let sparks_c = portal_sparks(angle, r, 33.0, 0.86, 1.14, 0.85, base_spin * 1.28, cycle, params.seed, 409u);
+  let spark_core = sparks_a.x * 0.95 + sparks_b.x * 0.82 + sparks_c.x * 0.62;
+  let spark_glow = sparks_a.y * 1.0 + sparks_b.y * 0.85 + sparks_c.y * 0.72;
+
+  let outer_fade = 1.0 - smoothstep(1.03, 1.14, r);
+  let halo = exp(-pow((r - ring_radius) / 0.085, 2.0)) * 0.35 * outer_fade;
+  let interior_mask = 1.0 - smoothstep(open_radius - 0.006, open_radius + 0.018, r);
+
+  let interior_alpha = interior_mask * 0.96;
+  let ring_alpha = clamp(ring_core * 0.95 + outer_arcs * 0.82 + inner_arcs * 0.46 + flame * 0.78 + inner_flame * 0.38, 0.0, 1.0) * outer_fade;
+  let spark_alpha = clamp(spark_core * 1.25 + spark_glow * 0.5, 0.0, 1.0) * outer_fade;
+  let glow_alpha = clamp(halo * 0.6 + ring_glow * 0.3 + flame * 0.35, 0.0, 1.0) * outer_fade;
+  let alpha = clamp(
+    params.opacity * params.transition * max(interior_alpha, max(ring_alpha, max(spark_alpha, glow_alpha))),
+    0.0,
+    1.0,
+  );
 
   let authored = params.color;
-  let deep = authored * vec3f(0.07, 0.06, 0.15) + vec3f(0.004, 0.003, 0.01);
-  let mid = authored * 0.58;
-  let hot = mix(authored, vec3f(1.0), 0.72);
+  let deep = authored * vec3f(0.016, 0.011, 0.04) + vec3f(0.001, 0.001, 0.004);
+  let mid = min(authored * 1.08, vec3f(1.0));
+  let hot = min(mix(authored, vec3f(1.0), 0.14) * 1.08, vec3f(1.0));
+  let white_hot = mix(authored, vec3f(1.0), 0.8);
 
-  var portal_color = mix(deep, mid, smoothstep(0.05, 0.55, inner_energy));
-  portal_color = mix(portal_color, hot, smoothstep(0.5, 1.15, inner_energy));
-  let core = exp(-inner_r * inner_r * 10.0);
-  portal_color += hot * core * 0.28;
-  let star_color = mix(authored, vec3f(1.0), 0.86);
-  portal_color += star_color * stars * 0.95;
+  var interior_color = mix(deep, mid, smoothstep(0.08, 0.56, inner_energy));
+  interior_color = mix(interior_color, hot, smoothstep(0.56, 1.28, inner_energy));
+  interior_color = mix(
+    interior_color,
+    white_hot,
+    clamp(ridge_b * 0.38 * lanes * depth_fade + pow(wave_a, 28.0) * 0.55 * lanes * depth_fade, 0.0, 0.86),
+  );
+  let core = exp(-pow(inner_r * 5.3, 2.0));
+  interior_color += white_hot * core * 1.0;
+  interior_color += hot * exp(-pow(inner_r * 2.8, 2.0)) * 0.24;
+  interior_color += mix(authored, vec3f(1.0), 0.86) * stars * 1.4;
+  interior_color += authored * embers * 0.85;
 
-  // Rim + halo composite on top of the interior.
-  let rim_edge = smoothstep(inner_limit - 0.02, inner_limit + 0.02, r);
-  portal_color = mix(portal_color, hot * 1.02, clamp(rim_core * 0.85, 0.0, 0.95));
-  portal_color += hot * rim_glow * 0.35;
-  portal_color += hot * halo * 0.5;
-  let band = exp(-pow((r - inner_limit) / 0.07, 2.0));
-  portal_color += hot * band * 0.25 * rim_edge;
+  var portal_color = mix(min(authored * 1.12, vec3f(1.0)), interior_color, interior_mask);
+  portal_color = mix(portal_color, hot, clamp(ring_glow * 0.5 + flame * 0.75 + inner_flame * 0.35, 0.0, 0.9));
+  portal_color = mix(portal_color, white_hot, clamp(ring_core * 0.95 + outer_arcs * 0.38 + inner_arcs * 0.3, 0.0, 0.95));
+  portal_color += min(authored * 1.16, vec3f(1.0)) * (outer_arcs * 0.48 + inner_arcs * 0.32 + flame * 0.82 + inner_flame * 0.38 + halo * 0.62 + ring_glow * 0.22);
+  portal_color += hot * spark_glow * 1.85;
+  portal_color += white_hot * spark_core * 1.95;
   portal_color = min(portal_color, vec3f(1.0));
 
-  let interior_alpha = interior_mask * (0.9 + 0.08 * swirl);
-  let alpha = clamp(params.opacity * params.transition * clamp(max(interior_alpha, outer_alpha), 0.0, 1.0), 0.0, 1.0);
-  let pulse = 0.95 + 0.05 * sin(params.time * (1.3 + params.speed * 2.0) + r * 9.0);
+  let pulse = 0.94 + 0.06 * sin(cycle * (2.0 + params.speed * 2.4) + r * 9.0);
   return vec4f(portal_color * alpha * pulse, alpha);
 }

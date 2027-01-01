@@ -201,7 +201,7 @@ export const EDITOR_EFFECT_DEFINITIONS: Readonly<Record<EffectTool, EditorEffect
     ],
     create: (id, seed) => ({
       id, seed, kind: "portal", name: "Portal", visible: true, position: { x: 0, y: 0 }, radius: 2.5,
-      color: { r: 146, g: 108, b: 255 }, opacity: 0.92, swirl: 0.7, rim: 0.55, speed: 0.35, turbulence: 0.6,
+      color: { r: 112, g: 62, b: 255 }, opacity: 0.92, swirl: 0.7, rim: 0.55, speed: 0.35, turbulence: 0.6,
     }),
   },
   "wall-of-fire": {

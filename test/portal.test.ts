@@ -21,7 +21,7 @@ const PORTAL: PortalEffect = {
   position: { x: 6, y: 5 },
   radius: 2.5,
   seed: 7361,
-  color: { r: 146, g: 108, b: 255 },
+  color: { r: 112, g: 62, b: 255 },
   opacity: 0.92,
   swirl: 0.7,
   rim: 0.55,
@@ -200,7 +200,7 @@ test("MCP/cloud portal tools apply defaults, persist point updates, validate key
   });
   assert.equal(added.effect.kind, "portal");
   assert.equal(added.effect.name, "Portal");
-  assert.deepEqual(added.effect.color, { r: 146, g: 108, b: 255 });
+  assert.deepEqual(added.effect.color, { r: 112, g: 62, b: 255 });
   assert.equal(added.effect.opacity, 0.92);
   assert.deepEqual(added.effect.position, { x: 5, y: 4 });
   assert.equal(added.effect.radius, 2.5);

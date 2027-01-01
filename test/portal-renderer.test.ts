@@ -27,7 +27,7 @@ test("portal shader uses circular point params, shared noise helpers, and author
   assert.doesNotMatch(shader, /\bdrift\b/);
 });
 
-function portalScene(color = { r: 146, g: 108, b: 255 }) {
+function portalScene(color = { r: 112, g: 62, b: 255 }) {
   const base = createSampleSceneDocument();
   return freezeSceneDocument({
     ...base,
