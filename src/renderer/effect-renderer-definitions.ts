@@ -1,8 +1,8 @@
 import type { ShaderSource } from "vgpu";
 
 import type { SceneEffect } from "@/engine/scene-document";
-import { getTableBounds } from "@/engine/table-camera";
 import type { DisplayConfiguration, TableCamera } from "@/engine/table-camera";
+import { effectPerspectiveCenter } from "@/renderer/effect-perspective";
 import type { SceneShaders } from "@/renderer/vgpu/scene-shaders";
 
 export type ParticleSceneEffect = Extract<SceneEffect, { readonly kind: "rain" | "embers" }>;
@@ -50,8 +50,7 @@ interface ParticleEffectContextDefinition {
 }
 
 export function rainVanishingPoint(table: TableCamera, display: DisplayConfiguration): readonly [number, number] {
-  const bounds = getTableBounds(table, display);
-  return [(bounds.left + bounds.right) / 2, (bounds.top + bounds.bottom) / 2];
+  return effectPerspectiveCenter(table, display);
 }
 
 const DEFINITIONS: Readonly<Record<SceneEffect["kind"], EffectRendererDefinition>> = Object.freeze({

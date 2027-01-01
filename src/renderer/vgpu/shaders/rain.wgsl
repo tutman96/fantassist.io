@@ -1,3 +1,4 @@
+import { effect_perspective_project } from "./effect-perspective.wgsl";
 import { VgpuParticle, particle_alpha_envelope, particle_is_alive } from "../../particles/wgsl/particle-library.wgsl";
 import { particle_normalized_age, particle_random, particle_spawn_2d } from "../../particles/wgsl/particle-library.wgsl";
 
@@ -14,6 +15,7 @@ struct Params {
   table_min: vec2f,
   table_max: vec2f,
   pixels_per_grid: f32,
+  perspective_center: vec2f,
   time: f32,
   seed: f32,
   opacity: f32,
@@ -65,7 +67,8 @@ struct VertexOutput {
   let effective_speed = 1.0 / max(particle.lifetime * 0.45 * 0.48, 0.00001);
   let speed_blur = clamp(sqrt(effective_speed / 10.0), 0.25, 1.6);
   let travel_distance = radial_distance * 0.12 * perspective_random;
-  let projected_grid = event_impact_grid + radial * travel_distance * (1.0 - phase);
+  let perspective_depth = travel_distance / max(radial_distance, 0.00001) * (1.0 - phase);
+  let projected_grid = effect_perspective_project(event_impact_grid, context.vanishing_point, perspective_depth);
   let width_random = 0.9 + 0.2 * particle_random(particle.initialization_seed, 13u);
   let intensity_random = 0.82 + 0.18 * particle_random(particle.initialization_seed, 61u);
   let length_random = 0.55 + 1.1 * particle_random(particle.initialization_seed, 31u);
