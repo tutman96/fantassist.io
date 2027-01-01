@@ -15,10 +15,9 @@ import { renderHeadlessScene } from "../scripts/render-scene";
 
 const digest = (pixels: Uint8Array) => createHash("sha256").update(pixels).digest("hex");
 
-test("lava pool shader uses blackbody, curl-noise, and shared noise helpers", async () => {
+test("lava pool shader uses temperature, curl-noise, and shared noise helpers", async () => {
   const shader = (await loadSceneShaders()).lavaPool.wgsl;
-  assert.match(shader, /blackbodyChroma/);
-  assert.match(shader, /blackbodyLuminance/);
+  assert.match(shader, /lava_temperature_color/);
   assert.match(shader, /procedural_curl2/);
   assert.match(shader, /procedural_fbm3/);
   assert.match(shader, /lava_plate_edge/);
