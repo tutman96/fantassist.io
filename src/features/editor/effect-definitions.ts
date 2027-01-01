@@ -186,6 +186,23 @@ export const EDITOR_EFFECT_DEFINITIONS: Readonly<Record<EffectTool, EditorEffect
       color: { r: 111, g: 190, b: 255 }, opacity: 0.9, swirl: 0.65, eyeSize: 0.16, clockwise: true, speed: 0.34, turbulence: 0.64,
     }),
   },
+  "creeping-vines": {
+    kind: "creeping-vines",
+    label: "Creeping Vines",
+    iconClassName: "size-3 text-green-300/85",
+    geometry: "polygon",
+    geometryNoun: "area",
+    controls: [
+      effectControl("Growth", 0, 100, 1, 0, "%", (effect) => effect.kind === "creeping-vines" ? effect.growth * 100 : 0, (effect, growth) => effect.kind === "creeping-vines" ? { ...effect, growth: growth / 100 } : effect),
+      effectControl("Sway speed", 0.02, 2.5, 0.02, 2, "", (effect) => effect.kind === "creeping-vines" ? effect.speed : 0, (effect, speed) => effect.kind === "creeping-vines" ? { ...effect, speed } : effect),
+      effectControl("Vine scale", 0.25, 12, 0.25, 2, " grid", (effect) => effect.kind === "creeping-vines" ? effect.scale : 0, (effect, scale) => effect.kind === "creeping-vines" ? { ...effect, scale } : effect),
+      effectControl("Turbulence", 0, 100, 1, 0, "%", (effect) => effect.kind === "creeping-vines" ? effect.turbulence * 100 : 0, (effect, turbulence) => effect.kind === "creeping-vines" ? { ...effect, turbulence: turbulence / 100 } : effect),
+    ],
+    create: (id, seed) => ({
+      id, seed, kind: "creeping-vines", name: "Creeping Vines", visible: true, vertices: [],
+      color: { r: 84, g: 168, b: 76 }, opacity: 0.94, growth: 0.65, speed: 0.28, scale: 2.4, turbulence: 0.68,
+    }),
+  },
   portal: {
     kind: "portal",
     label: "Portal",

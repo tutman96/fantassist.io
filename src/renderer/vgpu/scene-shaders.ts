@@ -25,6 +25,7 @@ export interface SceneShaders {
   readonly iceField: ShaderSource;
   readonly vortex: ShaderSource;
   readonly portal: ShaderSource;
+  readonly creepingVines: ShaderSource;
   readonly wallOfFire: ShaderSource;
   readonly wallOfFireGlow: ShaderSource;
   readonly sceneCopy: ShaderSource;

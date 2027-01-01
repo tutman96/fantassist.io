@@ -131,6 +131,14 @@ export interface VortexEffect extends PolygonSceneEffectBase {
   readonly turbulence: number;
 }
 
+export interface CreepingVinesEffect extends PolygonSceneEffectBase {
+  readonly kind: "creeping-vines";
+  readonly growth: number;
+  readonly speed: number;
+  readonly scale: number;
+  readonly turbulence: number;
+}
+
 export interface PortalEffect extends PointSceneEffectBase {
   readonly kind: "portal";
   readonly swirl: number;
@@ -147,7 +155,7 @@ export interface WallOfFireEffect extends PolygonSceneEffectBase {
   readonly turbulence: number;
 }
 
-export type SceneEffect = RainEffect | EmbersEffect | FirefliesEffect | CloudEffect | AcidPoolEffect | LavaPoolEffect | IceFieldEffect | VortexEffect | PortalEffect | WallOfFireEffect;
+export type SceneEffect = RainEffect | EmbersEffect | FirefliesEffect | CloudEffect | AcidPoolEffect | LavaPoolEffect | IceFieldEffect | CreepingVinesEffect | VortexEffect | PortalEffect | WallOfFireEffect;
 
 interface SceneLayerBase {
   readonly id: string;
