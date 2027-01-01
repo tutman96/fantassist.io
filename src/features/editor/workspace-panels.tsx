@@ -623,6 +623,10 @@ function EffectInspector({ effect, engine, selection }: {
       <fieldset className="space-y-2 border border-cyan-300/12 bg-cyan-950/10 p-2">
         <legend className="px-1 font-mono text-[9px] tracking-[0.12em] text-cyan-100/60 uppercase">{definition.label}</legend>
         {definition.controls.map((control) => {
+          if (control.kind === "range") {
+            const value = control.read(draft);
+            return <EffectRangeSlider key={control.label} label={control.label} value={value} min={control.min} max={control.max} step={control.step} minGap={control.minGap} display={control.display(value)} onStart={beginPreview} onCommit={commit} onChange={(next) => update(control.write(draft, next))} />;
+          }
           const value = control.read(draft);
           return <EffectSlider key={control.label} label={control.label} value={value} min={control.min} max={control.max} step={control.step} display={control.display(value)} onStart={beginPreview} onCommit={commit} onChange={(next) => update(control.write(draft, next))} />;
         })}
@@ -677,6 +681,73 @@ function EffectSlider({ display, label, max, min, onChange, onCommit, onStart, s
       <span className="flex justify-between"><span>{label}</span><span className="text-cyan-100/65">{display}</span></span>
       <input type="range" min={min} max={max} step={step} value={value} onPointerDown={onStart} onPointerUp={onCommit} onPointerCancel={onCommit} onBlur={onCommit} onKeyDown={(event) => { if (isRangeChangeKey(event.key)) onStart(); }} onKeyUp={(event) => { if (isRangeChangeKey(event.key)) onCommit(); }} onChange={(event) => onChange(Number(event.currentTarget.value))} className="h-3 w-full cursor-ew-resize accent-cyan-300" />
     </label>
+  );
+}
+
+function EffectRangeSlider({ display, label, max, min, minGap, onChange, onCommit, onStart, step, value }: {
+  readonly display: string;
+  readonly label: string;
+  readonly max: number;
+  readonly min: number;
+  readonly minGap: number;
+  readonly onChange: (value: readonly [number, number]) => void;
+  readonly onCommit: () => void;
+  readonly onStart: () => void;
+  readonly step: number;
+  readonly value: readonly [number, number];
+}) {
+  const [low, high] = value;
+  const span = Math.max(max - min, 1);
+  const lowPercent = Math.max(0, Math.min(100, ((low - min) / span) * 100));
+  const highPercent = Math.max(0, Math.min(100, ((high - min) / span) * 100));
+  const inputClassName = "pointer-events-none absolute inset-0 h-3 w-full appearance-none bg-transparent [&::-moz-range-thumb]:pointer-events-auto [&::-moz-range-thumb]:size-3.5 [&::-moz-range-thumb]:appearance-none [&::-moz-range-thumb]:rounded-full [&::-moz-range-thumb]:border [&::-moz-range-thumb]:border-cyan-100 [&::-moz-range-thumb]:bg-[#100d20] [&::-moz-range-track]:h-3 [&::-moz-range-track]:bg-transparent [&::-webkit-slider-runnable-track]:h-3 [&::-webkit-slider-runnable-track]:bg-transparent [&::-webkit-slider-thumb]:pointer-events-auto [&::-webkit-slider-thumb]:size-3.5 [&::-webkit-slider-thumb]:appearance-none [&::-webkit-slider-thumb]:rounded-full [&::-webkit-slider-thumb]:border [&::-webkit-slider-thumb]:border-cyan-100 [&::-webkit-slider-thumb]:bg-[#100d20]";
+  const handleKey = (event: React.KeyboardEvent<HTMLInputElement>, start: boolean) => {
+    if (!isRangeChangeKey(event.key)) return;
+    if (start) onStart();
+    else onCommit();
+  };
+  return (
+    <div className="grid gap-1 font-mono text-[8px] tracking-[0.08em] text-violet-100/45 uppercase">
+      <span className="flex justify-between"><span>{label}</span><span className="text-cyan-100/65">{display}</span></span>
+      <div className="relative h-3 w-full">
+        <div className="absolute top-1/2 h-1.5 w-full -translate-y-1/2 rounded-full bg-white/10" />
+        <div className="absolute top-1/2 h-1.5 -translate-y-1/2 rounded-full bg-cyan-300/70" style={{ left: `${lowPercent}%`, width: `${Math.max(0, highPercent - lowPercent)}%` }} />
+        <input
+          type="range"
+          aria-label={`${label} minimum`}
+          aria-valuetext={`${low} K`}
+          min={min}
+          max={Math.max(min, high - minGap)}
+          step={step}
+          value={low}
+          onPointerDown={onStart}
+          onPointerUp={onCommit}
+          onPointerCancel={onCommit}
+          onBlur={onCommit}
+          onKeyDown={(event) => handleKey(event, true)}
+          onKeyUp={(event) => handleKey(event, false)}
+          onChange={(event) => onChange([Math.min(Number(event.currentTarget.value), high - minGap), high])}
+          className={inputClassName}
+        />
+        <input
+          type="range"
+          aria-label={`${label} maximum`}
+          aria-valuetext={`${high} K`}
+          min={Math.min(max, low + minGap)}
+          max={max}
+          step={step}
+          value={high}
+          onPointerDown={onStart}
+          onPointerUp={onCommit}
+          onPointerCancel={onCommit}
+          onBlur={onCommit}
+          onKeyDown={(event) => handleKey(event, true)}
+          onKeyUp={(event) => handleKey(event, false)}
+          onChange={(event) => onChange([low, Math.max(Number(event.currentTarget.value), low + minGap)])}
+          className={inputClassName}
+        />
+      </div>
+    </div>
   );
 }
 
