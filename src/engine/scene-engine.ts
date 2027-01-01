@@ -1545,7 +1545,11 @@ export function createSceneEngine(initialScene = createSampleSceneDocument()): S
       preview.gridSnapPoint = snapped === pointGrid ? undefined : Object.freeze({ ...snapped });
       if (preview.command.effect.kind === "portal") {
         const effect = preview.command.effect;
-        const radius = Math.max(0.5, Math.min(20, Math.hypot(snapped.x - effect.position.x, snapped.y - effect.position.y)));
+        const rawRadius = Math.hypot(snapped.x - effect.position.x, snapped.y - effect.position.y);
+        const radius = snapPortalRadius(rawRadius, committedScene.table.displayGrid);
+        preview.gridSnapPoint = committedScene.table.displayGrid
+          ? Object.freeze({ x: effect.position.x + radius, y: effect.position.y })
+          : undefined;
         engine.updatePreview(token, { ...preview.command, effect: { ...effect, radius } });
         return;
       }
@@ -1651,7 +1655,10 @@ export function createSceneEngine(initialScene = createSampleSceneDocument()): S
         const effect = preview.command.effect;
         if (preview.effectRadius) {
           const rawRadius = Math.hypot(pointGrid.x - effect.position.x, pointGrid.y - effect.position.y);
-          const radius = Math.max(0.5, Math.min(20, rawRadius));
+          const radius = snapPortalRadius(rawRadius, committedScene.table.displayGrid);
+          preview.gridSnapPoint = committedScene.table.displayGrid
+            ? Object.freeze({ x: effect.position.x + radius, y: effect.position.y })
+            : undefined;
           engine.updatePreview(token, { ...preview.command, effect: { ...effect, radius } });
           return;
         }
@@ -2188,6 +2195,11 @@ export function snapCalibratedAssetTransform(
   threshold = GRID_SNAP_THRESHOLD
 ): AssetTransform {
   return snapAssetTransformToGrid(transform, calibration, threshold);
+}
+
+function snapPortalRadius(radius: number, displayGrid: boolean): number {
+  const clamped = Math.max(0.5, Math.min(20, radius));
+  return displayGrid ? Math.max(0.5, Math.min(20, Math.round(clamped))) : clamped;
 }
 
 export function snapPointToGrid(point: GridPoint, threshold = GRID_SNAP_THRESHOLD): GridPoint {

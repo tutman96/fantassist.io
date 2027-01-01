@@ -15,9 +15,9 @@ export function EditorGestureHints({ effectTool, tool }: { readonly effectTool: 
       <span className="text-amber-200/70">✦</span>
       <span>{tool === "table" ? "Drag display to position" : pointEffect ? `Click to place ${effectDefinition.label.toLowerCase()}` : polygon ? `Click to place ${effectDefinition ? `effect ${effectDefinition.geometryNoun}` : "points"}` : tool === "light" ? "Click to place a light" : "Drag map to move"}</span>
       <span className="h-3 w-px bg-violet-300/15" />
-      <span>{tool === "table" ? "Drag corners to zoom" : pointEffect ? "Drag its ring to resize" : polygon ? "Double-click or Enter to finish" : "Space + drag to roam"}</span>
+      <span>{tool === "table" ? "Drag corners to zoom" : pointEffect ? "Move, then click to set radius" : polygon ? "Double-click or Enter to finish" : "Space + drag to roam"}</span>
       <span className="h-3 w-px bg-violet-300/15" />
-      <span>{tool === "table" ? "Space + drag to roam" : polygon && !pointEffect ? "Escape to cancel" : "Two-finger pan + zoom"}</span>
+      <span>{tool === "table" ? "Space + drag to roam" : polygon ? "Escape to cancel" : "Two-finger pan + zoom"}</span>
     </div>
   );
 }

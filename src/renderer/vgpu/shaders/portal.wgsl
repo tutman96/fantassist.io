@@ -1,4 +1,4 @@
-import { procedural_fbm3, procedural_hash_u32 } from "./procedural-noise.wgsl";
+import { procedural_fbm3, procedural_gradient_noise, procedural_hash_u32, procedural_value_noise } from "./procedural-noise.wgsl";
 
 // Portal: a circular gateway point effect with a deep nebula interior, a blazing irregular
 // rim, comet-like tangential sparks, and a saturated halo.
@@ -48,12 +48,24 @@ fn portal_fbm01(point: vec2f, seed: u32, channel: u32) -> f32 {
   return clamp(0.5 + 0.85 * procedural_fbm3(point, seed, channel), 0.0, 1.0);
 }
 
-fn portal_hash_cell(cell: vec2i, seed: u32, channel: u32) -> f32 {
+fn portal_grad01(point: vec2f, seed: u32, channel: u32) -> f32 {
+  return clamp(0.5 + 0.78 * procedural_gradient_noise(point, seed, channel), 0.0, 1.0);
+}
+
+fn portal_val01(point: vec2f, seed: u32, channel: u32) -> f32 {
+  return clamp(0.5 + 0.9 * procedural_value_noise(point, seed, channel), 0.0, 1.0);
+}
+
+fn portal_hash_bits(cell: vec2i, seed: u32, channel: u32) -> u32 {
   let mixed = (bitcast<u32>(cell.x) * 0x9e3779b9u)
     ^ (bitcast<u32>(cell.y) * 0x85ebca6bu)
     ^ seed
     ^ (channel * 0xc2b2ae35u);
-  return f32(procedural_hash_u32(mixed)) / 4294967295.0;
+  return procedural_hash_u32(mixed);
+}
+
+fn portal_hash_cell(cell: vec2i, seed: u32, channel: u32) -> f32 {
+  return f32(portal_hash_bits(cell, seed, channel)) / 4294967295.0;
 }
 
 // Comet-like tangential spark arcs. Returns (white-hot core, colored glow).
@@ -74,13 +86,15 @@ fn portal_sparks(
   let cell = i32(floor(coord));
   let local = fract(coord);
   let cell_id = vec2i(cell, i32(channel));
-  let presence = portal_hash_cell(cell_id, seed, channel);
+  let bits = portal_hash_bits(cell_id, seed, channel);
+  let bits_b = portal_hash_bits(cell_id, seed, channel + 1u);
+  let presence = f32(bits & 255u) / 255.0;
   if (presence < 0.38) { return vec2f(0.0); }
-  let center = 0.24 + 0.52 * portal_hash_cell(cell_id, seed, channel + 7u);
-  let radial_random = portal_hash_cell(cell_id, seed, channel + 13u);
+  let center = 0.24 + 0.52 * f32((bits >> 8u) & 255u) / 255.0;
+  let radial_random = f32((bits >> 16u) & 255u) / 255.0;
   let spark_radius = mix(radial_min, radial_max, radial_random * radial_random);
-  let tail = (0.055 + 0.1 * portal_hash_cell(cell_id, seed, channel + 19u)) * tail_scale;
-  let spark_width = 0.005 + 0.013 * portal_hash_cell(cell_id, seed, channel + 29u);
+  let tail = (0.055 + 0.1 * f32((bits >> 24u) & 255u) / 255.0) * tail_scale;
+  let spark_width = 0.005 + 0.013 * f32(bits_b & 255u) / 255.0;
   let local_delta = local - center;
   let forward = local_delta > 0.0;
   let along = local_delta / tail * select(1.0, 0.45, forward);
@@ -125,14 +139,14 @@ fn portal_sparks(
   // Deep interior: turbulent spiral nebula with sharp ridged filaments and a dark void.
   let swirl_coord = orbit * (1.05 + inner_r * 1.55) + vec2f(inner_r * 2.2, 0.0) + time_orbit + generated_seed;
   let neb_a = portal_fbm01(swirl_coord * 1.35, params.seed, 101u);
-  let neb_b = portal_fbm01(swirl_coord * 2.7 + vec2f(5.2, 1.3), params.seed, 131u);
+  let neb_b = portal_grad01(swirl_coord * 2.7 + vec2f(5.2, 1.3), params.seed, 131u);
   let ridge_a = pow(clamp(1.0 - abs(2.0 * neb_a - 1.0), 0.0, 1.0), 5.0);
   let ridge_b = pow(clamp(1.0 - abs(2.0 * neb_b - 1.0), 0.0, 1.0), 9.0);
-  let arm_warp = portal_fbm01(orbit * 1.35 + vec2f(inner_r * 1.45, 0.0) + time_orbit + generated_seed, params.seed, 151u);
+  let arm_warp = portal_grad01(orbit * 1.35 + vec2f(inner_r * 1.45, 0.0) + time_orbit + generated_seed, params.seed, 151u);
   let warp_strength = mix(0.55, 4.2, turbulence);
   let wave_a = 0.5 + 0.5 * sin(spiral_angle * 3.0 + arm_warp * warp_strength + 1.1);
   let wave_b = 0.5 + 0.5 * sin(spiral_angle * 6.0 - neb_b * warp_strength * 0.7 + 2.2);
-  let dust = portal_fbm01(orbit * 2.0 + vec2f(inner_r * 1.8, 0.0) + time_orbit * 0.7 + generated_seed * 0.35, params.seed, 171u);
+  let dust = portal_val01(orbit * 2.0 + vec2f(inner_r * 1.8, 0.0) + time_orbit * 0.7 + generated_seed * 0.35, params.seed, 171u);
   let lanes = smoothstep(0.32, 0.82, dust);
   let filaments = ridge_a * 0.58 + ridge_b * 0.42
     + pow(wave_a, 12.0) * 0.36 + pow(wave_a, 28.0) * 0.32
@@ -157,7 +171,7 @@ fn portal_sparks(
   // Irregular blazing rim with noise-torn segments and flame tongues.
   let rim_ang = angle - base_spin * 0.55;
   let rim_axis = vec2f(cos(rim_ang), sin(rim_ang));
-  let rim_noise = portal_fbm01(rim_axis * 2.6 + vec2f(r * 2.1, 0.0) + time_orbit * 0.8, params.seed, 181u);
+  let rim_noise = portal_grad01(rim_axis * 2.6 + vec2f(r * 2.1, 0.0) + time_orbit * 0.8, params.seed, 181u);
   let rim_wobble = (rim_noise - 0.5) * (0.024 + 0.034 * turbulence);
   let ring_radius = 0.875 + rim_wobble;
   let rim_half = mix(0.006, 0.013, rim_control);
@@ -166,18 +180,18 @@ fn portal_sparks(
   let ring_glow = exp(-pow((r - ring_radius) / 0.048, 2.0));
   let rune_wave = 0.5 + 0.5 * sin(angle * 22.0 - base_spin * 3.1 + rim_noise * 5.0);
   let rune_nodes = pow(rune_wave, 8.0);
-  let arc_noise = portal_fbm01(rim_axis * 3.8 + vec2f(4.0, 0.0) + time_orbit_fine * 0.8, params.seed, 191u);
+  let arc_noise = portal_val01(rim_axis * 7.2 + vec2f(4.0, 0.0) + time_orbit_fine * 0.8, params.seed, 191u);
   let arc_delta = (r - (ring_radius + 0.05 + rim_wobble * 0.65)) / 0.014;
-  let outer_arcs = exp(-arc_delta * arc_delta) * smoothstep(0.34, 0.7, arc_noise) * (0.55 + 0.45 * rune_nodes);
+  let outer_arcs = exp(-arc_delta * arc_delta) * smoothstep(0.4, 0.78, arc_noise) * (0.55 + 0.45 * rune_nodes);
   let inner_arc_delta = (r - (ring_radius - 0.04)) / 0.011;
   let inner_arcs = exp(-inner_arc_delta * inner_arc_delta) * (0.3 + 0.7 * pow(1.0 - rune_wave, 6.0));
 
-  let flame_noise = portal_fbm01(rim_axis * 5.2 + vec2f(r * 2.4, 0.0) + time_orbit, params.seed, 211u);
-  let flame_shape = smoothstep(0.44, 0.88, flame_noise);
-  let flame_extent = mix(0.025, 0.085, rim_control) * (0.35 + flame_shape);
-  let flame = pow(flame_shape, 1.35) * exp(-pow((r - (ring_radius + flame_extent)) / 0.06, 2.0));
-  let inner_flame = smoothstep(0.52, 0.9, portal_fbm01(rim_axis * 4.6 + vec2f(9.0, 0.0) + time_orbit_fine, params.seed, 217u))
-    * exp(-pow((r - (ring_radius - 0.075)) / 0.05, 2.0));
+  let flame_noise = portal_val01(rim_axis * 9.4 + vec2f(r * 3.2, 0.0) + time_orbit, params.seed, 211u);
+  let flame_shape = smoothstep(0.46, 0.88, flame_noise);
+  let flame_extent = mix(0.02, 0.075, rim_control) * (0.3 + flame_shape);
+  let flame = pow(flame_shape, 1.9) * exp(-pow((r - (ring_radius + flame_extent)) / 0.046, 2.0));
+  let inner_flame = smoothstep(0.52, 0.9, portal_val01(rim_axis * 8.4 + vec2f(9.0, 0.0) + time_orbit_fine, params.seed, 217u))
+    * exp(-pow((r - (ring_radius - 0.06)) / 0.04, 2.0));
 
   // Comet-like sparks at three scales, flying around and outward from the rim.
   let sparks_a = portal_sparks(angle, r, 11.0, 0.82, 1.07, 2.2, base_spin * 0.92, cycle, params.seed, 311u);
@@ -191,9 +205,9 @@ fn portal_sparks(
   let interior_mask = 1.0 - smoothstep(open_radius - 0.006, open_radius + 0.018, r);
 
   let interior_alpha = interior_mask * 0.96;
-  let ring_alpha = clamp(ring_core * 0.95 + outer_arcs * 0.82 + inner_arcs * 0.46 + flame * 0.78 + inner_flame * 0.38, 0.0, 1.0) * outer_fade;
+  let ring_alpha = clamp(ring_core * 0.95 + outer_arcs * 0.82 + inner_arcs * 0.46 + flame * 0.7 + inner_flame * 0.34, 0.0, 1.0) * outer_fade;
   let spark_alpha = clamp(spark_core * 1.25 + spark_glow * 0.5, 0.0, 1.0) * outer_fade;
-  let glow_alpha = clamp(halo * 0.6 + ring_glow * 0.3 + flame * 0.35, 0.0, 1.0) * outer_fade;
+  let glow_alpha = clamp(halo * 0.52 + ring_glow * 0.28 + flame * 0.3, 0.0, 1.0) * outer_fade;
   let alpha = clamp(
     params.opacity * params.transition * max(interior_alpha, max(ring_alpha, max(spark_alpha, glow_alpha))),
     0.0,

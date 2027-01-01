@@ -224,8 +224,12 @@ export function useEditorInteractions({
           const pointGrid = pointerGrid(event, session);
           if (tool === "effects") {
             if (editorEffectDefinition(effectTool).geometry === "point") {
-              const token = engine.beginEffect(effectsLayerId ?? ensureEffectsLayer(engine), createDefaultEffect(effectTool), pointGrid);
-              engine.commitEffect(token);
+              if (effectDraft.current) {
+                engine.updateEffectCursor(effectDraft.current, pointGrid);
+                if (engine.commitEffect(effectDraft.current).ok) effectDraft.current = null;
+              } else {
+                effectDraft.current = engine.beginEffect(effectsLayerId ?? ensureEffectsLayer(engine), createDefaultEffect(effectTool), pointGrid);
+              }
             } else if (effectDraft.current) engine.appendEffectVertex(effectDraft.current, pointGrid);
             else effectDraft.current = engine.beginEffect(effectsLayerId ?? ensureEffectsLayer(engine), createDefaultEffect(effectTool), pointGrid);
           } else if (fogDraft.current) {
@@ -282,8 +286,12 @@ export function useEditorInteractions({
           const pointGrid = pointerGrid(event, session);
           if (tool === "effects") {
             if (editorEffectDefinition(effectTool).geometry === "point") {
-              const token = engine.beginEffect(effectsLayerId ?? ensureEffectsLayer(engine), createDefaultEffect(effectTool), pointGrid);
-              engine.commitEffect(token);
+              if (effectDraft.current) {
+                engine.updateEffectCursor(effectDraft.current, pointGrid);
+                if (engine.commitEffect(effectDraft.current).ok) effectDraft.current = null;
+              } else {
+                effectDraft.current = engine.beginEffect(effectsLayerId ?? ensureEffectsLayer(engine), createDefaultEffect(effectTool), pointGrid);
+              }
             } else if (effectDraft.current) engine.appendEffectVertex(effectDraft.current, pointGrid);
             else effectDraft.current = engine.beginEffect(effectsLayerId ?? ensureEffectsLayer(engine), createDefaultEffect(effectTool), pointGrid);
           } else if (fogDraft.current) {
