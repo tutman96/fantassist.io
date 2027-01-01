@@ -1,4 +1,4 @@
-import type { ShaderSource } from "vgpu";
+import type { BlendOptions, ShaderSource } from "vgpu";
 
 import type { SceneEffect } from "@/engine/scene-document";
 import type { DisplayConfiguration, TableCamera } from "@/engine/table-camera";
@@ -18,7 +18,7 @@ export type WallOfFireSceneEffect = Extract<SceneEffect, { readonly kind: "wall-
 
 interface EffectRendererDefinitionBase {
   readonly kind: SceneEffect["kind"];
-  readonly blend: "additive" | "premultiplied";
+  readonly blend: "additive" | "premultiplied" | BlendOptions;
   readonly guideColor: readonly [number, number, number, number];
   readonly selectedGuideColor: readonly [number, number, number, number];
   readonly drawingGuideColor: readonly [number, number, number, number];
@@ -217,7 +217,10 @@ const DEFINITIONS: Readonly<Record<SceneEffect["kind"], EffectRendererDefinition
   "underwater-caustics": {
     family: "procedural-pool",
     kind: "underwater-caustics",
-    blend: "additive",
+    blend: {
+      color: { src: "one", dst: "one-minus-src", op: "add" },
+      alpha: { src: "zero", dst: "one", op: "add" },
+    },
     guideColor: [0.1, 0.42, 0.58, 0.5],
     selectedGuideColor: [0.4, 0.88, 1, 0.95],
     drawingGuideColor: [0.55, 0.94, 1, 1],

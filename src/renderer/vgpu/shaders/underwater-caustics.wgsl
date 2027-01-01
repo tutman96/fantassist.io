@@ -1,8 +1,8 @@
 import { procedural_curl2 } from "./curl-noise-2d.wgsl";
 import { procedural_fbm3, procedural_gradient_noise, procedural_hash_u32 } from "./procedural-noise.wgsl";
 
-// Underwater Caustics: a top-down water polygon filled edge to edge with a
-// shimmering network of refracted-light cells, bright filaments, and hot nodes.
+// Underwater Caustics: a top-down light network of refracted-light cells, bright
+// filaments, and hot nodes that screen-blends over the scene to preserve the map.
 
 struct Params {
   target_size: vec2f,
@@ -134,22 +134,22 @@ fn caustic_cell(point: vec2f, seed: u32) -> vec3f {
   let activity = caustic_fbm01(base * 0.62 + vec2f(2.9, 6.2), params.seed, 79u);
   let ripple = caustic_grad01(base * 1.4 + churn * 0.6 + vec2f(4.1, 11.7), params.seed, 101u);
 
-  let primary_width = 0.07 + 0.09 * primary.z;
-  let primary_line = pow(1.0 - smoothstep(0.0, primary_width, primary.x), 1.7);
-  let primary_glow = exp(-primary.x * 5.2) * 0.7 + exp(-primary.x * 2.6) * 0.16;
-  let primary_node = 1.0 - smoothstep(0.0, 0.18, primary.y);
-  let secondary_width = 0.028 + 0.038 * secondary.z;
+  let primary_width = 0.024 + 0.034 * primary.z;
+  let primary_line = pow(1.0 - smoothstep(0.0, primary_width, primary.x), 1.6);
+  let primary_glow = exp(-primary.x * 12.0) * 0.34 + exp(-primary.x * 5.0) * 0.06;
+  let primary_node = 1.0 - smoothstep(0.0, 0.07 + 0.035 * primary.z, primary.y);
+  let secondary_width = 0.016 + 0.024 * secondary.z;
   let secondary_line = pow(1.0 - smoothstep(0.0, secondary_width, secondary.x), 2.2);
-  let secondary_glow = exp(-secondary.x * 9.0) * 0.18;
-  let secondary_node = 1.0 - smoothstep(0.0, 0.09, secondary.y);
+  let secondary_glow = exp(-secondary.x * 14.0) * 0.14;
+  let secondary_node = 1.0 - smoothstep(0.0, 0.055, secondary.y);
 
-  let line_energy = 0.4 + 0.6 * smoothstep(0.08, 0.8, ripple);
-  let primary_energy = primary_line * (0.5 + 0.5 * activity) * line_energy;
-  let secondary_energy = secondary_line * (0.015 + 0.045 * (1.0 - activity)) * (0.5 + 0.5 * ripple);
-  let crossings = primary_line * secondary_line * 0.35;
-  let nodes = primary_node * (0.45 + 0.55 * activity) * 1.2 + secondary_node * 0.08 + crossings;
-  let glow = primary_glow * (0.5 + 0.5 * activity) + secondary_glow * (0.4 + 0.3 * (1.0 - activity));
-  let caustic = clamp(primary_energy * 1.08 + secondary_energy + nodes, 0.0, 1.0);
+  let line_energy = 0.45 + 0.55 * smoothstep(0.08, 0.8, ripple);
+  let primary_energy = primary_line * (0.55 + 0.45 * activity) * line_energy;
+  let secondary_energy = secondary_line * (0.015 + 0.04 * (1.0 - activity)) * (0.5 + 0.5 * ripple);
+  let crossings = primary_line * secondary_line * 0.32;
+  let nodes = primary_node * (0.5 + 0.5 * activity) * 0.75 + secondary_node * 0.12 + crossings;
+  let glow = primary_glow * (0.55 + 0.45 * activity) + secondary_glow * (0.4 + 0.3 * (1.0 - activity));
+  let caustic = clamp(primary_energy * 1.05 + secondary_energy + nodes, 0.0, 1.0);
 
   let authored = params.color;
   let authored_max = max(max(authored.r, authored.g), authored.b);
@@ -157,12 +157,12 @@ fn caustic_cell(point: vec2f, seed: u32) -> vec3f {
   let rich = mix(authored, tint * tint * authored_max, 0.78);
   let deep = rich * 0.24 + vec3f(0.006, 0.014, 0.028);
   let body = rich * 0.62 + vec3f(0.02, 0.04, 0.07);
-  let glow_color = mix(rich, vec3f(1.0), 0.5);
-  let core_color = mix(rich, vec3f(1.0), 0.9);
+  let glow_color = mix(rich, vec3f(1.0), 0.28);
+  let core_color = mix(rich, vec3f(1.0), 0.64);
   let water_color = mix(deep, body, activity * 0.5 + ripple * 0.25);
-  var color = mix(water_color, glow_color, clamp(glow * intensity * 1.1, 0.0, 1.0));
+  var color = mix(water_color, glow_color, clamp(glow * intensity * 1.25, 0.0, 1.0));
   color = mix(color, core_color, clamp(caustic * intensity * 1.35, 0.0, 1.0));
-  color += core_color * caustic * caustic * intensity * 0.22;
+  color += core_color * caustic * caustic * intensity * 0.12;
 
   // Fill the authored polygon right up to its boundary with a narrow antialiased edge.
   // Cell interiors stay almost transparent so the caustic web overlays a map cleanly.
@@ -170,8 +170,9 @@ fn caustic_cell(point: vec2f, seed: u32) -> vec3f {
   let water_mask = smoothstep(0.0, 0.03, edge_distance);
   color = min(color, vec3f(1.0));
 
-  let tint_alpha = 0.045 + 0.035 * activity;
-  let caustic_alpha = clamp(glow * 0.3 + caustic * 0.82, 0.0, 1.0) * intensity;
-  let alpha = clamp(params.opacity * params.transition * water_mask * (tint_alpha + caustic_alpha), 0.0, 1.0);
-  return vec4f(color * alpha, alpha);
+  let tint_alpha = 0.03 + 0.025 * activity;
+  let caustic_alpha = clamp(glow * 0.38 + caustic * 0.72, 0.0, 1.0) * intensity;
+  let light = clamp(params.opacity * params.transition * water_mask * (tint_alpha + caustic_alpha), 0.0, 1.0);
+  // Screen blend: result = light + dst * (1 - light), so the map texture stays visible.
+  return vec4f(color * light, light);
 }

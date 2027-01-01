@@ -135,7 +135,7 @@ test("underwater caustics keeps cell interiors transparent enough to overlay a m
     if (brightness > 140 && difference > 20) brightFilaments++;
   }
   assert.ok(transparentCells > 300, `${transparentCells} map pixels should remain visible through cell interiors`);
-  assert.ok(brightFilaments > 80, `${brightFilaments} pixels should show bright caustic filaments over the map`);
+  assert.ok(brightFilaments > 50, `${brightFilaments} pixels should show bright caustic filaments over the map`);
 });
 
 test("underwater caustics stay fixed in scene space while the light network moves in place", { timeout: 60_000 }, async () => {
