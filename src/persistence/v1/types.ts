@@ -147,6 +147,13 @@ export interface V1IceFieldEffect extends V1PolygonEffectBase {
   readonly turbulence: number;
 }
 
+export interface V1CreepingVinesEffect extends V1PolygonEffectBase {
+  readonly growth: number;
+  readonly speed: number;
+  readonly scale: number;
+  readonly turbulence: number;
+}
+
 export interface V1VortexEffect extends V1PolygonEffectBase {
   readonly swirl: number;
   readonly eyeSize: number;
@@ -179,6 +186,7 @@ export interface V1Effect {
   readonly acidPool?: V1AcidPoolEffect;
   readonly lavaPool?: V1LavaPoolEffect;
   readonly iceField?: V1IceFieldEffect;
+  readonly creepingVines?: V1CreepingVinesEffect;
   readonly vortex?: V1VortexEffect;
   readonly portal?: V1PortalEffect;
   readonly wallOfFire?: V1WallOfFireEffect;

@@ -12,7 +12,7 @@ export async function loadSceneShaders(): Promise<SceneShaders> {
     prepareShader(await resolveShader({ entry: resolve(directory, name), validate: "off" }));
   const loadScene = (name: string) => load(shaderDirectory, name);
   const loadParticle = (name: string) => load(particleShaderDirectory, name);
-  const [assets, fogMask, fogComposite, fogFeather, fogGuide, fogHandle, lightAccumulation, lightGuide, composite, present, radianceCascade, radianceResolve, rain, rainContext, embers, fireflies, cloud, acidPool, lavaPool, iceField, vortex, portal, wallOfFire, wallOfFireGlow, sceneCopy, particleStateUpdate, particleSpawn, particleSteadyStateUpdate, particleSteadyStateFill, particleRetimeLifetime] =
+  const [assets, fogMask, fogComposite, fogFeather, fogGuide, fogHandle, lightAccumulation, lightGuide, composite, present, radianceCascade, radianceResolve, rain, rainContext, embers, fireflies, cloud, acidPool, lavaPool, iceField, creepingVines, vortex, portal, wallOfFire, wallOfFireGlow, sceneCopy, particleStateUpdate, particleSpawn, particleSteadyStateUpdate, particleSteadyStateFill, particleRetimeLifetime] =
     await Promise.all([
       loadScene("assets.wgsl"),
       loadScene("fog-mask.wgsl"),
@@ -34,6 +34,7 @@ export async function loadSceneShaders(): Promise<SceneShaders> {
       loadScene("acid-pool.wgsl"),
       loadScene("lava-pool.wgsl"),
       loadScene("ice-field.wgsl"),
+      loadScene("creeping-vines.wgsl"),
       loadScene("vortex.wgsl"),
       loadScene("portal.wgsl"),
       loadScene("wall-of-fire.wgsl"),
@@ -54,6 +55,6 @@ export async function loadSceneShaders(): Promise<SceneShaders> {
       retimeLifetime: particleRetimeLifetime,
     },
     assets, fogMask, fogComposite, fogFeather, fogGuide, fogHandle, lightAccumulation, lightGuide,
-    composite, present, radianceCascade, radianceResolve, rain, rainContext, embers, fireflies, cloud, acidPool, lavaPool, iceField, vortex, portal, wallOfFire, wallOfFireGlow, sceneCopy,
+    composite, present, radianceCascade, radianceResolve, rain, rainContext, embers, fireflies, cloud, acidPool, lavaPool, iceField, creepingVines, vortex, portal, wallOfFire, wallOfFireGlow, sceneCopy,
   };
 }

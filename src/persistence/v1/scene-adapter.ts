@@ -101,6 +101,12 @@ export function projectV1Scene(scene: V1Scene): SceneDocument {
             vertices: effect.vortex.vertices.map((vertex) => ({ ...vertex })),
             color: { ...(effect.vortex.color ?? { r: 255, g: 255, b: 255 }) },
           }];
+          if (effect.creepingVines) return [{
+            ...effect.creepingVines,
+            kind: "creeping-vines" as const,
+            vertices: effect.creepingVines.vertices.map((vertex) => ({ ...vertex })),
+            color: { ...(effect.creepingVines.color ?? { r: 255, g: 255, b: 255 }) },
+          }];
           if (effect.portal) return [{
             ...effect.portal,
             kind: "portal" as const,
@@ -353,6 +359,15 @@ function persistEffects(effects: readonly PersistableSceneEffect[]) {
           ...common,
           vertices,
           frost: effect.frost,
+          speed: effect.speed,
+          scale: effect.scale,
+          turbulence: effect.turbulence,
+        } };
+      case "creeping-vines":
+        return { creepingVines: {
+          ...common,
+          vertices,
+          growth: effect.growth,
           speed: effect.speed,
           scale: effect.scale,
           turbulence: effect.turbulence,

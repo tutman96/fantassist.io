@@ -2842,7 +2842,7 @@ function validateLight(light: SceneLight): string | null {
 }
 
 function validateEffect(effect: SceneEffect, preview = false): string | null {
-  if (!effect || (effect.kind !== "rain" && effect.kind !== "embers" && effect.kind !== "fireflies" && effect.kind !== "cloud" && effect.kind !== "acid-pool" && effect.kind !== "lava-pool" && effect.kind !== "ice-field" && effect.kind !== "vortex" && effect.kind !== "portal" && effect.kind !== "wall-of-fire")) return "Unsupported effect kind";
+  if (!effect || (effect.kind !== "rain" && effect.kind !== "embers" && effect.kind !== "fireflies" && effect.kind !== "cloud" && effect.kind !== "acid-pool" && effect.kind !== "lava-pool" && effect.kind !== "ice-field" && effect.kind !== "creeping-vines" && effect.kind !== "vortex" && effect.kind !== "portal" && effect.kind !== "wall-of-fire")) return "Unsupported effect kind";
   if (typeof effect.id !== "string" || !effect.id.trim()) return "Effect ID is required";
   const name = normalizeName(effect.name, "Effect");
   if ("error" in name) return name.error;
@@ -2866,6 +2866,13 @@ function validateEffect(effect: SceneEffect, preview = false): string | null {
   }
   if (!Number.isFinite(effect.opacity) || effect.opacity < 0 || effect.opacity > 1) return "Effect opacity must be between 0 and 1";
   if (!Number.isFinite(effect.speed) || effect.speed <= 0) return "Effect speed must be a positive finite number";
+  if (effect.kind === "creeping-vines") {
+    if (!Number.isFinite(effect.growth) || effect.growth < 0 || effect.growth > 1) return "Creeping Vines growth must be between 0 and 1";
+    if (effect.speed < 0.02 || effect.speed > 2.5) return "Creeping Vines speed must be between 0.02 and 2.5";
+    if (!Number.isFinite(effect.scale) || effect.scale < 0.25 || effect.scale > 12) return "Creeping Vines scale must be between 0.25 and 12 grid units";
+    if (!Number.isFinite(effect.turbulence) || effect.turbulence < 0 || effect.turbulence > 1) return "Creeping Vines turbulence must be between 0 and 1";
+    return null;
+  }
   if (effect.kind === "portal") {
     if (!Number.isFinite(effect.swirl) || effect.swirl < 0 || effect.swirl > 1) return "Portal swirl must be between 0 and 1";
     if (!Number.isFinite(effect.rim) || effect.rim < 0 || effect.rim > 1) return "Portal rim must be between 0 and 1";
@@ -2955,6 +2962,8 @@ function sameEffect(left: SceneEffect, right: SceneEffect): boolean {
         && left.minTemperature === right.minTemperature && left.maxTemperature === right.maxTemperature;
     case "ice-field":
       return right.kind === "ice-field" && left.frost === right.frost && left.speed === right.speed && left.scale === right.scale && left.turbulence === right.turbulence;
+    case "creeping-vines":
+      return right.kind === "creeping-vines" && left.growth === right.growth && left.speed === right.speed && left.scale === right.scale && left.turbulence === right.turbulence;
     case "vortex":
       return right.kind === "vortex" && left.swirl === right.swirl && left.speed === right.speed && left.eyeSize === right.eyeSize
         && left.clockwise === right.clockwise && left.turbulence === right.turbulence;

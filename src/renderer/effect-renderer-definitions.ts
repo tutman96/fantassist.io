@@ -10,6 +10,7 @@ export type CloudSceneEffect = Extract<SceneEffect, { readonly kind: "cloud" }>;
 export type AcidPoolSceneEffect = Extract<SceneEffect, { readonly kind: "acid-pool" }>;
 export type LavaPoolSceneEffect = Extract<SceneEffect, { readonly kind: "lava-pool" }>;
 export type IceFieldSceneEffect = Extract<SceneEffect, { readonly kind: "ice-field" }>;
+export type CreepingVinesSceneEffect = Extract<SceneEffect, { readonly kind: "creeping-vines" }>;
 export type VortexSceneEffect = Extract<SceneEffect, { readonly kind: "vortex" }>;
 export type PortalSceneEffect = Extract<SceneEffect, { readonly kind: "portal" }>;
 export type WallOfFireSceneEffect = Extract<SceneEffect, { readonly kind: "wall-of-fire" }>;
@@ -55,6 +56,11 @@ export interface IceFieldEffectDefinition extends EffectRendererDefinitionBase {
   readonly kind: "ice-field";
 }
 
+export interface CreepingVinesEffectDefinition extends EffectRendererDefinitionBase {
+  readonly family: "procedural-pool";
+  readonly kind: "creeping-vines";
+}
+
 export interface VortexEffectDefinition extends EffectRendererDefinitionBase {
   readonly family: "procedural-pool";
   readonly kind: "vortex";
@@ -71,7 +77,7 @@ export interface PathEffectDefinition extends EffectRendererDefinitionBase {
   glowShader(shaders: SceneShaders): ShaderSource;
 }
 
-export type EffectRendererDefinition = ParticleEffectDefinition | CloudEffectDefinition | AcidPoolEffectDefinition | LavaPoolEffectDefinition | IceFieldEffectDefinition | VortexEffectDefinition | PortalEffectDefinition | PathEffectDefinition;
+export type EffectRendererDefinition = ParticleEffectDefinition | CloudEffectDefinition | AcidPoolEffectDefinition | LavaPoolEffectDefinition | IceFieldEffectDefinition | CreepingVinesEffectDefinition | VortexEffectDefinition | PortalEffectDefinition | PathEffectDefinition;
 
 interface ParticleEffectContextDefinition {
   readonly bytesPerParticle: number;
@@ -190,6 +196,17 @@ const DEFINITIONS: Readonly<Record<SceneEffect["kind"], EffectRendererDefinition
     handleColor: [0.3, 0.82, 1, 1],
     drawingHandleColor: [0.6, 0.96, 1, 1],
     shader: (shaders) => shaders.vortex,
+  },
+  "creeping-vines": {
+    family: "procedural-pool",
+    kind: "creeping-vines",
+    blend: "premultiplied",
+    guideColor: [0.18, 0.42, 0.12, 0.5],
+    selectedGuideColor: [0.5, 0.95, 0.32, 0.95],
+    drawingGuideColor: [0.68, 1, 0.42, 1],
+    handleColor: [0.38, 0.88, 0.24, 1],
+    drawingHandleColor: [0.72, 1, 0.48, 1],
+    shader: (shaders) => shaders.creepingVines,
   },
   portal: {
     family: "procedural-point",
