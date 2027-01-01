@@ -203,6 +203,23 @@ export const EDITOR_EFFECT_DEFINITIONS: Readonly<Record<EffectTool, EditorEffect
       color: { r: 84, g: 168, b: 76 }, opacity: 0.94, growth: 0.65, speed: 0.28, scale: 2.4, turbulence: 0.68,
     }),
   },
+  "underwater-caustics": {
+    kind: "underwater-caustics",
+    label: "Underwater Caustics",
+    iconClassName: "size-3 text-cyan-200/85",
+    geometry: "polygon",
+    geometryNoun: "area",
+    controls: [
+      effectControl("Caustic intensity", 0, 100, 1, 0, "%", (effect) => effect.kind === "underwater-caustics" ? effect.intensity * 100 : 0, (effect, intensity) => effect.kind === "underwater-caustics" ? { ...effect, intensity: intensity / 100 } : effect),
+      effectControl("Ripple speed", 0.02, 2.5, 0.02, 2, "", (effect) => effect.kind === "underwater-caustics" ? effect.speed : 0, (effect, speed) => effect.kind === "underwater-caustics" ? { ...effect, speed } : effect),
+      effectControl("Caustic scale", 0.25, 12, 0.25, 2, " grid", (effect) => effect.kind === "underwater-caustics" ? effect.scale : 0, (effect, scale) => effect.kind === "underwater-caustics" ? { ...effect, scale } : effect),
+      effectControl("Turbulence", 0, 100, 1, 0, "%", (effect) => effect.kind === "underwater-caustics" ? effect.turbulence * 100 : 0, (effect, turbulence) => effect.kind === "underwater-caustics" ? { ...effect, turbulence: turbulence / 100 } : effect),
+    ],
+    create: (id, seed) => ({
+      id, seed, kind: "underwater-caustics", name: "Underwater Caustics", visible: true, vertices: [],
+      color: { r: 118, g: 214, b: 255 }, opacity: 0.82, intensity: 0.72, speed: 0.32, scale: 3.2, turbulence: 0.62,
+    }),
+  },
   portal: {
     kind: "portal",
     label: "Portal",

@@ -32,7 +32,7 @@ import {
 } from "./scene-editing";
 
 export type FogPolygonCollection = "fog" | "clear";
-export type EffectKind = "rain" | "embers" | "fireflies" | "cloud" | "acid-pool" | "lava-pool" | "ice-field" | "creeping-vines" | "vortex" | "portal" | "wall-of-fire";
+export type EffectKind = "rain" | "embers" | "fireflies" | "cloud" | "acid-pool" | "lava-pool" | "ice-field" | "creeping-vines" | "underwater-caustics" | "vortex" | "portal" | "wall-of-fire";
 
 export interface GridPointInput {
   readonly x: number;
@@ -126,6 +126,7 @@ const EFFECT_PARAMS: Readonly<Record<EffectKind, readonly (keyof UpdateEffectInp
   "lava-pool": ["crust", "minTemperature", "maxTemperature", "speed", "scale", "turbulence"],
   "ice-field": ["frost", "speed", "scale", "turbulence"],
   "creeping-vines": ["growth", "speed", "scale", "turbulence"],
+  "underwater-caustics": ["intensity", "speed", "scale", "turbulence"],
   vortex: ["swirl", "eyeSize", "clockwise", "speed", "turbulence"],
   portal: ["position", "radius", "swirl", "rim", "speed", "turbulence"],
   "wall-of-fire": ["width", "intensity", "speed", "turbulence"],
@@ -164,6 +165,7 @@ const EFFECT_DEFAULTS: Readonly<Record<EffectKind, {
   "lava-pool": { name: "Lava Pool", color: { r: 255, g: 94, b: 24 }, opacity: 0.95, crust: 0.58, minTemperature: 400, maxTemperature: 6000, speed: 0.22, scale: 2.6, turbulence: 0.65 },
   "ice-field": { name: "Ice Field", color: { r: 146, g: 218, b: 255 }, opacity: 0.88, frost: 0.55, speed: 0.24, scale: 2.8, turbulence: 0.58 },
   "creeping-vines": { name: "Creeping Vines", color: { r: 84, g: 168, b: 76 }, opacity: 0.94, growth: 0.65, speed: 0.28, scale: 2.4, turbulence: 0.68 },
+  "underwater-caustics": { name: "Underwater Caustics", color: { r: 118, g: 214, b: 255 }, opacity: 0.82, intensity: 0.72, speed: 0.32, scale: 3.2, turbulence: 0.62 },
   vortex: { name: "Vortex", color: { r: 111, g: 190, b: 255 }, opacity: 0.9, swirl: 0.65, eyeSize: 0.16, clockwise: true, speed: 0.34, turbulence: 0.64 },
   portal: { name: "Portal", color: { r: 112, g: 62, b: 255 }, opacity: 0.92, swirl: 0.7, rim: 0.55, speed: 0.35, turbulence: 0.6 },
   "wall-of-fire": { name: "Wall of Fire", color: { r: 255, g: 91, b: 24 }, opacity: 0.9, width: 1.2, intensity: 0.86, speed: 1.3, turbulence: 0.78 },
@@ -1597,6 +1599,17 @@ function normalizeNewEffect(input: EffectInput): V1Effect {
       },
     };
   }
+  if (kind === "underwater-caustics") {
+    return {
+      underwaterCaustics: {
+        ...common,
+        intensity: readRange(input.intensity, defaults.intensity ?? 0.72, 0, 1, "intensity"),
+        speed: readRange(input.speed, defaults.speed, 0.02, 2.5, "speed"),
+        scale: readRange(input.scale, defaults.scale ?? 3.2, 0.25, 12, "scale"),
+        turbulence: readRange(input.turbulence, defaults.turbulence ?? 0.62, 0, 1, "turbulence"),
+      },
+    };
+  }
   if (kind === "vortex") {
     return {
       vortex: {
@@ -1624,7 +1637,7 @@ function mergeEffect(current: V1Effect, update: UpdateEffectInput): V1Effect {
   const kind = effectKindOf(current);
   if (!kind) throw new Error("Stored effect has an unsupported kind");
   const existingPortal = current.portal;
-  const currentBase = existingPortal ?? current.rain ?? current.embers ?? current.fireflies ?? current.cloud ?? current.acidPool ?? current.lavaPool ?? current.iceField ?? current.creepingVines ?? current.vortex ?? current.wallOfFire;
+  const currentBase = existingPortal ?? current.rain ?? current.embers ?? current.fireflies ?? current.cloud ?? current.acidPool ?? current.lavaPool ?? current.iceField ?? current.creepingVines ?? current.underwaterCaustics ?? current.vortex ?? current.wallOfFire;
   if (!currentBase) throw new Error("Stored effect is malformed");
   const defaults = EFFECT_DEFAULTS[kind];
   const id = currentBase.id;
@@ -1652,7 +1665,7 @@ function mergeEffect(current: V1Effect, update: UpdateEffectInput): V1Effect {
       },
     };
   }
-  const polygonBase = current.rain ?? current.embers ?? current.fireflies ?? current.cloud ?? current.acidPool ?? current.lavaPool ?? current.iceField ?? current.creepingVines ?? current.vortex ?? current.wallOfFire;
+  const polygonBase = current.rain ?? current.embers ?? current.fireflies ?? current.cloud ?? current.acidPool ?? current.lavaPool ?? current.iceField ?? current.creepingVines ?? current.underwaterCaustics ?? current.vortex ?? current.wallOfFire;
   if (!polygonBase) throw new Error("Stored effect is malformed");
   const vertices = update.vertices !== undefined
     ? (kind === "wall-of-fire"
@@ -1758,6 +1771,18 @@ function mergeEffect(current: V1Effect, update: UpdateEffectInput): V1Effect {
       },
     };
   }
+  if (kind === "underwater-caustics") {
+    const existing = current.underwaterCaustics!;
+    return {
+      underwaterCaustics: {
+        ...common,
+        intensity: readRange(update.intensity, existing.intensity, 0, 1, "intensity"),
+        speed: readRange(update.speed, existing.speed, 0.02, 2.5, "speed"),
+        scale: readRange(update.scale, existing.scale, 0.25, 12, "scale"),
+        turbulence: readRange(update.turbulence, existing.turbulence, 0, 1, "turbulence"),
+      },
+    };
+  }
   if (kind === "vortex") {
     const existing = current.vortex!;
     return {
@@ -1801,6 +1826,7 @@ function effectKindOf(effect: V1Effect): EffectKind | null {
   if (effect.lavaPool) return "lava-pool";
   if (effect.iceField) return "ice-field";
   if (effect.creepingVines) return "creeping-vines";
+  if (effect.underwaterCaustics) return "underwater-caustics";
   if (effect.vortex) return "vortex";
   if (effect.portal) return "portal";
   if (effect.wallOfFire) return "wall-of-fire";
@@ -1808,11 +1834,11 @@ function effectKindOf(effect: V1Effect): EffectKind | null {
 }
 
 function effectIdOf(effect: V1Effect): string | null {
-  return (effect.rain ?? effect.embers ?? effect.fireflies ?? effect.cloud ?? effect.acidPool ?? effect.lavaPool ?? effect.iceField ?? effect.creepingVines ?? effect.vortex ?? effect.portal ?? effect.wallOfFire)?.id ?? null;
+  return (effect.rain ?? effect.embers ?? effect.fireflies ?? effect.cloud ?? effect.acidPool ?? effect.lavaPool ?? effect.iceField ?? effect.creepingVines ?? effect.underwaterCaustics ?? effect.vortex ?? effect.portal ?? effect.wallOfFire)?.id ?? null;
 }
 
 function isEffectKind(value: unknown): value is EffectKind {
-  return value === "rain" || value === "embers" || value === "fireflies" || value === "cloud" || value === "acid-pool" || value === "lava-pool" || value === "ice-field" || value === "creeping-vines" || value === "vortex" || value === "portal" || value === "wall-of-fire";
+  return value === "rain" || value === "embers" || value === "fireflies" || value === "cloud" || value === "acid-pool" || value === "lava-pool" || value === "ice-field" || value === "creeping-vines" || value === "underwater-caustics" || value === "vortex" || value === "portal" || value === "wall-of-fire";
 }
 
 function findEffectState(state: CloudSceneState, layerId: string, effectId: string): CloudEffectState {
