@@ -103,12 +103,13 @@ fn lava_plate_edge(point: vec2f, seed: u32) -> f32 {
 // Author color tinted by physical blackbody chroma and luminance from the shared curves.
 fn lava_blackbody_color(heat: f32, authored: vec3f) -> vec3f {
   let x = clamp(heat, 0.0, 1.0);
-  let kelvin = mix(900.0, 3200.0, smoothstep(0.0, 1.0, x));
-  let reference = 2600.0;
+  let kelvin = mix(700.0, 4200.0, x);
+  let reference = 4500.0;
   let reference_chroma = max(blackbodyChroma(reference), vec3f(0.0001));
   let chroma = clamp(blackbodyChroma(kelvin) / reference_chroma, vec3f(0.25), vec3f(1.6));
-  let luminance = clamp(blackbodyLuminance(kelvin, reference), 0.2, 1.5);
-  return min(authored * chroma * luminance, vec3f(1.0));
+  let compressed_luminance = pow(max(blackbodyLuminance(kelvin, reference), 0.0001), 0.12);
+  let brightness = min(compressed_luminance * (0.55 + 0.45 * x), 1.3);
+  return min(authored * chroma * brightness, vec3f(1.0));
 }
 
 @fragment fn fs_main(input: VertexOutput) -> @location(0) vec4f {
