@@ -1,4 +1,5 @@
-import { procedural_hash_u32, procedural_value_fbm3, procedural_value_noise } from "./procedural-noise.wgsl";
+import { perlinWorleyBand2, perlinWorleyErode2, perlinWorleyShape2 } from "./perlin-worley-noise.wgsl";
+import { procedural_fbm3, procedural_gradient_noise, procedural_hash_u32 } from "./procedural-noise.wgsl";
 
 struct Params {
   target_size: vec2f,
@@ -76,30 +77,60 @@ fn hsv_to_rgb(color: vec3f) -> vec3f {
 
 @fragment fn fs_main(input: VertexOutput) -> @location(0) vec4f {
   if (params.coverage <= 0.0 || params.transition <= 0.0) { discard; }
+  let coverage = clamp(params.coverage, 0.0, 1.0);
   let scale = max(params.cloud_scale, 0.05);
+  let turbulence = clamp(params.turbulence, 0.0, 1.0);
   let seed_angle = f32(procedural_hash_u32(params.seed)) / 4294967295.0 * 6.28318530718;
-  let drift = vec2f(cos(seed_angle), sin(seed_angle)) * params.time * params.speed / scale;
-  let base = input.point_grid / scale;
-  let warp_domain = base * 0.48 + drift * 0.24;
+  let phase = params.time * params.speed;
+  let drift = vec2f(cos(seed_angle), sin(seed_angle)) * phase / scale;
+  let evolution = vec2f(phase * 0.34, -phase * 0.24);
+  let seed_offset = vec2f(
+    f32(procedural_hash_u32(params.seed ^ 0x68bc21ebu)) / 4294967295.0,
+    f32(procedural_hash_u32(params.seed ^ 0x02e5be93u)) / 4294967295.0,
+  ) * 37.0;
+  let base = input.point_grid / scale + seed_offset;
+  let warp_domain = base * 0.55 - drift * 0.35;
   let warp = vec2f(
-    procedural_value_noise(warp_domain + vec2f(7.3, 19.1), params.seed, 17u),
-    procedural_value_noise(warp_domain + vec2f(31.7, 5.9), params.seed, 47u),
-  ) - vec2f(0.5);
-  let domain = base + drift + warp * params.turbulence * 0.9;
-  let broad = procedural_value_fbm3(domain * 0.78, params.seed, 79u);
-  let billow = procedural_value_noise(domain * 1.61 - drift * 0.38 + vec2f(13.8, 2.4), params.seed, 151u);
-  let field = clamp(broad * mix(0.88, 0.72, params.turbulence) + billow * mix(0.12, 0.28, params.turbulence), 0.0, 1.0);
-  let threshold = 0.72 - params.coverage * 0.55;
-  let body = smoothstep(threshold - 0.13, threshold + 0.11, field);
+    procedural_gradient_noise(warp_domain + vec2f(7.3, 19.1), params.seed, 17u),
+    procedural_gradient_noise(warp_domain + vec2f(31.7, 5.9), params.seed, 47u),
+  );
+  let warped = base - drift + warp * mix(0.15, 0.5, turbulence);
+
+  // Perlin-Worley cloud shape: smooth Perlin fBM filled out by billowing Worley bands.
+  let perlin = 0.5 + 0.5 * procedural_fbm3(warped * 0.58 + evolution * 0.4, params.seed, 79u);
+  let low_billow = perlinWorleyBand2(warped * 1.15 + vec2f(11.3, 4.7) + evolution, params.seed, 101u);
+  let high_billow = perlinWorleyBand2(warped * 2.25 + vec2f(3.9, 17.3) + evolution * 1.7 - drift * 0.3, params.seed, 137u);
+  let shape = perlinWorleyShape2(perlin, low_billow, high_billow);
+  let threshold = mix(0.96, 0.61, coverage);
+
+  // Wispy detail erosion at the cloud/fog boundary.
+  let detail_domain = warped * vec2f(4.6, 4.2) + vec2f(5.7, 11.3) + evolution * 2.3 - drift * 0.55;
+  let detail_perlin = 0.5 + 0.5 * procedural_gradient_noise(detail_domain * 1.15 + vec2f(2.1, 9.4), params.seed, 211u);
+  let detail_band = perlinWorleyBand2(detail_domain, params.seed, 181u);
+  let detail = clamp(detail_perlin * 0.45 + detail_band * 0.55, 0.0, 1.0);
+  let density = perlinWorleyErode2(
+    shape,
+    threshold,
+    detail,
+    mix(0.06, 0.2, turbulence),
+    mix(0.24, 0.1, turbulence),
+  );
+
+  // Soft density-based lighting: lit billow edges, slightly shaded dense cores.
+  let thickness = smoothstep(threshold, threshold + 0.28, shape);
+  let billow_light = smoothstep(0.42, 0.85, shape);
+  let shading = (0.8 + 0.32 * billow_light) * mix(1.04, 0.9, thickness) * mix(0.94, 1.06, detail);
+
   let edge_width = clamp(scale * 0.3, 0.2, 1.1);
   let edge = smoothstep(0.0, edge_width, polygon_edge_distance(input.point_grid));
-  let alpha = clamp(params.opacity * params.transition * body * edge, 0.0, 1.0);
-  let color_phase = clamp(field * 0.62 + billow * 0.38, 0.0, 1.0);
+  let alpha = clamp(params.opacity * params.transition * density * edge, 0.0, 1.0);
+  let color_phase = clamp(shape * 0.58 + detail * 0.42, 0.0, 1.0);
   let authored_hsv = rgb_to_hsv(params.color);
   let cloud_color = hsv_to_rgb(vec3f(
     fract(authored_hsv.x + mix(-0.035, 0.045, color_phase)),
     clamp(authored_hsv.y * mix(1.08, 0.88, color_phase), 0.0, 1.0),
-    clamp(authored_hsv.z * mix(0.68, 1.2, color_phase), 0.0, 1.0),
+    clamp(authored_hsv.z * mix(0.7, 1.18, color_phase), 0.0, 1.0),
   ));
-  return vec4f(cloud_color * alpha, alpha);
+  let lit_color = min(cloud_color * shading, vec3f(1.0));
+  return vec4f(lit_color * alpha, alpha);
 }

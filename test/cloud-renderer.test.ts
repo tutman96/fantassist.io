@@ -15,12 +15,12 @@ import { renderHeadlessScene } from "../scripts/render-scene";
 
 const digest = (pixels: Uint8Array) => createHash("sha256").update(pixels).digest("hex");
 
-test("cloud shader uses the shared low-cost warped value-noise generator", async () => {
+test("cloud shader uses the shared Perlin-Worley cloud-noise helpers", async () => {
   const shader = (await loadSceneShaders()).cloud.wgsl;
-  assert.match(shader, /procedural_value_fbm3/);
-  assert.match(shader, /procedural_value_noise/);
-  assert.match(shader, /warp_domain/);
-  assert.doesNotMatch(shader, /procedural_gradient_noise\(domain/);
+  assert.match(shader, /perlinWorleyBand2/);
+  assert.match(shader, /perlinWorleyShape2/);
+  assert.match(shader, /perlinWorleyErode2/);
+  assert.match(shader, /procedural_fbm3/);
 });
 
 function cloudScene(color = { r: 96, g: 101, b: 110 }) {
