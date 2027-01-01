@@ -2,7 +2,7 @@ import { procedural_curl2 } from "./curl-noise-2d.wgsl";
 import { procedural_fbm3, procedural_gradient_noise, procedural_hash_u32 } from "./procedural-noise.wgsl";
 
 // Underwater Caustics: a top-down light network of refracted-light cells, bright
-// filaments, and hot nodes that screen-blends over the scene to preserve the map.
+// filaments, and hot nodes that multiply-light over the map so its texture shows through.
 
 struct Params {
   target_size: vec2f,
@@ -157,8 +157,8 @@ fn caustic_cell(point: vec2f, seed: u32) -> vec3f {
   let rich = mix(authored, tint * tint * authored_max, 0.78);
   let deep = rich * 0.24 + vec3f(0.006, 0.014, 0.028);
   let body = rich * 0.62 + vec3f(0.02, 0.04, 0.07);
-  let glow_color = mix(rich, vec3f(1.0), 0.28);
-  let core_color = mix(rich, vec3f(1.0), 0.64);
+  let glow_color = mix(rich, vec3f(1.0), 0.15);
+  let core_color = mix(rich, vec3f(1.0), 0.45);
   let water_color = mix(deep, body, activity * 0.5 + ripple * 0.25);
   var color = mix(water_color, glow_color, clamp(glow * intensity * 1.25, 0.0, 1.0));
   color = mix(color, core_color, clamp(caustic * intensity * 1.35, 0.0, 1.0));
@@ -171,8 +171,10 @@ fn caustic_cell(point: vec2f, seed: u32) -> vec3f {
   color = min(color, vec3f(1.0));
 
   let tint_alpha = 0.03 + 0.025 * activity;
-  let caustic_alpha = clamp(glow * 0.38 + caustic * 0.72, 0.0, 1.0) * intensity;
-  let light = clamp(params.opacity * params.transition * water_mask * (tint_alpha + caustic_alpha), 0.0, 1.0);
-  // Screen blend: result = light + dst * (1 - light), so the map texture stays visible.
-  return vec4f(color * light, light);
+  let light_shape = clamp(tint_alpha + glow * 0.38 + caustic * 0.72, 0.0, 1.0);
+  let light = clamp(params.opacity * params.transition * water_mask * light_shape * intensity, 0.0, 1.0);
+  // Multiply-light blend: result = dst * (1 + boost), so the map texture shows through
+  // the caustic light instead of being covered by an overlay.
+  let boost = min(color * light * 6.0, vec3f(3.0));
+  return vec4f(boost, light);
 }

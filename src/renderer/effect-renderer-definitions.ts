@@ -218,7 +218,7 @@ const DEFINITIONS: Readonly<Record<SceneEffect["kind"], EffectRendererDefinition
     family: "procedural-pool",
     kind: "underwater-caustics",
     blend: {
-      color: { src: "one", dst: "one-minus-src", op: "add" },
+      color: { src: "dst", dst: "one", op: "add" },
       alpha: { src: "zero", dst: "one", op: "add" },
     },
     guideColor: [0.1, 0.42, 0.58, 0.5],

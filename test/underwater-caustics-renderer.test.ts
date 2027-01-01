@@ -5,7 +5,7 @@ import test from "node:test";
 import { init, target } from "vgpu/node";
 
 import { createSampleSceneDocument, freezeSceneDocument } from "../src/engine/scene-document";
-import type { UnderwaterCausticsEffect } from "../src/engine/scene-document";
+import type { SceneDocument, UnderwaterCausticsEffect } from "../src/engine/scene-document";
 import { createSceneEngine } from "../src/engine/scene-engine";
 import { DEFAULT_DISPLAY, getTableBounds } from "../src/engine/table-camera";
 import { createRenderPlan } from "../src/renderer/render-plan";
@@ -28,32 +28,40 @@ test("underwater caustics shader uses a warped cell network, hot nodes, and shar
   assert.doesNotMatch(shader, /\bdrift\b/);
 });
 
-function causticsScene(color = { r: 118, g: 214, b: 255 }) {
+const CAUSTICS: UnderwaterCausticsEffect = {
+  id: "underwater-caustics",
+  kind: "underwater-caustics",
+  name: "Underwater Caustics",
+  visible: true,
+  vertices: [{ x: 8, y: 6 }, { x: 22, y: 6 }, { x: 28, y: 12 }, { x: 20, y: 19 }, { x: 10, y: 17 }, { x: 6, y: 11 }],
+  seed: 5521,
+  color: { r: 118, g: 214, b: 255 },
+  opacity: 0.82,
+  intensity: 0.72,
+  speed: 0.32,
+  scale: 3.2,
+  turbulence: 0.62,
+};
+
+function causticsScene(color = CAUSTICS.color, update: Partial<UnderwaterCausticsEffect> = {}) {
   const base = createSampleSceneDocument();
   return freezeSceneDocument({
     ...base,
-    layers: [{
-      id: "effects",
-      name: "Effects",
-      type: "effects",
-      visible: true,
-      effects: [{
-        id: "underwater-caustics",
-        kind: "underwater-caustics",
-        name: "Underwater Caustics",
+    layers: [
+      ...base.layers.filter((layer) => layer.type === "assets"),
+      {
+        id: "effects",
+        name: "Effects",
+        type: "effects",
         visible: true,
-        vertices: [{ x: 8, y: 6 }, { x: 22, y: 6 }, { x: 28, y: 12 }, { x: 20, y: 19 }, { x: 10, y: 17 }, { x: 6, y: 11 }],
-        seed: 5521,
-        color,
-        opacity: 0.82,
-        intensity: 0.72,
-        speed: 0.32,
-        scale: 3.2,
-        turbulence: 0.62,
-      }],
-    }],
-    assets: [],
+        effects: [{ ...CAUSTICS, color, ...update }],
+      },
+    ],
   });
+}
+
+function withoutEffects(scene: SceneDocument) {
+  return freezeSceneDocument({ ...scene, layers: scene.layers.filter((layer) => layer.type !== "effects") });
 }
 
 function updateCaustics(scene: ReturnType<typeof causticsScene>, update: Partial<UnderwaterCausticsEffect>) {
@@ -66,51 +74,79 @@ function updateCaustics(scene: ReturnType<typeof causticsScene>, update: Partial
   });
 }
 
-test("underwater caustics animate deterministically inside their polygon with bright filaments", { timeout: 60_000 }, async () => {
+function channelDelta(pixels: Uint8Array, baseline: Uint8Array, offset: number) {
+  return Math.max(
+    Math.abs(pixels[offset]! - baseline[offset]!),
+    Math.abs(pixels[offset + 1]! - baseline[offset + 1]!),
+    Math.abs(pixels[offset + 2]! - baseline[offset + 2]!),
+  );
+}
+
+function addedLuminance(pixels: Uint8Array, baseline: Uint8Array) {
+  let total = 0;
+  let count = 0;
+  for (let offset = 0; offset < pixels.length; offset += 4) {
+    const over = (pixels[offset]! + pixels[offset + 1]! + pixels[offset + 2]!) / 3;
+    const under = (baseline[offset]! + baseline[offset + 1]! + baseline[offset + 2]!) / 3;
+    const difference = over - under;
+    if (Math.abs(difference) <= 2) continue;
+    total += difference;
+    count++;
+  }
+  return count === 0 ? 0 : total / count;
+}
+
+test("underwater caustics animate deterministically inside their polygon as light on the map", { timeout: 60_000 }, async () => {
   const scene = causticsScene();
+  const baselineScene = withoutEffects(scene);
   const size = [512, 288] as const;
-  const render = (time: number) => renderHeadlessScene({ adapter: "auto", profile: "output", size, time, scene });
-  const first = await render(2.2);
-  const repeated = await render(2.2);
-  const later = await render(3.4);
+  const render = (sceneToRender: SceneDocument, time: number) => renderHeadlessScene({
+    adapter: "auto", profile: "output", size, time, scene: sceneToRender,
+  });
+  const baseline = await render(baselineScene, 2.2);
+  const first = await render(scene, 2.2);
+  const repeated = await render(scene, 2.2);
+  const later = await render(scene, 3.4);
   assert.equal(digest(first.pixels), digest(repeated.pixels));
   assert.notEqual(digest(first.pixels), digest(later.pixels));
+  assert.notEqual(digest(first.pixels), digest(baseline.pixels));
 
   const bounds = getTableBounds(scene.table, DEFAULT_DISPLAY);
   let inside = 0;
   let outside = 0;
-  let coolWater = 0;
+  let coolLight = 0;
   let brightFilaments = 0;
   for (let y = 0; y < size[1]; y++) for (let x = 0; x < size[0]; x++) {
     const offset = (y * size[0] + x) * 4;
-    const red = first.pixels[offset];
-    const green = first.pixels[offset + 1];
-    const blue = first.pixels[offset + 2];
-    const value = Math.max(red, green, blue);
-    if (value <= 3) continue;
+    const difference = channelDelta(first.pixels, baseline.pixels, offset);
     const gridX = bounds.left + (x + 0.5) / size[0] * bounds.width;
     const gridY = bounds.top + (y + 0.5) / size[1] * bounds.height;
     const contained = gridX >= 6 && gridX <= 28 && gridY >= 6 && gridY <= 19;
-    if (contained) inside++;
-    else outside++;
-    if (blue >= red && green >= red) coolWater++;
-    if (value > 130) brightFilaments++;
+    if (contained) {
+      if (difference > 3) {
+        inside++;
+        if (first.pixels[offset + 2]! >= first.pixels[offset]!) coolLight++;
+        if (difference > 30) brightFilaments++;
+      }
+    } else if (difference > 1) {
+      outside++;
+    }
   }
-  assert.ok(inside > 1_000, `${inside} pixels should contain caustics`);
+  assert.ok(inside > 1_000, `${inside} pixels should receive caustic light`);
   assert.equal(outside, 0);
-  assert.ok(coolWater > 500, `${coolWater} pixels should read as cool water`);
-  assert.ok(brightFilaments > 150, `${brightFilaments} pixels should show bright caustic filaments`);
+  assert.ok(coolLight > 500, `${coolLight} lit pixels should read as cool water light`);
+  assert.ok(brightFilaments > 100, `${brightFilaments} pixels should show bright caustic filaments`);
 });
 
-test("underwater caustics keeps cell interiors transparent enough to overlay a map", { timeout: 60_000 }, async () => {
+test("underwater caustics multiplies with the map instead of covering it", { timeout: 60_000 }, async () => {
   const sample = causticsScene();
-  const effect = sample.layers[0];
-  assert.equal(effect.type, "effects");
+  const effectLayer = sample.layers.find((layer) => layer.type === "effects");
+  assert.ok(effectLayer && effectLayer.type === "effects");
   const map = createSampleSceneDocument();
   const mapOnly = freezeSceneDocument({ ...map, layers: map.layers });
   const overlaid = freezeSceneDocument({
     ...map,
-    layers: [...map.layers, { id: "effects", name: "Effects", type: "effects", visible: true, effects: effect.effects }],
+    layers: [...map.layers, { id: "effects", name: "Effects", type: "effects", visible: true, effects: effectLayer.effects }],
   });
   const size = [256, 144] as const;
   const options = { adapter: "auto", profile: "output", size, time: 1.6 } as const;
@@ -124,26 +160,25 @@ test("underwater caustics keeps cell interiors transparent enough to overlay a m
     const gridY = bounds.top + (y + 0.5) / size[1] * bounds.height;
     if (gridX < 18 || gridX > 28 || gridY < 6 || gridY > 19) continue;
     const offset = (y * size[0] + x) * 4;
-    if (Math.max(baseline.pixels[offset], baseline.pixels[offset + 1], baseline.pixels[offset + 2]) <= 15) continue;
-    const difference = Math.max(
-      Math.abs(composite.pixels[offset] - baseline.pixels[offset]),
-      Math.abs(composite.pixels[offset + 1] - baseline.pixels[offset + 1]),
-      Math.abs(composite.pixels[offset + 2] - baseline.pixels[offset + 2]),
-    );
-    const brightness = Math.max(composite.pixels[offset], composite.pixels[offset + 1], composite.pixels[offset + 2]);
+    if (Math.max(baseline.pixels[offset]!, baseline.pixels[offset + 1]!, baseline.pixels[offset + 2]!) <= 15) continue;
+    const difference = channelDelta(composite.pixels, baseline.pixels, offset);
     if (difference <= 12) transparentCells++;
-    if (brightness > 140 && difference > 20) brightFilaments++;
+    if (difference > 25) brightFilaments++;
   }
-  assert.ok(transparentCells > 300, `${transparentCells} map pixels should remain visible through cell interiors`);
-  assert.ok(brightFilaments > 50, `${brightFilaments} pixels should show bright caustic filaments over the map`);
+  assert.ok(transparentCells > 300, `${transparentCells} map pixels should remain unchanged through cell interiors`);
+  assert.ok(brightFilaments > 40, `${brightFilaments} pixels should show caustic light over the map`);
 });
 
 test("underwater caustics stay fixed in scene space while the light network moves in place", { timeout: 60_000 }, async () => {
   const scene = causticsScene();
+  const baselineScene = withoutEffects(scene);
   const size = [512, 288] as const;
-  const render = (time: number) => renderHeadlessScene({ adapter: "auto", profile: "output", size, time, scene });
-  const first = await render(1.6);
-  const later = await render(3.6);
+  const render = (sceneToRender: SceneDocument, time: number) => renderHeadlessScene({
+    adapter: "auto", profile: "output", size, time, scene: sceneToRender,
+  });
+  const baseline = await render(baselineScene, 1.6);
+  const first = await render(scene, 1.6);
+  const later = await render(scene, 3.6);
   const stats = (pixels: Uint8Array) => {
     let total = 0;
     let sumX = 0;
@@ -153,8 +188,9 @@ test("underwater caustics stay fixed in scene space while the light network move
     let minY: number = size[1];
     let maxY = -1;
     for (let pixel = 0; pixel < size[0] * size[1]; pixel++) {
-      const weight = pixels[pixel * 4 + 2]!;
-      if (weight <= 12) continue;
+      const offset = pixel * 4;
+      const weight = Math.max(0, pixels[offset + 2]! - baseline.pixels[offset + 2]!);
+      if (weight <= 3) continue;
       const x = pixel % size[0];
       const y = Math.floor(pixel / size[0]);
       total += weight;
@@ -176,38 +212,31 @@ test("underwater caustics stay fixed in scene space while the light network move
 
 test("underwater caustics support intensity, authored color, speed, scale, and turbulence changes", { timeout: 60_000 }, async () => {
   const base = causticsScene();
+  const baseline = await renderHeadlessScene({
+    adapter: "auto", profile: "output", size: [256, 144], time: 2.2, scene: withoutEffects(base),
+  });
   const options = { adapter: "auto", profile: "output", size: [256, 144], time: 2.2 } as const;
   const cool = await renderHeadlessScene({ ...options, scene: base });
   const warm = await renderHeadlessScene({ ...options, scene: causticsScene({ r: 255, g: 170, b: 90 }) });
   assert.notEqual(digest(cool.pixels), digest(warm.pixels));
-  const warmth = (pixels: Uint8Array) => {
+  const addedWarmth = (pixels: Uint8Array) => {
     let total = 0;
     let count = 0;
     for (let offset = 0; offset < pixels.length; offset += 4) {
-      const red = pixels[offset];
-      const green = pixels[offset + 1];
-      const blue = pixels[offset + 2];
-      if (Math.max(red, green, blue) <= 3) continue;
-      total += red - blue;
+      const deltaRed = pixels[offset]! - baseline.pixels[offset]!;
+      const deltaBlue = pixels[offset + 2]! - baseline.pixels[offset + 2]!;
+      if (Math.abs(deltaRed) + Math.abs(deltaBlue) <= 4) continue;
+      total += deltaRed - deltaBlue;
       count++;
     }
     return total / Math.max(count, 1);
   };
-  assert.ok(warmth(warm.pixels) > warmth(cool.pixels) + 12, "authored color should tint the water and caustics");
+  assert.ok(addedWarmth(warm.pixels) > addedWarmth(cool.pixels) + 8, "authored color should tint the caustic light");
 
   const dim = await renderHeadlessScene({ ...options, scene: updateCaustics(base, { intensity: 0.1 }) });
   const bright = await renderHeadlessScene({ ...options, scene: updateCaustics(base, { intensity: 1 }) });
   assert.notEqual(digest(dim.pixels), digest(bright.pixels));
-  const brightness = (pixels: Uint8Array) => {
-    let total = 0;
-    let count = 0;
-    for (let offset = 0; offset < pixels.length; offset += 4) {
-      const value = (pixels[offset] + pixels[offset + 1] + pixels[offset + 2]) / 3;
-      if (value > 3) { total += value; count++; }
-    }
-    return total / Math.max(count, 1);
-  };
-  assert.ok(brightness(bright.pixels) > brightness(dim.pixels) + 8, "higher intensity should brighten the caustic filaments");
+  assert.ok(addedLuminance(bright.pixels, baseline.pixels) > addedLuminance(dim.pixels, baseline.pixels) + 1, "higher intensity should brighten the caustic filaments");
 
   const slow = await renderHeadlessScene({ ...options, scene: updateCaustics(base, { speed: 0.1 }) });
   const fast = await renderHeadlessScene({ ...options, scene: updateCaustics(base, { speed: 1.1 }) });
@@ -222,11 +251,14 @@ test("underwater caustics support intensity, authored color, speed, scale, and t
 
 test("underwater caustics update live parameters and fade resources in and out", { timeout: 60_000 }, async () => {
   const complete = causticsScene();
-  const effectLayer = complete.layers[0];
-  assert.equal(effectLayer.type, "effects");
-  const effect = effectLayer.effects[0];
+  const effectLayer = complete.layers.find((layer) => layer.type === "effects");
+  assert.ok(effectLayer && effectLayer.type === "effects");
+  const effect = effectLayer.effects[0]!;
   assert.equal(effect.kind, "underwater-caustics");
-  const initial = freezeSceneDocument({ ...complete, layers: [{ ...effectLayer, effects: [] }] });
+  const initial = freezeSceneDocument({
+    ...complete,
+    layers: complete.layers.map((layer) => layer.id === effectLayer.id ? { ...effectLayer, effects: [] } : layer),
+  });
   const engine = createSceneEngine(initial);
   const gpu = await init({ adapter: "auto", label: "underwater-caustics-lifecycle" });
   const destination = target(gpu, { size: [256, 144], format: "rgba8unorm" });
