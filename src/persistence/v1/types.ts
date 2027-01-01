@@ -146,8 +146,8 @@ export interface V1IceFieldEffect extends V1EffectBase {
 
 export interface V1VortexEffect extends V1EffectBase {
   readonly swirl: number;
+  readonly eyeSize: number;
   readonly speed: number;
-  readonly scale: number;
   readonly turbulence: number;
 }
 

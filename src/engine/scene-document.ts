@@ -117,8 +117,8 @@ export interface IceFieldEffect extends SceneEffectBase {
 export interface VortexEffect extends SceneEffectBase {
   readonly kind: "vortex";
   readonly swirl: number;
+  readonly eyeSize: number;
   readonly speed: number;
-  readonly scale: number;
   readonly turbulence: number;
 }
 

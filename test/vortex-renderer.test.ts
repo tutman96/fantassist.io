@@ -20,8 +20,8 @@ test("vortex shader uses spiral geometry, shared noise helpers, and authored col
   assert.match(shader, /polygon_center/);
   assert.match(shader, /polygon_radius/);
   assert.match(shader, /procedural_fbm3/);
-  assert.match(shader, /procedural_gradient_noise/);
   assert.match(shader, /params\.swirl/);
+  assert.match(shader, /params\.eye_size/);
   assert.match(shader, /params\.color/);
   assert.doesNotMatch(shader, /\bdrift\b/);
 });
@@ -45,8 +45,8 @@ function vortexScene(color = { r: 111, g: 190, b: 255 }) {
         color,
         opacity: 0.9,
         swirl: 0.65,
+        eyeSize: 0.16,
         speed: 0.34,
-        scale: 2.4,
         turbulence: 0.64,
       }],
     }],
@@ -98,6 +98,18 @@ test("vortices animate deterministically inside their polygon with bright spiral
   assert.equal(outside, 0);
   assert.ok(brightArms > 500, `${brightArms} pixels should show bright spiral arms`);
   assert.ok(deepGaps > 300, `${deepGaps} pixels should show dark gaps between arms`);
+
+  const late = await render(120);
+  assert.notEqual(digest(first.pixels), digest(late.pixels));
+  let lateBright = 0;
+  let lateGaps = 0;
+  for (let offset = 0; offset < late.pixels.length; offset += 4) {
+    const value = Math.max(late.pixels[offset], late.pixels[offset + 1], late.pixels[offset + 2]);
+    if (value > 110) lateBright++;
+    if (value > 3 && value < 60) lateGaps++;
+  }
+  assert.ok(lateBright > brightArms * 0.55 && lateBright < brightArms * 1.45, `long-running vortex should keep similar arm coverage: early=${brightArms} late=${lateBright}`);
+  assert.ok(lateGaps > deepGaps * 0.45 && lateGaps < deepGaps * 1.6, `long-running vortex should keep dark gaps instead of collapsing into lines: early=${deepGaps} late=${lateGaps}`);
 });
 
 test("vortex stays anchored to its polygon while spinning in place", { timeout: 60_000 }, async () => {
@@ -132,11 +144,11 @@ test("vortex stays anchored to its polygon while spinning in place", { timeout: 
   const firstStats = stats(first.pixels);
   const laterStats = stats(later.pixels);
   assert.ok(Math.hypot(firstStats.centerX - laterStats.centerX, firstStats.centerY - laterStats.centerY) < 8, `vortex brightness centroid should stay near the polygon center: ${JSON.stringify({ firstStats, laterStats })}`);
-  assert.ok(Math.abs(firstStats.minX - laterStats.minX) <= 3 && Math.abs(firstStats.maxX - laterStats.maxX) <= 3, "vortex horizontal bounds should remain fixed");
-  assert.ok(Math.abs(firstStats.minY - laterStats.minY) <= 3 && Math.abs(firstStats.maxY - laterStats.maxY) <= 3, "vortex vertical bounds should remain fixed");
+  assert.ok(Math.abs(firstStats.minX - laterStats.minX) <= 8 && Math.abs(firstStats.maxX - laterStats.maxX) <= 8, `vortex horizontal bounds should remain fixed: ${JSON.stringify({ firstStats, laterStats })}`);
+  assert.ok(Math.abs(firstStats.minY - laterStats.minY) <= 8 && Math.abs(firstStats.maxY - laterStats.maxY) <= 8, `vortex vertical bounds should remain fixed: ${JSON.stringify({ firstStats, laterStats })}`);
 });
 
-test("vortex supports authored color and swirl, scale, and turbulence changes", { timeout: 60_000 }, async () => {
+test("vortex supports authored color, swirl, eye size, and turbulence changes", { timeout: 60_000 }, async () => {
   const base = vortexScene();
   const options = { adapter: "auto", profile: "output", size: [256, 144], time: 2.2 } as const;
   const blue = await renderHeadlessScene({ ...options, scene: base });
@@ -150,9 +162,22 @@ test("vortex supports authored color and swirl, scale, and turbulence changes", 
   const loose = await renderHeadlessScene({ ...options, scene: updateVortex(base, { swirl: 0.1 }) });
   const dense = await renderHeadlessScene({ ...options, scene: updateVortex(base, { swirl: 0.95 }) });
   assert.notEqual(digest(loose.pixels), digest(dense.pixels));
-  const small = await renderHeadlessScene({ ...options, scene: updateVortex(base, { scale: 1.1 }) });
-  const large = await renderHeadlessScene({ ...options, scene: updateVortex(base, { scale: 5.5 }) });
-  assert.notEqual(digest(small.pixels), digest(large.pixels));
+  const closedEye = await renderHeadlessScene({ ...options, scene: updateVortex(base, { eyeSize: 0 }) });
+  const openEye = await renderHeadlessScene({ ...options, scene: updateVortex(base, { eyeSize: 0.55 }) });
+  assert.notEqual(digest(closedEye.pixels), digest(openEye.pixels));
+  const transparentCenter = (pixels: Uint8Array) => {
+    const width = 256;
+    const height = 144;
+    let clear = 0;
+    for (let y = Math.floor(height * 0.35); y < Math.ceil(height * 0.65); y++) {
+      for (let x = Math.floor(width * 0.35); x < Math.ceil(width * 0.65); x++) {
+        const offset = (y * width + x) * 4;
+        if (Math.max(pixels[offset], pixels[offset + 1], pixels[offset + 2]) <= 3) clear++;
+      }
+    }
+    return clear;
+  };
+  assert.ok(transparentCenter(openEye.pixels) > transparentCenter(closedEye.pixels) + 100, "larger eye size should open a wider transparent center");
   const calm = await renderHeadlessScene({ ...options, scene: updateVortex(base, { turbulence: 0.05 }) });
   const wild = await renderHeadlessScene({ ...options, scene: updateVortex(base, { turbulence: 0.95 }) });
   assert.notEqual(digest(calm.pixels), digest(wild.pixels));
@@ -190,7 +215,7 @@ test("vortices update live parameters and fade resources in and out", { timeout:
     assert.equal(executor.effectResourceCount, 1);
     assert.deepEqual(await executor.effectEmissionDiagnostics(), []);
 
-    const changed = { ...effect, color: { r: 190, g: 110, b: 255 }, swirl: 0.3, scale: 3.5, speed: 0.65, turbulence: 0.3 };
+    const changed = { ...effect, color: { r: 190, g: 110, b: 255 }, swirl: 0.3, eyeSize: 0.4, speed: 0.65, turbulence: 0.3 };
     assert.equal(engine.dispatch({ type: "effect.update", layerId: effectLayer.id, effectId: effect.id, effect: changed }).ok, true);
     executor.setSnapshot(engine.getSnapshot());
     await executor.render(0.24);

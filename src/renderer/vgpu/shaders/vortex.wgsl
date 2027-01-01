@@ -1,7 +1,7 @@
-import { procedural_fbm3, procedural_gradient_noise, procedural_hash_u32, procedural_value_noise } from "./procedural-noise.wgsl";
+import { procedural_fbm3, procedural_hash_u32, procedural_value_noise } from "./procedural-noise.wgsl";
 
-// Vortex: a fixed top-down maelstrom centered on the authored polygon with differential
-// rotation, log-spiral arms, turbulent eddies, a bright eye ring, and orbiting debris flecks.
+// Vortex: a fixed top-down maelstrom centered on the authored polygon with a configurable
+// open eye, log-spiral arms, bounded periodic shear, turbulent eddies, and orbiting flecks.
 
 struct Params {
   target_size: vec2f,
@@ -17,7 +17,7 @@ struct Params {
   seed: u32,
   opacity: f32,
   swirl: f32,
-  pool_scale: f32,
+  eye_size: f32,
   speed: f32,
   turbulence: f32,
   transition: f32,
@@ -100,20 +100,28 @@ fn vortex_fbm01(point: vec2f, seed: u32, channel: u32) -> f32 {
   let delta = input.point_grid - center;
   let radial = clamp(length(delta) / max_radius, 0.0, 1.15);
   let angle = atan2(delta.y, delta.x);
-  let phase = params.time * params.speed;
+  let cycle = params.time * params.speed;
   let swirl = clamp(params.swirl, 0.0, 1.0);
+  let eye_size = clamp(params.eye_size, 0.0, 0.7);
   let turbulence = clamp(params.turbulence, 0.0, 1.0);
-  let detail = max_radius / max(params.pool_scale, 0.25);
-  let radial_detail = radial * detail;
+  let detail = max_radius / 2.4;
+  let relative_radius = clamp((radial - eye_size) / max(1.0 - eye_size, 0.15), 0.0, 1.2);
+  let radial_detail = relative_radius * detail;
 
-  // Differential spin: inner bands lap the outer bands, twisting the log-spiral arms.
-  let spin = phase * 2.15 / (0.42 + radial * 1.15);
+  // Uniform spin rotates the whole maelstrom; bounded periodic shear breathes the arms without
+  // accumulating windings, so long-running sessions stay stable instead of collapsing into lines.
+  let spin = cycle * 1.35 - floor(cycle * 1.35 / 6.2831853) * 6.2831853;
+  let shear = sin(cycle * 0.55 + relative_radius * 5.2) * 0.34
+    + sin(cycle * 0.91 - relative_radius * 7.8) * 0.16;
   let twist = mix(0.85, 2.85, swirl);
-  let spiral_angle = angle + log(max(radial, 0.04)) * twist - spin;
+  let spiral_radius = max(relative_radius, 0.015);
+  let spiral_angle = angle + log(spiral_radius + 0.035) * twist - spin - shear;
   let orbit = vec2f(cos(spiral_angle), sin(spiral_angle));
 
-  let arm_warp = vortex_fbm01(orbit * 1.35 + vec2f(radial_detail * 0.95, phase * 0.11) + generated_seed, params.seed, 101u);
-  let arm_detail = vortex_fbm01(orbit * 2.4 + vec2f(radial_detail * 2.1 - phase * 0.14, phase * 0.07) + generated_seed, params.seed, 131u);
+  let time_orbit = vec2f(cos(cycle * 0.19), sin(cycle * 0.19)) * 1.35;
+  let time_orbit_fine = vec2f(cos(cycle * 0.31 + 1.7), sin(cycle * 0.31 + 1.7)) * 0.85;
+  let arm_warp = vortex_fbm01(orbit * 1.35 + vec2f(radial_detail * 0.95, 0.0) + time_orbit + generated_seed, params.seed, 101u);
+  let arm_detail = vortex_fbm01(orbit * 2.4 + vec2f(radial_detail * 2.1, 0.0) + time_orbit_fine + generated_seed, params.seed, 131u);
   let warp_strength = mix(0.6, 4.4, turbulence);
 
   let wave_a = 0.5 + 0.5 * sin(spiral_angle * 3.0 + arm_warp * warp_strength + 1.2);
@@ -125,15 +133,16 @@ fn vortex_fbm01(point: vec2f, seed: u32, channel: u32) -> f32 {
   let arm_field = (arms_a * 0.82 + arms_b + arms_c) * mix(0.72, 1.2, swirl);
 
   // Ragged dust lanes and tiny orbiting flecks follow the same spiral.
-  let dust = vortex_fbm01(orbit * 2.1 + vec2f(radial_detail * 1.55, -phase * 0.16) + generated_seed * 0.37, params.seed, 151u);
+  let dust = vortex_fbm01(orbit * 2.1 + vec2f(radial_detail * 1.55, 0.0) + time_orbit * 0.7 + generated_seed * 0.37, params.seed, 151u);
   let lanes = smoothstep(0.32, 0.82, dust);
-  let fleck_noise = procedural_value_noise(orbit * 4.2 + vec2f(radial_detail * 4.6, phase * 0.22) + generated_seed, params.seed, 181u);
+  let fleck_noise = procedural_value_noise(orbit * 4.2 + vec2f(radial_detail * 4.6, 0.0) + time_orbit_fine * 0.9 + generated_seed, params.seed, 181u);
   let flecks = smoothstep(0.8, 0.94, fleck_noise) * (0.35 + 0.65 * lanes);
 
-  let eye_distance = (radial - 0.125) / 0.052;
+  let eye_distance = (radial - (eye_size + 0.042)) / max(0.032, 0.03 + eye_size * 0.1);
   let eye_ring = exp(-eye_distance * eye_distance);
-  let eye_open = smoothstep(0.025, 0.105, radial);
-  let outer_fade = 1.0 - smoothstep(0.7, 1.02, radial);
+  let eye_open = smoothstep(eye_size - 0.015, eye_size + 0.055, radial);
+  let fade_start = min(0.9, max(0.68, eye_size + 0.08));
+  let outer_fade = 1.0 - smoothstep(fade_start, 1.04, radial);
   let edge_distance = polygon_edge_distance(input.point_grid);
   let edge_fade = smoothstep(0.0, max(max_radius * 0.12, 0.18), edge_distance);
   let envelope = outer_fade * edge_fade;
@@ -145,7 +154,7 @@ fn vortex_fbm01(point: vec2f, seed: u32, channel: u32) -> f32 {
     0.0,
     1.6,
   );
-  let pulse = 0.94 + 0.06 * sin(params.time * (1.1 + params.speed * 1.8) + radial * 8.0);
+  let pulse = 0.94 + 0.06 * sin(cycle * (2.2 + params.speed * 2.0) + radial * 8.0);
 
   let authored = params.color;
   let deep = authored * vec3f(0.1, 0.13, 0.2) + vec3f(0.004, 0.007, 0.014);
@@ -157,7 +166,7 @@ fn vortex_fbm01(point: vec2f, seed: u32, channel: u32) -> f32 {
   vortex_color += hot * flecks * 0.42 * envelope;
   vortex_color = min(vortex_color, vec3f(1.0));
 
-  let haze = 0.11 * envelope * outer_fade;
+  let haze = 0.11 * envelope * eye_open;
   let alpha = clamp(params.opacity * params.transition * clamp(energy * 0.78 + haze, 0.0, 1.0) * pulse, 0.0, 1.0);
   return vec4f(vortex_color * alpha, alpha);
 }

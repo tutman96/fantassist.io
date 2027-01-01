@@ -127,7 +127,7 @@ export type CloudEffectState =
   | (CloudEffectStateBase & { readonly kind: "acid-pool"; readonly bubbles: number; readonly speed: number; readonly scale: number; readonly turbulence: number })
   | (CloudEffectStateBase & { readonly kind: "lava-pool"; readonly crust: number; readonly speed: number; readonly scale: number; readonly turbulence: number; readonly minTemperature: number; readonly maxTemperature: number })
   | (CloudEffectStateBase & { readonly kind: "ice-field"; readonly frost: number; readonly speed: number; readonly scale: number; readonly turbulence: number })
-  | (CloudEffectStateBase & { readonly kind: "vortex"; readonly swirl: number; readonly speed: number; readonly scale: number; readonly turbulence: number })
+  | (CloudEffectStateBase & { readonly kind: "vortex"; readonly swirl: number; readonly speed: number; readonly eyeSize: number; readonly turbulence: number })
   | (CloudEffectStateBase & { readonly kind: "wall-of-fire"; readonly width: number; readonly intensity: number; readonly speed: number; readonly turbulence: number });
 
 export type CloudSceneLayerState =
@@ -429,7 +429,7 @@ function effectState(effect: V1Effect, layerId: string): CloudEffectState | null
       kind: "vortex",
       swirl: effect.vortex.swirl,
       speed: effect.vortex.speed,
-      scale: effect.vortex.scale,
+      eyeSize: effect.vortex.eyeSize,
       turbulence: effect.vortex.turbulence,
     };
   }

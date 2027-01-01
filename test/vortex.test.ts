@@ -23,8 +23,8 @@ const VORTEX: VortexEffect = {
   color: { r: 111, g: 190, b: 255 },
   opacity: 0.9,
   swirl: 0.65,
+  eyeSize: 0.16,
   speed: 0.34,
-  scale: 2.4,
   turbulence: 0.64,
 };
 
@@ -62,7 +62,7 @@ test("v1 codec and adapter preserve vortex effects through projection and patchi
             opacity: VORTEX.opacity,
             swirl: VORTEX.swirl,
             speed: VORTEX.speed,
-            scale: VORTEX.scale,
+            eyeSize: VORTEX.eyeSize,
             turbulence: VORTEX.turbulence,
           },
         }],
@@ -83,13 +83,14 @@ test("v1 codec and adapter preserve vortex effects through projection and patchi
     ...document,
     layers: document.layers.map((layer) => layer.type === "effects" ? {
       ...layer,
-      effects: layer.effects.map((effect) => effect.kind === "vortex" ? { ...effect, swirl: 0.25, speed: 0.75, visible: false } : effect),
+      effects: layer.effects.map((effect) => effect.kind === "vortex" ? { ...effect, swirl: 0.25, eyeSize: 0.3, speed: 0.75, visible: false } : effect),
     } : layer),
   }, 4);
   assert.equal(patched.version, 4);
   assert.deepEqual(patched.layers[0].effectsLayer?.effects[0].vortex, {
     ...scene.layers[0].effectsLayer?.effects[0].vortex,
     swirl: 0.25,
+    eyeSize: 0.3,
     speed: 0.75,
     visible: false,
   });
@@ -100,7 +101,7 @@ test("vortex effects validate procedural parameters and preserve history", () =>
   assert.deepEqual(engine.dispatch({ type: "effect.insert", layerId: "effects", effect: { ...VORTEX, id: "vortex/two" } }), {
     ok: true, changed: true, revision: 1,
   });
-  const updated = { ...VORTEX, id: "vortex/two", swirl: 0.3, scale: 4.5, turbulence: 0.35 };
+  const updated = { ...VORTEX, id: "vortex/two", swirl: 0.3, eyeSize: 0.35, turbulence: 0.35 };
   assert.equal(engine.dispatch({ type: "effect.update", layerId: "effects", effectId: "vortex/two", effect: updated }).ok, true);
   const current = () => {
     const layer = engine.getSnapshot().scene.layers[1];
@@ -116,8 +117,8 @@ test("vortex effects validate procedural parameters and preserve history", () =>
     { ...VORTEX, swirl: 1.1 },
     { ...VORTEX, speed: 0 },
     { ...VORTEX, speed: 2.51 },
-    { ...VORTEX, scale: 0 },
-    { ...VORTEX, scale: 12.1 },
+    { ...VORTEX, eyeSize: -0.1 },
+    { ...VORTEX, eyeSize: 0.71 },
     { ...VORTEX, turbulence: -0.1 },
     { ...VORTEX, turbulence: 1.1 },
   ]) {
@@ -150,8 +151,8 @@ test("MCP/cloud vortex tools apply defaults, persist updates, validate keys, and
   assert.deepEqual(added.effect.color, { r: 111, g: 190, b: 255 });
   assert.equal(added.effect.opacity, 0.9);
   assert.equal(added.effect.swirl, 0.65);
+  assert.equal(added.effect.eyeSize, 0.16);
   assert.equal(added.effect.speed, 0.34);
-  assert.equal(added.effect.scale, 2.4);
   assert.equal(added.effect.turbulence, 0.64);
 
   const updated = await updateCloudSceneEffect({
@@ -159,13 +160,13 @@ test("MCP/cloud vortex tools apply defaults, persist updates, validate keys, and
     userId,
     sceneKey: created.sceneKey,
     effectId: added.effect.id,
-    update: { name: "Maelstrom", swirl: 0.85, speed: 0.6, scale: 3.5, turbulence: 0.35 },
+    update: { name: "Maelstrom", swirl: 0.85, speed: 0.6, eyeSize: 0.45, turbulence: 0.35 },
   });
   assert.equal(updated.effect.kind, "vortex");
   assert.equal(updated.effect.name, "Maelstrom");
   assert.equal(updated.effect.swirl, 0.85);
   assert.equal(updated.effect.speed, 0.6);
-  assert.equal(updated.effect.scale, 3.5);
+  assert.equal(updated.effect.eyeSize, 0.45);
   assert.equal(updated.effect.turbulence, 0.35);
 
   await assert.rejects(
@@ -196,6 +197,16 @@ test("MCP/cloud vortex tools apply defaults, persist updates, validate keys, and
       update: { swirl: 1.2 },
     }),
     /swirl must be between 0 and 1/,
+  );
+  await assert.rejects(
+    () => updateCloudSceneEffect({
+      store,
+      userId,
+      sceneKey: created.sceneKey,
+      effectId: added.effect.id,
+      update: { eyeSize: 0.8 },
+    }),
+    /eyeSize must be between 0 and 0.7/,
   );
 
   const removed = await removeCloudSceneEffect({
