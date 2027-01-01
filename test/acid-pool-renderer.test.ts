@@ -20,6 +20,7 @@ test("acid pool shader uses the shared procedural noise helpers", async () => {
   assert.match(shader, /procedural_fbm3/);
   assert.match(shader, /procedural_gradient_noise/);
   assert.match(shader, /acid_bubble/);
+  assert.doesNotMatch(shader, /\bdrift\b/);
 });
 
 function acidScene(color = { r: 118, g: 222, b: 74 }) {
@@ -91,6 +92,43 @@ test("acid pools animate deterministically in top-down grid space and stay insid
   assert.ok(inside > 1_000, `${inside} pixels should contain acid surface`);
   assert.equal(outside, 0);
   assert.ok(greenDominant > inside * 0.8, `${greenDominant}/${inside} acid pixels should retain the green authored palette`);
+});
+
+test("acid pool stays fixed in scene space while its surface animates", { timeout: 60_000 }, async () => {
+  const scene = acidScene();
+  const size = [512, 288] as const;
+  const render = (time: number) => renderHeadlessScene({ adapter: "auto", profile: "output", size, time, scene });
+  const first = await render(1.6);
+  const later = await render(3.6);
+  assert.notEqual(digest(first.pixels), digest(later.pixels));
+  const stats = (pixels: Uint8Array) => {
+    let total = 0;
+    let sumX = 0;
+    let sumY = 0;
+    let minX: number = size[0];
+    let maxX = -1;
+    let minY: number = size[1];
+    let maxY = -1;
+    for (let pixel = 0; pixel < size[0] * size[1]; pixel++) {
+      const weight = pixels[pixel * 4 + 1]!;
+      if (weight <= 12) continue;
+      const x = pixel % size[0];
+      const y = Math.floor(pixel / size[0]);
+      total += weight;
+      sumX += x * weight;
+      sumY += y * weight;
+      minX = Math.min(minX, x);
+      maxX = Math.max(maxX, x);
+      minY = Math.min(minY, y);
+      maxY = Math.max(maxY, y);
+    }
+    return { centerX: sumX / total, centerY: sumY / total, minX, maxX, minY, maxY };
+  };
+  const firstStats = stats(first.pixels);
+  const laterStats = stats(later.pixels);
+  assert.ok(Math.hypot(firstStats.centerX - laterStats.centerX, firstStats.centerY - laterStats.centerY) < 1.5, `acid pool centroid should not drift: ${JSON.stringify({ firstStats, laterStats })}`);
+  assert.ok(Math.abs(firstStats.minX - laterStats.minX) <= 2 && Math.abs(firstStats.maxX - laterStats.maxX) <= 2, "acid pool horizontal bounds should remain fixed");
+  assert.ok(Math.abs(firstStats.minY - laterStats.minY) <= 2 && Math.abs(firstStats.maxY - laterStats.maxY) <= 2, "acid pool vertical bounds should remain fixed");
 });
 
 test("acid pool supports distinct color variants and coverage zero is empty", { timeout: 60_000 }, async () => {

@@ -83,32 +83,37 @@ fn acid_hash(cell: vec2i, seed: u32, channel: u32) -> f32 {
   return f32(procedural_hash_u32(mixed)) / 4294967295.0;
 }
 
-// One surface bubble per jittered cell. Returns (body, rim, glint) before coverage masking.
-fn acid_bubble(point: vec2f, seed: u32, time: f32) -> vec3f {
+// One surface bubble per jittered cell. Returns (body, rim, glint, contact shadow) before coverage masking.
+fn acid_bubble(point: vec2f, seed: u32, time: f32, channel: u32) -> vec4f {
   let cell = vec2i(floor(point));
   let local = fract(point);
-  let bubble_active = acid_hash(cell, seed, 301u);
-  if (bubble_active < 0.28) { return vec3f(0.0); }
+  let bubble_active = acid_hash(cell, seed, channel + 301u);
+  if (bubble_active < 0.24) { return vec4f(0.0); }
   let center = vec2f(
-    0.3 + 0.4 * acid_hash(cell, seed, 303u),
-    0.3 + 0.4 * acid_hash(cell, seed, 305u),
+    0.29 + 0.42 * acid_hash(cell, seed, channel + 303u),
+    0.29 + 0.42 * acid_hash(cell, seed, channel + 305u),
   );
-  let max_radius = 0.09 + 0.15 * acid_hash(cell, seed, 307u);
-  let rate = 0.4 + 0.65 * acid_hash(cell, seed, 311u);
-  let start = acid_hash(cell, seed, 313u);
+  let max_radius = 0.11 + 0.19 * acid_hash(cell, seed, channel + 307u);
+  let rate = 0.38 + 0.62 * acid_hash(cell, seed, channel + 311u);
+  let start = acid_hash(cell, seed, channel + 313u);
   let cycle = fract(time * rate * (0.55 + params.speed * 0.9) + start);
   let growth = sin(3.14159265 * cycle);
-  let radius = max(0.035, max_radius * (0.38 + 0.62 * growth));
+  let radius = max(0.04, max_radius * (0.36 + 0.64 * growth));
   let presence = smoothstep(0.0, 0.14, cycle) * (1.0 - smoothstep(0.84, 0.97, cycle));
   let delta = local - center;
   let distance = length(delta);
-  let body = (1.0 - smoothstep(radius - 0.035, radius + 0.012, distance)) * presence;
-  let rim = smoothstep(radius - 0.055, radius - 0.015, distance)
-    * (1.0 - smoothstep(radius, radius + 0.02, distance))
+  let body = (1.0 - smoothstep(radius - 0.03, radius + 0.01, distance)) * presence;
+  let rim = smoothstep(radius - 0.06, radius - 0.02, distance)
+    * (1.0 - smoothstep(radius, radius + 0.015, distance))
     * presence;
-  let glint_offset = (delta - vec2f(-radius * 0.34, -radius * 0.34)) / max(radius, 0.03);
-  let glint = exp(-16.0 * dot(glint_offset, glint_offset)) * presence * body;
-  return vec3f(body, rim, glint);
+  // A large glossy highlight on the upper-left lip and a subtle lower-right caustic crescent.
+  let glint_delta = (delta - vec2f(-radius * 0.32, -radius * 0.34)) / max(radius * 0.32, 0.015);
+  let glint = exp(-3.6 * dot(glint_delta, glint_delta)) * body;
+  let crescent_delta = (delta - vec2f(radius * 0.26, radius * 0.3)) / max(radius * 0.3, 0.015);
+  let crescent = exp(-4.5 * dot(crescent_delta, crescent_delta)) * body;
+  let shadow_delta = (delta - vec2f(radius * 0.2, radius * 0.26)) / max(radius * 0.95, 0.02);
+  let shadow = exp(-2.2 * dot(shadow_delta, shadow_delta)) * presence;
+  return vec4f(body, clamp(rim + crescent * 0.5, 0.0, 1.0), glint, shadow);
 }
 
 @fragment fn fs_main(input: VertexOutput) -> @location(0) vec4f {
@@ -116,49 +121,79 @@ fn acid_bubble(point: vec2f, seed: u32, time: f32) -> vec3f {
   let coverage = clamp(params.coverage, 0.0, 1.0);
   let scale = max(params.pool_scale, 0.05);
   let turbulence = clamp(params.turbulence, 0.0, 1.0);
-  let seed_angle = f32(procedural_hash_u32(params.seed)) / 4294967295.0 * 6.28318530718;
   let phase = params.time * params.speed;
-  let drift = vec2f(cos(seed_angle), sin(seed_angle)) * phase / scale;
   let seed_offset = vec2f(
     f32(procedural_hash_u32(params.seed ^ 0x68bc21ebu)) / 4294967295.0,
     f32(procedural_hash_u32(params.seed ^ 0x02e5be93u)) / 4294967295.0,
   ) * 37.0;
   let base = input.point_grid / scale + seed_offset;
-  let warp_domain = base * 0.62 - drift * 0.45;
+  let warp_domain = base * 0.62;
   let warp = vec2f(
     procedural_gradient_noise(warp_domain + vec2f(7.3, 19.1), params.seed, 17u),
     procedural_gradient_noise(warp_domain + vec2f(31.7, 5.9), params.seed, 47u),
   );
-  let warped = base - drift + warp * mix(0.18, 0.58, turbulence);
+  let warped = base + warp * mix(0.18, 0.58, turbulence);
+  // The pool stays fixed in scene coordinates; bounded local churn animates the surface in place.
+  let churn = vec2f(sin(phase * 0.37), cos(phase * 0.29)) * 0.34;
+  let churn_fine = vec2f(sin(phase * 0.23 + 1.7), cos(phase * 0.31 + 0.4)) * 0.5;
 
-  // Viscous acid surface: slow broad swirls plus sharp caustic veins.
-  let broad = procedural_fbm3(warped * 0.72 + vec2f(0.0, phase * 0.12), params.seed, 79u);
-  let swirl = procedural_gradient_noise(warped * 1.85 + vec2f(3.7, -phase * 0.34), params.seed, 101u);
-  let vein_domain = warped * 2.75 + vec2f(13.1, 5.3) - vec2f(0.0, phase * 0.5) + vec2f(swirl, -swirl) * turbulence * 0.35;
+  // Viscous liquid surface: slow convection, caustic veins, and fine ripples drive colour and normals.
+  let broad = procedural_fbm3(warped * 0.72 + churn, params.seed, 79u);
+  let swirl = procedural_gradient_noise(warped * 1.85 + vec2f(3.7, 5.1) + churn_fine, params.seed, 101u);
+  let vein_domain = warped * 2.75 + vec2f(13.1, 5.3) + churn * 0.7 + vec2f(swirl, -swirl) * turbulence * 0.35;
   let veins = procedural_gradient_noise(vein_domain, params.seed, 149u);
-  let field = clamp(0.5 + 0.5 * (broad * 0.82 + swirl * 0.34 + veins * 0.22), 0.0, 1.0);
-  let threshold = mix(0.9, 0.34, coverage);
-  let surface = smoothstep(threshold - 0.16, threshold + 0.12, field);
+  let fine = procedural_gradient_noise(warped * 5.4 + vec2f(2.2, 8.8) + churn_fine * 1.1, params.seed, 173u);
+  let surface_height = broad * 0.6 + swirl * 0.25 + veins * 0.08 + fine * mix(0.015, 0.05, turbulence);
 
-  let bubble_point = warped * 2.35 + vec2f(5.7, 11.3) - vec2f(0.0, phase * 0.75) - drift * 0.35;
-  let bubble = acid_bubble(bubble_point, params.seed, params.time);
-  let bubble_alpha = bubble.x * 0.55 + bubble.y * 0.9 + bubble.z * 1.1;
-
+  // A wavy shoreline inside the authored polygon; coverage shrinks or expands the liquid puddle.
   let edge_distance = polygon_edge_distance(input.point_grid);
-  let edge_width = clamp(scale * 0.28, 0.18, 1.05);
-  let edge = smoothstep(0.0, edge_width, edge_distance);
-  let surface_rim = smoothstep(0.0, 0.22, edge_distance) * (1.0 - smoothstep(0.22, 0.55, edge_distance));
-  let density = clamp(surface + bubble_alpha * surface, 0.0, 1.0);
-  let alpha = clamp(params.opacity * params.transition * density * edge, 0.0, 1.0);
+  let shore_width = clamp(scale * 0.34, 0.18, 1.2);
+  let shore_inset = (1.0 - coverage) * shore_width * 1.25;
+  let shore_boundary = edge_distance - shore_inset
+    + (broad * 0.65 + swirl * 0.35) * shore_width * mix(0.28, 0.7, turbulence);
+  let liquid_mask = smoothstep(0.0, shore_width * 0.38, shore_boundary);
+  let meniscus = smoothstep(-0.02, 0.1, shore_boundary) * (1.0 - smoothstep(0.1, 0.37, shore_boundary));
 
-  let color_phase = clamp(field * 0.62 + veins * 0.22 + swirl * 0.16 + bubble.x * 0.12, 0.0, 1.0);
+  // Surface normals from the liquid height field, scaled back to grid units so zoom does not change shading.
+  let grid_per_pixel = 1.0 / max(params.pixels_per_grid, 0.001);
+  let slope = vec2f(dpdx(surface_height), dpdy(surface_height)) * grid_per_pixel * scale * 0.62;
+  let normal = normalize(vec3f(-slope.x, -slope.y, 1.0));
+  let light_direction = normalize(vec3f(-0.55, -0.68, 1.0));
+  let half_vector = normalize(light_direction + vec3f(0.0, 0.0, 1.0));
+  let diffuse = clamp(0.44 + 0.78 * max(dot(normal, light_direction), 0.0), 0.36, 1.22);
+  let specular_raw = pow(max(dot(normal, half_vector), 0.0), 28.0);
+  let specular_flat = pow(half_vector.z, 28.0);
+  let specular_broad = max(specular_raw - specular_flat, 0.0);
+  let specular_sharp = max(pow(max(dot(normal, half_vector), 0.0), 72.0) - pow(half_vector.z, 72.0), 0.0);
+
+  // Depth absorption: shallow edges glow yellow-green, deep interior falls to rich emerald.
+  let depth_from_edge = smoothstep(0.0, shore_width * 2.6, shore_boundary);
+  let depth = clamp(0.15 + 0.58 * depth_from_edge + 0.42 * (broad * 0.5 + 0.5), 0.0, 1.0);
+  let caustic = pow(clamp(1.0 - abs(veins) * 2.8, 0.0, 1.0), 2.4);
   let authored_hsv = rgb_to_hsv(params.color);
   var acid_color = hsv_to_rgb(vec3f(
-    fract(authored_hsv.x + mix(-0.055, 0.07, color_phase)),
-    clamp(authored_hsv.y * mix(1.06, 0.82, color_phase), 0.0, 1.0),
-    clamp(authored_hsv.z * mix(0.5, 1.34, color_phase), 0.0, 1.0),
+    fract(authored_hsv.x + mix(0.07, -0.035, depth) + veins * 0.018),
+    clamp(authored_hsv.y * mix(0.88, 1.18, depth), 0.0, 1.0),
+    clamp(authored_hsv.z * mix(1.15, 0.06, depth), 0.03, 1.0),
   ));
-  acid_color = mix(acid_color, min(acid_color * 1.45 + vec3f(0.05), vec3f(1.0)), clamp(bubble.x * 0.65 + bubble.y * 0.5, 0.0, 1.0));
-  acid_color = min(acid_color + vec3f(0.88, 0.96, 0.72) * bubble.z * 0.55 + acid_color * surface_rim * 0.35, vec3f(1.0));
+  acid_color *= mix(0.42, 1.24, diffuse);
+  acid_color += mix(acid_color, vec3f(0.78, 1.0, 0.54), 0.76) * caustic * mix(0.28, 0.58, depth);
+  acid_color += vec3f(0.82, 1.0, 0.62) * (specular_broad * 0.9 + specular_sharp * 1.25) * mix(0.5, 1.0, depth_from_edge);
+  let edge_shadow = smoothstep(0.04, 0.2, shore_boundary) * (1.0 - smoothstep(0.2, 0.5, shore_boundary));
+  acid_color *= 1.0 - edge_shadow * 0.35;
+
+  let bubble_a = acid_bubble(base * 1.65 + vec2f(5.7, 11.3), params.seed, params.time, 0u);
+  let bubble_b = acid_bubble(base * 4.1 + vec2f(17.4, 2.9), params.seed ^ 0x9e3779b9u, params.time, 100u);
+  let bubble_body = clamp(max(bubble_a.x, bubble_b.x * 0.62), 0.0, 1.0);
+  let bubble_rim = clamp(max(bubble_a.y, bubble_b.y * 0.68), 0.0, 1.0);
+  let bubble_glint = clamp(max(bubble_a.z, bubble_b.z * 0.72), 0.0, 1.0);
+  let bubble_shadow = clamp(max(bubble_a.w, bubble_b.w * 0.72), 0.0, 1.0) * (1.0 - bubble_body * 0.55);
+  acid_color *= 1.0 - bubble_shadow * 0.4;
+  acid_color = mix(acid_color, min(acid_color * 1.45 + vec3f(0.05, 0.07, 0.025), vec3f(1.0)), bubble_body * 0.4);
+  acid_color = min(acid_color + vec3f(0.68, 0.96, 0.44) * bubble_rim * 0.62 + vec3f(0.95, 1.0, 0.78) * bubble_glint * 1.05, vec3f(1.0));
+  acid_color += vec3f(0.72, 0.95, 0.44) * meniscus * 0.32;
+  acid_color = min(acid_color, vec3f(1.0));
+
+  let alpha = clamp(params.opacity * params.transition * liquid_mask, 0.0, 1.0);
   return vec4f(acid_color * alpha, alpha);
 }
