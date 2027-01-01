@@ -63,7 +63,8 @@ export function EditorToolbar({
   };
 
   return (
-    <aside aria-label="Editor tools" className="absolute top-3 left-3 z-10 flex items-center gap-1 border border-violet-300/15 bg-[#100d20]/92 p-1.5 shadow-[0_18px_50px_rgba(0,0,0,0.45)] backdrop-blur-xl sm:top-4 sm:left-4 sm:flex-col">
+    <div className="absolute top-3 left-3 z-10 max-w-[calc(100vw-1.5rem)] sm:top-4 sm:left-4">
+      <aside aria-label="Editor tools" className="flex max-h-[calc(100svh-5rem)] items-center gap-1 overflow-x-auto overscroll-x-contain border border-violet-300/15 bg-[#100d20]/92 p-1.5 shadow-[0_18px_50px_rgba(0,0,0,0.45)] backdrop-blur-xl [scrollbar-width:none] [&::-webkit-scrollbar]:hidden [&>*]:shrink-0 sm:flex-col sm:overflow-x-hidden sm:overflow-y-auto">
       {/* Keep the input rendered: Safari and installed PWAs may ignore click() on display:none file inputs. */}
       <input
         ref={uploadInput}
@@ -96,7 +97,7 @@ export function EditorToolbar({
           }).finally(() => setUploading(false));
         }}
       />
-      <ButtonGroup className="sm:flex-col sm:[&>*:not(:first-child)]:border-l">
+      <ButtonGroup className="shrink-0 sm:flex-col sm:[&>*:not(:first-child)]:border-l">
         <ToolToggle label="Edit assets" pressed={tool === "assets"} onPressedChange={() => onToolChange("assets")} showTooltip={false}><MousePointer2 /></ToolToggle>
         <ToolButton
           label={uploading ? "Adding assets" : "Add asset"}
@@ -118,19 +119,19 @@ export function EditorToolbar({
       {sceneSnapshot.fogDrawingActive || sceneSnapshot.effectDrawingActive ? (
         <>
           <ToolbarSeparator />
-          <ButtonGroup className="sm:flex-col sm:[&>*:not(:first-child)]:border-l [&_[data-slot=tooltip-trigger]]:rounded-none!">
+          <ButtonGroup className="shrink-0 sm:flex-col sm:[&>*:not(:first-child)]:border-l [&_[data-slot=tooltip-trigger]]:rounded-none!">
             <ToolButton label={tool === "effects" ? `Finish effect ${editorEffectDefinition(effectTool).geometryNoun}` : tool === "wall" ? "Finish wall" : "Finish fog polygon"} onClick={() => tool === "effects" ? engine.commitActiveEffect() : engine.commitActiveFogPolygon()}><Check /></ToolButton>
             <ToolButton label={tool === "effects" ? `Cancel effect ${editorEffectDefinition(effectTool).geometryNoun}` : tool === "wall" ? "Cancel wall" : "Cancel fog polygon"} onClick={() => engine.cancelActivePreview()}><X /></ToolButton>
           </ButtonGroup>
         </>
       ) : null}
       <ToolbarSeparator />
-      <ButtonGroup className="sm:flex-col sm:[&>*:not(:first-child)]:border-l [&_[data-slot=tooltip-trigger]]:rounded-none!">
+      <ButtonGroup className="shrink-0 sm:flex-col sm:[&>*:not(:first-child)]:border-l [&_[data-slot=tooltip-trigger]]:rounded-none!">
         <ToolButton label="Undo" shortcut="⌘Z" disabled={!sceneSnapshot.canUndo} onClick={() => engine.undo()}><Undo2 /></ToolButton>
         <ToolButton label="Redo" shortcut="⇧⌘Z" disabled={!sceneSnapshot.canRedo} onClick={() => engine.redo()}><Redo2 /></ToolButton>
       </ButtonGroup>
       <ToolbarSeparator />
-      <ButtonGroup className="sm:flex-col sm:[&>*:not(:first-child)]:border-l [&_[data-slot=tooltip-trigger]]:rounded-none!">
+      <ButtonGroup className="shrink-0 sm:flex-col sm:[&>*:not(:first-child)]:border-l [&_[data-slot=tooltip-trigger]]:rounded-none!">
         <ToolButton label="Fit table" onClick={() => session.fitTable(sceneSnapshot.scene.table)}><LocateFixed /></ToolButton>
         <ToolButton label="Reset table view" onClick={() => engine.dispatch({
           type: "table.camera",
@@ -148,7 +149,7 @@ export function EditorToolbar({
                 });
               }}
               style={{ borderRadius: 0 }}
-              className="size-9 border border-transparent text-violet-100/70 hover:border-violet-300/15 hover:bg-violet-400/10 hover:text-white data-[state=on]:border-violet-300/35 data-[state=on]:bg-gradient-to-br data-[state=on]:from-violet-500/30 data-[state=on]:to-fuchsia-500/20 data-[state=on]:text-violet-50"
+              className="size-9 max-sm:size-10 border border-transparent text-violet-100/70 hover:border-violet-300/15 hover:bg-violet-400/10 hover:text-white data-[state=on]:border-violet-300/35 data-[state=on]:bg-gradient-to-br data-[state=on]:from-violet-500/30 data-[state=on]:to-fuchsia-500/20 data-[state=on]:text-violet-50"
             >
               <Grid3X3 />
             </Toggle>
@@ -157,12 +158,13 @@ export function EditorToolbar({
         </Tooltip>
       </ButtonGroup>
       <ToolbarSeparator />
-      <ButtonGroup className="sm:flex-col sm:[&>*:not(:first-child)]:border-l [&_[data-slot=tooltip-trigger]]:rounded-none!">
+      <ButtonGroup className="shrink-0 sm:flex-col sm:[&>*:not(:first-child)]:border-l [&_[data-slot=tooltip-trigger]]:rounded-none!">
         <ToolButton label={tool === "table" ? "Zoom display view in" : "Zoom in"} onClick={() => zoomAtCenter(1.15)}><Plus /></ToolButton>
         <ToolButton label={tool === "table" ? "Zoom display view out" : "Zoom out"} onClick={() => zoomAtCenter(1 / 1.15)}><Minus /></ToolButton>
       </ButtonGroup>
+      </aside>
       {uploadError ? <p role="alert" className="absolute top-full left-0 mt-2 w-60 border border-red-300/20 bg-[#100d20]/96 px-2.5 py-2 text-[10px] text-red-300 shadow-lg [overflow-wrap:anywhere] sm:top-0 sm:left-full sm:mt-0 sm:ml-2">{uploadError}</p> : null}
-    </aside>
+    </div>
   );
 }
 
@@ -179,7 +181,7 @@ function ToolToggle({ children, label, pressed, onPressedChange, showTooltip = t
       pressed={pressed}
       onPressedChange={onPressedChange}
       style={{ borderRadius: 0 }}
-      className="size-9 border border-transparent text-violet-100/60 hover:border-violet-300/20 hover:bg-violet-400/12 hover:text-white data-[state=on]:border-violet-300/50 data-[state=on]:bg-violet-500/35 data-[state=on]:text-white data-[state=on]:shadow-[inset_3px_0_0_#c4b5fd,0_0_14px_rgba(139,92,246,0.35)] data-[state=on]:[&_svg]:stroke-white data-[state=on]:[&_svg]:stroke-[2.5] data-[state=on]:[&_svg]:drop-shadow-[0_0_4px_rgba(221,214,254,0.7)]"
+      className="size-9 max-sm:size-10 border border-transparent text-violet-100/60 hover:border-violet-300/20 hover:bg-violet-400/12 hover:text-white data-[state=on]:border-violet-300/50 data-[state=on]:bg-violet-500/35 data-[state=on]:text-white data-[state=on]:shadow-[inset_3px_0_0_#c4b5fd,0_0_14px_rgba(139,92,246,0.35)] data-[state=on]:[&_svg]:stroke-white data-[state=on]:[&_svg]:stroke-[2.5] data-[state=on]:[&_svg]:drop-shadow-[0_0_4px_rgba(221,214,254,0.7)]"
     >
       {children}
     </Toggle>
@@ -204,7 +206,7 @@ function ToolButton({ children, disabled, label, onClick, shortcut }: { readonly
           disabled={disabled}
           onClick={onClick}
           style={{ borderRadius: 0 }}
-          className="border border-transparent text-violet-100/70 hover:border-violet-300/15 hover:bg-violet-400/10 hover:text-white disabled:text-violet-100/30 [&_svg]:size-4"
+          className="max-sm:size-10 border border-transparent text-violet-100/70 hover:border-violet-300/15 hover:bg-violet-400/10 hover:text-white disabled:text-violet-100/30 [&_svg]:size-4"
         >
           {children}
         </Button>
