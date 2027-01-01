@@ -14,6 +14,13 @@ import { renderHeadlessScene } from "../scripts/render-scene";
 
 const digest = (pixels: Uint8Array) => createHash("sha256").update(pixels).digest("hex");
 
+test("embers shader uses the shared blackbody and curl-noise helpers", async () => {
+  const shader = (await loadSceneShaders()).embers.wgsl;
+  assert.match(shader, /blackbodyChroma/);
+  assert.match(shader, /blackbodyLuminance/);
+  assert.match(shader, /procedural_curl2/);
+});
+
 function embersScene() {
   const base = createSampleSceneDocument();
   return freezeSceneDocument({
