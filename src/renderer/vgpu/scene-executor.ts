@@ -12,7 +12,7 @@ import type { MediaTextureUpload } from "../image-texture";
 import { compileSceneLayerOperations, FOG_EDGE_SPREAD_GRID } from "../render-plan";
 import type { RenderPlan, SceneLayerOperation } from "../render-plan";
 import { effectRendererDefinition, isParticleEffect } from "../effect-renderer-definitions";
-import type { AcidPoolEffectDefinition, AcidPoolSceneEffect, CloudEffectDefinition, CloudSceneEffect, EffectRendererDefinition, LavaPoolEffectDefinition, LavaPoolSceneEffect, ParticleEffectDefinition, ParticleSceneEffect, PathEffectDefinition, WallOfFireSceneEffect } from "../effect-renderer-definitions";
+import type { AcidPoolEffectDefinition, AcidPoolSceneEffect, CloudEffectDefinition, CloudSceneEffect, EffectRendererDefinition, IceFieldEffectDefinition, IceFieldSceneEffect, LavaPoolEffectDefinition, LavaPoolSceneEffect, ParticleEffectDefinition, ParticleSceneEffect, PathEffectDefinition, WallOfFireSceneEffect } from "../effect-renderer-definitions";
 import { buildOpenPathMesh, outlineOpenPath } from "../path-geometry";
 import { compileEffectPerspective } from "../effect-perspective";
 import { compileProjection, projectionUniforms } from "../projection";
@@ -136,7 +136,7 @@ interface CloudEffectDrawEntry extends EffectDrawEntryBase {
 
 interface AcidPoolEffectDrawEntry extends EffectDrawEntryBase {
   readonly family: "procedural-pool";
-  readonly definition: AcidPoolEffectDefinition | LavaPoolEffectDefinition;
+  readonly definition: AcidPoolEffectDefinition | LavaPoolEffectDefinition | IceFieldEffectDefinition;
 }
 
 interface PathEffectDrawEntry extends EffectDrawEntryBase {
@@ -363,6 +363,24 @@ export function createSceneExecutor(
     turbulence: sceneEffect.turbulence,
     min_temperature: sceneEffect.minTemperature,
     max_temperature: sceneEffect.maxTemperature,
+    transition,
+    polygon_vertex_count: polygonVertexCount,
+  });
+  const iceFieldEffectParams = (
+    sceneEffect: IceFieldSceneEffect,
+    time: number,
+    transition: number,
+    polygonVertexCount = sceneEffect.vertices.length,
+  ) => ({
+    ...effectSpatialParams(),
+    time,
+    seed: sceneEffect.seed,
+    color: [sceneEffect.color.r / 255, sceneEffect.color.g / 255, sceneEffect.color.b / 255],
+    opacity: sceneEffect.opacity,
+    frost: sceneEffect.frost,
+    pool_scale: sceneEffect.scale,
+    speed: sceneEffect.speed,
+    turbulence: sceneEffect.turbulence,
     transition,
     polygon_vertex_count: polygonVertexCount,
   });
@@ -765,7 +783,7 @@ export function createSceneExecutor(
       };
     }
     if (definition.family === "procedural-pool") {
-      if (sceneEffect.kind !== "acid-pool" && sceneEffect.kind !== "lava-pool") throw new Error(`Effect '${sceneEffect.kind}' does not match its renderer definition`);
+      if (sceneEffect.kind !== "acid-pool" && sceneEffect.kind !== "lava-pool" && sceneEffect.kind !== "ice-field") throw new Error(`Effect '${sceneEffect.kind}' does not match its renderer definition`);
       const mesh = tessellatePolygon(sceneEffect.vertices);
       const label = `${sceneEffect.kind}:${sceneEffect.id}`;
       const poolGeometry = mesh ? geometry(gpu, {
@@ -776,7 +794,9 @@ export function createSceneExecutor(
       }) : undefined;
       const params = sceneEffect.kind === "acid-pool"
         ? acidPoolEffectParams(sceneEffect, 0, 1, sceneEffect.vertices.length)
-        : lavaPoolEffectParams(sceneEffect, 0, 1, sceneEffect.vertices.length);
+        : sceneEffect.kind === "lava-pool"
+          ? lavaPoolEffectParams(sceneEffect, 0, 1, sceneEffect.vertices.length)
+          : iceFieldEffectParams(sceneEffect, 0, 1, sceneEffect.vertices.length);
       return {
         ...common,
         family: "procedural-pool",
@@ -1319,7 +1339,7 @@ export function createSceneExecutor(
                     effectTransitionIntensity(transition.progress),
                     entry.polygonVertexCount,
                   ) });
-                } else if (entry.family === "procedural-pool" && (transition.effect.kind === "acid-pool" || transition.effect.kind === "lava-pool")) {
+                } else if (entry.family === "procedural-pool" && (transition.effect.kind === "acid-pool" || transition.effect.kind === "lava-pool" || transition.effect.kind === "ice-field")) {
                   entry.drawable.set({ params: transition.effect.kind === "acid-pool"
                     ? acidPoolEffectParams(
                         transition.effect,
@@ -1327,12 +1347,19 @@ export function createSceneExecutor(
                         effectTransitionIntensity(transition.progress),
                         entry.polygonVertexCount,
                       )
-                    : lavaPoolEffectParams(
-                        transition.effect,
-                        time,
-                        effectTransitionIntensity(transition.progress),
-                        entry.polygonVertexCount,
-                      ) });
+                    : transition.effect.kind === "lava-pool"
+                      ? lavaPoolEffectParams(
+                          transition.effect,
+                          time,
+                          effectTransitionIntensity(transition.progress),
+                          entry.polygonVertexCount,
+                        )
+                      : iceFieldEffectParams(
+                          transition.effect,
+                          time,
+                          effectTransitionIntensity(transition.progress),
+                          entry.polygonVertexCount,
+                        ) });
                 } else if (entry.family === "procedural-path" && transition.effect.kind === "wall-of-fire") {
                   entry.glowDrawable?.set({ params: wallOfFireGlowParams(
                     transition.effect,

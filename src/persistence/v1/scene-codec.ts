@@ -43,7 +43,7 @@ message FogLayer {
 message EffectsLayer {
   string id = 1; string name = 3; bool visible = 4; Layer.LayerType type = 5; repeated Effect effects = 6;
 }
-message Effect { oneof effectType { RainEffect rain = 1; EmbersEffect embers = 2; CloudEffect cloud = 3; WallOfFireEffect wallOfFire = 4; AcidPoolEffect acidPool = 5; FirefliesEffect fireflies = 6; LavaPoolEffect lavaPool = 7; } }
+message Effect { oneof effectType { RainEffect rain = 1; EmbersEffect embers = 2; CloudEffect cloud = 3; WallOfFireEffect wallOfFire = 4; AcidPoolEffect acidPool = 5; FirefliesEffect fireflies = 6; LavaPoolEffect lavaPool = 7; IceFieldEffect iceField = 8; } }
 message RainEffect {
   reserved 10;
   string id = 1; string name = 2; bool visible = 3; repeated Vector2d vertices = 4; uint32 seed = 5; Color color = 6;
@@ -74,6 +74,11 @@ message LavaPoolEffect {
   string id = 1; string name = 2; bool visible = 3; repeated Vector2d vertices = 4; uint32 seed = 5; Color color = 6;
   double opacity = 7; double crust = 8; double speed = 9; double scale = 10; double turbulence = 11;
   double minTemperature = 12; double maxTemperature = 13;
+  message Color { uint32 r = 1; uint32 g = 2; uint32 b = 3; }
+}
+message IceFieldEffect {
+  string id = 1; string name = 2; bool visible = 3; repeated Vector2d vertices = 4; uint32 seed = 5; Color color = 6;
+  double opacity = 7; double frost = 8; double speed = 9; double scale = 10; double turbulence = 11;
   message Color { uint32 r = 1; uint32 g = 2; uint32 b = 3; }
 }
 message WallOfFireEffect {
@@ -307,6 +312,14 @@ function normalizeLayer(value: Record<string, unknown>) {
           turbulence: number(lavaPool.turbulence),
           minTemperature: number(lavaPool.minTemperature) || 400,
           maxTemperature: number(lavaPool.maxTemperature) || 6000,
+        } }];
+        const iceField = record(effect?.iceField);
+        if (iceField) return [{ iceField: {
+          ...normalizeEffect(iceField),
+          frost: number(iceField.frost),
+          speed: number(iceField.speed),
+          scale: number(iceField.scale),
+          turbulence: number(iceField.turbulence),
         } }];
         const wallOfFire = record(effect?.wallOfFire);
         if (wallOfFire) return [{ wallOfFire: {

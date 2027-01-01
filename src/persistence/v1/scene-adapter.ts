@@ -89,6 +89,12 @@ export function projectV1Scene(scene: V1Scene): SceneDocument {
             color: { ...(effect.lavaPool.color ?? { r: 255, g: 255, b: 255 }) },
           }];
 
+          if (effect.iceField) return [{
+            ...effect.iceField,
+            kind: "ice-field" as const,
+            vertices: effect.iceField.vertices.map((vertex) => ({ ...vertex })),
+            color: { ...(effect.iceField.color ?? { r: 255, g: 255, b: 255 }) },
+          }];
           if (effect.wallOfFire) return [{
             ...effect.wallOfFire,
             kind: "wall-of-fire" as const,
@@ -315,6 +321,14 @@ function persistEffects(effects: readonly PersistableSceneEffect[]) {
           turbulence: effect.turbulence,
           minTemperature: effect.minTemperature,
           maxTemperature: effect.maxTemperature,
+        } };
+      case "ice-field":
+        return { iceField: {
+          ...common,
+          frost: effect.frost,
+          speed: effect.speed,
+          scale: effect.scale,
+          turbulence: effect.turbulence,
         } };
       case "wall-of-fire":
         return { wallOfFire: {
