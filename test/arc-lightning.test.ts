@@ -18,10 +18,11 @@ const ARC_LIGHTNING: ArcLightningEffect = {
   kind: "arc-lightning",
   name: "Arc Lightning",
   visible: true,
-  vertices: [{ x: 2, y: 2 }, { x: 10, y: 2 }, { x: 10, y: 8 }, { x: 2, y: 8 }],
+  vertices: [{ x: 2, y: 5 }, { x: 6, y: 2 }, { x: 10, y: 7 }],
   seed: 5521,
   color: { r: 160, g: 220, b: 255 },
   opacity: 0.95,
+  width: 1.6,
   intensity: 0.88,
   speed: 0.85,
   scale: 3.2,
@@ -60,6 +61,7 @@ test("v1 codec and adapter preserve arc lightning effects through projection and
             seed: ARC_LIGHTNING.seed,
             color: ARC_LIGHTNING.color,
             opacity: ARC_LIGHTNING.opacity,
+            width: ARC_LIGHTNING.width,
             intensity: ARC_LIGHTNING.intensity,
             speed: ARC_LIGHTNING.speed,
             scale: ARC_LIGHTNING.scale,
@@ -100,7 +102,7 @@ test("arc lightning effects validate procedural parameters and preserve history"
   assert.deepEqual(engine.dispatch({ type: "effect.insert", layerId: "effects", effect: { ...ARC_LIGHTNING, id: "arc-lightning/two" } }), {
     ok: true, changed: true, revision: 1,
   });
-  const updated = { ...ARC_LIGHTNING, id: "arc-lightning/two", intensity: 0.3, scale: 4.5, turbulence: 0.35 };
+  const updated = { ...ARC_LIGHTNING, id: "arc-lightning/two", width: 2.4, intensity: 0.3, scale: 4.5, turbulence: 0.35 };
   assert.equal(engine.dispatch({ type: "effect.update", layerId: "effects", effectId: "arc-lightning/two", effect: updated }).ok, true);
   const current = () => {
     const layer = engine.getSnapshot().scene.layers[1];
@@ -112,6 +114,8 @@ test("arc lightning effects validate procedural parameters and preserve history"
   assert.deepEqual(current(), { ...ARC_LIGHTNING, id: "arc-lightning/two" });
 
   for (const effect of [
+    { ...ARC_LIGHTNING, width: 0.05 },
+    { ...ARC_LIGHTNING, width: 6.1 },
     { ...ARC_LIGHTNING, intensity: -0.1 },
     { ...ARC_LIGHTNING, intensity: 1.1 },
     { ...ARC_LIGHTNING, speed: 0 },
@@ -138,7 +142,7 @@ test("MCP/cloud arc lightning tools apply defaults, persist updates, validate ke
   };
   await saveUserCloudCampaignManifest(store, userId, campaignId, manifest);
   const created = await createCloudScene({ store, userId, campaignId, name: "Storm Court" });
-  const vertices = [{ x: 4, y: 3 }, { x: 12, y: 3 }, { x: 12, y: 9 }, { x: 4, y: 9 }];
+  const vertices = [{ x: 4, y: 6 }, { x: 8, y: 3 }, { x: 12, y: 8 }];
   const added = await addCloudSceneEffect({
     store,
     userId,
@@ -149,6 +153,7 @@ test("MCP/cloud arc lightning tools apply defaults, persist updates, validate ke
   assert.equal(added.effect.name, "Arc Lightning");
   assert.deepEqual(added.effect.color, { r: 160, g: 220, b: 255 });
   assert.equal(added.effect.opacity, 0.95);
+  assert.equal(added.effect.width, 1.6);
   assert.equal(added.effect.intensity, 0.88);
   assert.equal(added.effect.speed, 0.85);
   assert.equal(added.effect.scale, 3.2);
@@ -159,10 +164,11 @@ test("MCP/cloud arc lightning tools apply defaults, persist updates, validate ke
     userId,
     sceneKey: created.sceneKey,
     effectId: added.effect.id,
-    update: { name: "Thunder", intensity: 0.45, speed: 0.6, scale: 4.5, turbulence: 0.35 },
+    update: { name: "Thunder", width: 2.5, intensity: 0.45, speed: 0.6, scale: 4.5, turbulence: 0.35 },
   });
   assert.equal(updated.effect.kind, "arc-lightning");
   assert.equal(updated.effect.name, "Thunder");
+  assert.equal(updated.effect.width, 2.5);
   assert.equal(updated.effect.intensity, 0.45);
   assert.equal(updated.effect.speed, 0.6);
   assert.equal(updated.effect.scale, 4.5);
@@ -197,6 +203,16 @@ test("MCP/cloud arc lightning tools apply defaults, persist updates, validate ke
     }),
     /intensity must be between 0 and 1/,
   );
+  await assert.rejects(
+    () => updateCloudSceneEffect({
+      store,
+      userId,
+      sceneKey: created.sceneKey,
+      effectId: added.effect.id,
+      update: { width: 7 },
+    }),
+    /width must be between 0.1 and 6/,
+  );
 
   const removed = await removeCloudSceneEffect({
     store,
@@ -223,7 +239,7 @@ test("MCP/cloud effect inputs accept arc lightning aliases", async () => {
     assets: [],
   });
   const created = await createCloudScene({ store, userId, campaignId, name: "Storm Court" });
-  const vertices = [{ x: 4, y: 3 }, { x: 8, y: 3 }, { x: 8, y: 7 }, { x: 4, y: 7 }];
+  const vertices = [{ x: 4, y: 4 }, { x: 8, y: 6 }];
   for (const kind of ["lightning", "electric-arc", "thunder", "thunderbolt", "lightning-storm", "chain-lightning", "arcLightning"] as const) {
     const added = await addCloudSceneEffect({
       store,
@@ -232,6 +248,7 @@ test("MCP/cloud effect inputs accept arc lightning aliases", async () => {
       effect: { kind, name: `Bolt ${kind}`, vertices },
     });
     assert.equal(added.effect.kind, "arc-lightning");
+    assert.equal(added.effect.width, 1.6);
     assert.equal(added.effect.intensity, 0.88);
     assert.equal(added.effect.speed, 0.85);
     assert.equal(added.effect.scale, 3.2);

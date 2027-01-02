@@ -179,6 +179,7 @@ export interface V1ArcLightningEffect extends V1PolygonEffectBase {
   readonly speed: number;
   readonly scale: number;
   readonly turbulence: number;
+  readonly width: number;
 }
 
 export interface V1VortexEffect extends V1PolygonEffectBase {

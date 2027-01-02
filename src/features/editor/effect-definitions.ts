@@ -258,9 +258,10 @@ export const EDITOR_EFFECT_DEFINITIONS: Readonly<Record<EffectTool, EditorEffect
     kind: "arc-lightning",
     label: "Arc Lightning",
     iconClassName: "size-3 text-sky-200/90",
-    geometry: "polygon",
-    geometryNoun: "area",
+    geometry: "open-path",
+    geometryNoun: "path",
     controls: [
+      effectControl("Width", 0.1, 6, 0.1, 1, " grid", (effect) => effect.kind === "arc-lightning" ? effect.width : 0, (effect, width) => effect.kind === "arc-lightning" ? { ...effect, width } : effect),
       effectControl("Arc intensity", 0, 100, 1, 0, "%", (effect) => effect.kind === "arc-lightning" ? effect.intensity * 100 : 0, (effect, intensity) => effect.kind === "arc-lightning" ? { ...effect, intensity: intensity / 100 } : effect),
       effectControl("Restrike rate", 0.02, 2.5, 0.02, 2, "", (effect) => effect.kind === "arc-lightning" ? effect.speed : 0, (effect, speed) => effect.kind === "arc-lightning" ? { ...effect, speed } : effect),
       effectControl("Arc scale", 0.25, 12, 0.25, 2, " grid", (effect) => effect.kind === "arc-lightning" ? effect.scale : 0, (effect, scale) => effect.kind === "arc-lightning" ? { ...effect, scale } : effect),
@@ -268,7 +269,7 @@ export const EDITOR_EFFECT_DEFINITIONS: Readonly<Record<EffectTool, EditorEffect
     ],
     create: (id, seed) => ({
       id, seed, kind: "arc-lightning", name: "Arc Lightning", visible: true, vertices: [],
-      color: { r: 160, g: 220, b: 255 }, opacity: 0.95, intensity: 0.88, speed: 0.85, scale: 3.2, turbulence: 0.68,
+      color: { r: 160, g: 220, b: 255 }, opacity: 0.95, width: 1.6, intensity: 0.88, speed: 0.85, scale: 3.2, turbulence: 0.68,
     }),
   },
   portal: {

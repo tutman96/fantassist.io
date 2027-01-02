@@ -132,7 +132,7 @@ message RgbShiftEffect {
 }
 message ArcLightningEffect {
   string id = 1; string name = 2; bool visible = 3; repeated Vector2d vertices = 4; uint32 seed = 5; Color color = 6;
-  double opacity = 7; double intensity = 8; double speed = 9; double scale = 10; double turbulence = 11;
+  double opacity = 7; double intensity = 8; double speed = 9; double scale = 10; double turbulence = 11; double width = 12;
   message Color { uint32 r = 1; uint32 g = 2; uint32 b = 3; }
 }
 message PortalEffect {
@@ -524,6 +524,7 @@ function normalizeLayer(value: Record<string, unknown>) {
           speed: number(arcLightning.speed),
           scale: number(arcLightning.scale),
           turbulence: number(arcLightning.turbulence),
+          width: number(arcLightning.width) || 1.6,
         } }];
         const portal = record(effect?.portal);
         if (portal) return [{ portal: {

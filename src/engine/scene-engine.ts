@@ -1937,7 +1937,7 @@ export function createSceneEngine(initialScene = createSampleSceneDocument()): S
               return { handled: true, token };
             }
             const moveHit = effectGeometryKind(effect) === "open-path"
-              ? pointNearPolyline(pointGrid, effect.vertices, Math.max(edgeTolerance, effect.kind === "wall-of-fire" ? effect.width / 2 : 0))
+              ? pointNearPolyline(pointGrid, effect.vertices, Math.max(edgeTolerance, (effect.kind === "wall-of-fire" || effect.kind === "arc-lightning") ? effect.width / 2 : 0))
               : pointInPolygon(pointGrid, effect.vertices);
             if (moveHit) {
               const token = engine.beginPreview({ type: "effect.update", ...selectedEffect, effect });
@@ -2577,7 +2577,7 @@ function pointHitsEffect(effect: SceneEffect, pointGrid: GridPoint, cssPixelsPer
   if (effect.kind === "portal") {
     return Math.hypot(pointGrid.x - effect.position.x, pointGrid.y - effect.position.y) <= effect.radius + tolerance;
   }
-  const effectTolerance = effect.kind === "wall-of-fire" ? Math.max(tolerance, effect.width / 2) : tolerance;
+  const effectTolerance = effect.kind === "wall-of-fire" || effect.kind === "arc-lightning" ? Math.max(tolerance, effect.width / 2) : tolerance;
   if (effectGeometryKind(effect) === "open-path") {
     return pointNearPolyline(pointGrid, effect.vertices, effectTolerance);
   }
@@ -3358,7 +3358,7 @@ function pickEffectEdge(
         }
         continue;
       }
-      const effectTolerance = effect.kind === "wall-of-fire" ? Math.max(tolerance, effect.width / 2) : tolerance;
+      const effectTolerance = effect.kind === "wall-of-fire" || effect.kind === "arc-lightning" ? Math.max(tolerance, effect.width / 2) : tolerance;
       const segmentCount = effectGeometryKind(effect) === "open-path" ? Math.max(0, effect.vertices.length - 1) : effect.vertices.length;
       for (let vertexIndex = 0; vertexIndex < segmentCount; vertexIndex++) {
         const next = effect.vertices[(vertexIndex + 1) % effect.vertices.length];
@@ -3513,6 +3513,7 @@ function validateEffect(effect: SceneEffect, preview = false): string | null {
     return null;
   }
   if (effect.kind === "arc-lightning") {
+    if (!Number.isFinite(effect.width) || effect.width < 0.1 || effect.width > 6) return "Arc Lightning width must be between 0.1 and 6 grid units";
     if (!Number.isFinite(effect.intensity) || effect.intensity < 0 || effect.intensity > 1) return "Arc Lightning intensity must be between 0 and 1";
     if (effect.speed < 0.02 || effect.speed > 2.5) return "Arc Lightning speed must be between 0.02 and 2.5";
     if (!Number.isFinite(effect.scale) || effect.scale < 0.25 || effect.scale > 12) return "Arc Lightning scale must be between 0.25 and 12 grid units";
@@ -3617,7 +3618,7 @@ function sameEffect(left: SceneEffect, right: SceneEffect): boolean {
     case "rgb-shift":
       return right.kind === "rgb-shift" && left.intensity === right.intensity && left.speed === right.speed && left.scale === right.scale && left.turbulence === right.turbulence;
     case "arc-lightning":
-      return right.kind === "arc-lightning" && left.intensity === right.intensity && left.speed === right.speed && left.scale === right.scale && left.turbulence === right.turbulence;
+      return right.kind === "arc-lightning" && left.width === right.width && left.intensity === right.intensity && left.speed === right.speed && left.scale === right.scale && left.turbulence === right.turbulence;
     case "vortex":
       return right.kind === "vortex" && left.swirl === right.swirl && left.speed === right.speed && left.eyeSize === right.eyeSize
         && left.clockwise === right.clockwise && left.turbulence === right.turbulence;
@@ -3627,7 +3628,7 @@ function sameEffect(left: SceneEffect, right: SceneEffect): boolean {
 }
 
 function effectGeometryKind(effect: SceneEffect): "polygon" | "open-path" | "point" {
-  return effect.kind === "wall-of-fire" ? "open-path" : effect.kind === "portal" ? "point" : "polygon";
+  return effect.kind === "wall-of-fire" || effect.kind === "arc-lightning" ? "open-path" : effect.kind === "portal" ? "point" : "polygon";
 }
 
 function isLayerEmpty(layer: SceneLayer): boolean {

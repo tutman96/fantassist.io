@@ -81,7 +81,7 @@ export interface RgbShiftEffectDefinition extends EffectRendererDefinitionBase {
 }
 
 export interface ArcLightningEffectDefinition extends EffectRendererDefinitionBase {
-  readonly family: "procedural-pool";
+  readonly family: "procedural-path";
   readonly kind: "arc-lightning";
 }
 
@@ -271,7 +271,7 @@ const DEFINITIONS: Readonly<Record<SceneEffect["kind"], EffectRendererDefinition
     shader: (shaders) => shaders.rgbShift,
   },
   "arc-lightning": {
-    family: "procedural-pool",
+    family: "procedural-path",
     kind: "arc-lightning",
     blend: "additive",
     guideColor: [0.22, 0.38, 0.62, 0.5],

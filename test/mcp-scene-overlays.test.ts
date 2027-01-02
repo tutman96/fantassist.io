@@ -820,7 +820,7 @@ test("MCP effect inputs accept every canonical effect kind and common aliases", 
       sceneKey,
       effect: kind === "portal"
         ? { kind, position: { x: 4, y: 4 } }
-        : kind === "wall-of-fire"
+        : kind === "wall-of-fire" || kind === "arc-lightning"
           ? { kind, vertices: path }
           : { kind, vertices: polygon },
     });

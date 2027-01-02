@@ -154,7 +154,7 @@ interface CloudEffectDrawEntry extends EffectDrawEntryBase {
 
 interface AcidPoolEffectDrawEntry extends EffectDrawEntryBase {
   readonly family: "procedural-pool";
-  readonly definition: AcidPoolEffectDefinition | LavaPoolEffectDefinition | IceFieldEffectDefinition | CreepingVinesEffectDefinition | UnderwaterCausticsEffectDefinition | ArcLightningEffectDefinition | VortexEffectDefinition;
+  readonly definition: AcidPoolEffectDefinition | LavaPoolEffectDefinition | IceFieldEffectDefinition | CreepingVinesEffectDefinition | UnderwaterCausticsEffectDefinition | VortexEffectDefinition;
 }
 
 interface BackgroundEffectDrawEntry extends EffectDrawEntryBase {
@@ -164,7 +164,7 @@ interface BackgroundEffectDrawEntry extends EffectDrawEntryBase {
 
 interface PathEffectDrawEntry extends EffectDrawEntryBase {
   readonly family: "procedural-path";
-  readonly definition: PathEffectDefinition;
+  readonly definition: PathEffectDefinition | ArcLightningEffectDefinition;
   readonly glowDrawable?: Draw;
 }
 
@@ -527,23 +527,28 @@ export function createSceneExecutor(
     transition,
     polygon_vertex_count: polygonVertexCount,
   });
+  const openPathLength = (vertices: readonly { readonly x: number; readonly y: number }[]) =>
+    vertices.slice(1).reduce((total, point, index) => {
+      const previous = vertices[index]!;
+      return total + Math.hypot(point.x - previous.x, point.y - previous.y);
+    }, 0);
   const arcLightningEffectParams = (
     sceneEffect: ArcLightningSceneEffect,
     time: number,
     transition: number,
-    polygonVertexCount = sceneEffect.vertices.length,
   ) => ({
     ...effectSpatialParams(),
     time,
     seed: sceneEffect.seed,
     color: [sceneEffect.color.r / 255, sceneEffect.color.g / 255, sceneEffect.color.b / 255],
     opacity: sceneEffect.opacity,
+    width: sceneEffect.width,
     intensity: sceneEffect.intensity,
+    path_length: openPathLength(sceneEffect.vertices),
     pool_scale: sceneEffect.scale,
     speed: sceneEffect.speed,
     turbulence: sceneEffect.turbulence,
     transition,
-    polygon_vertex_count: polygonVertexCount,
   });
   const backgroundEffectParams = (
     sceneEffect: HeatShimmerSceneEffect | RgbShiftSceneEffect,
@@ -564,7 +569,7 @@ export function createSceneExecutor(
     polygon_vertex_count: polygonVertexCount,
   });
   const proceduralPoolEffectParams = (
-    sceneEffect: AcidPoolSceneEffect | LavaPoolSceneEffect | IceFieldSceneEffect | CreepingVinesSceneEffect | UnderwaterCausticsSceneEffect | ArcLightningSceneEffect | VortexSceneEffect,
+    sceneEffect: AcidPoolSceneEffect | LavaPoolSceneEffect | IceFieldSceneEffect | CreepingVinesSceneEffect | UnderwaterCausticsSceneEffect | VortexSceneEffect,
     time: number,
     transition: number,
     polygonVertexCount = sceneEffect.vertices.length,
@@ -578,9 +583,7 @@ export function createSceneExecutor(
           ? creepingVinesEffectParams(sceneEffect, time, transition, polygonVertexCount)
           : sceneEffect.kind === "underwater-caustics"
             ? underwaterCausticsEffectParams(sceneEffect, time, transition, polygonVertexCount)
-            : sceneEffect.kind === "arc-lightning"
-              ? arcLightningEffectParams(sceneEffect, time, transition, polygonVertexCount)
-              : vortexEffectParams(sceneEffect, time, transition, polygonVertexCount);
+            : vortexEffectParams(sceneEffect, time, transition, polygonVertexCount);
   const vortexEffectParams = (
     sceneEffect: VortexSceneEffect,
     time: number,
@@ -1000,9 +1003,13 @@ export function createSceneExecutor(
       };
     }
     if (definition.family === "procedural-path") {
-      if (sceneEffect.kind !== "wall-of-fire") throw new Error(`Effect '${sceneEffect.kind}' does not match its renderer definition`);
-      const pathMesh = buildOpenPathMesh(sceneEffect.vertices);
-      const glowPathMesh = buildOpenPathMesh(sceneEffect.vertices, { capApexAtEndpoint: false, capDepth: 0.5 });
+      if (sceneEffect.kind !== "wall-of-fire" && sceneEffect.kind !== "arc-lightning") throw new Error(`Effect '${sceneEffect.kind}' does not match its renderer definition`);
+      const isArcLightning = sceneEffect.kind === "arc-lightning";
+      const pathMesh = buildOpenPathMesh(sceneEffect.vertices, isArcLightning ? { capApexAtEndpoint: false, capDepth: 0.35 } : {});
+      const glowPathMesh = sceneEffect.kind === "wall-of-fire"
+        ? buildOpenPathMesh(sceneEffect.vertices, { capApexAtEndpoint: false, capDepth: 0.5 })
+        : null;
+      const label = `${sceneEffect.kind}:${sceneEffect.id}`;
       const bodyGeometry = pathMesh ? geometry(gpu, {
         buffers: [{
           attributes: {
@@ -1017,7 +1024,7 @@ export function createSceneExecutor(
         }],
         indices: pathMesh.indices,
         topology: "triangle-list",
-        label: `wall-of-fire:${sceneEffect.id}`,
+        label,
       }) : undefined;
       const glowGeometry = glowPathMesh ? geometry(gpu, {
         buffers: [{
@@ -1033,8 +1040,11 @@ export function createSceneExecutor(
         }],
         indices: glowPathMesh.indices,
         topology: "triangle-list",
-        label: `wall-of-fire-glow:${sceneEffect.id}`,
+        label: `${label}-glow`,
       }) : undefined;
+      const bodyParams = isArcLightning
+        ? arcLightningEffectParams(sceneEffect, 0, 1)
+        : wallOfFireParams(sceneEffect, 0, 1);
       return {
         ...common,
         family: "procedural-path",
@@ -1044,15 +1054,15 @@ export function createSceneExecutor(
           shader: definition.shader(shaders),
           geometry: bodyGeometry,
           blend: definition.blend,
-          label: `wall-of-fire:${sceneEffect.id}`,
-          set: { params: wallOfFireParams(sceneEffect, 0, 1) },
+          label,
+          set: { params: bodyParams },
         }) : undefined,
-        glowDrawable: glowGeometry ? draw(gpu, {
+        glowDrawable: glowGeometry && definition.kind === "wall-of-fire" ? draw(gpu, {
           shader: definition.glowShader(shaders),
           geometry: glowGeometry,
           blend: "additive",
-          label: `wall-of-fire-glow:${sceneEffect.id}`,
-          set: { params: wallOfFireGlowParams(sceneEffect, 0, 1) },
+          label: `${label}-glow`,
+          set: { params: wallOfFireGlowParams(sceneEffect as WallOfFireSceneEffect, 0, 1) },
         }) : undefined,
       };
     }
@@ -1112,7 +1122,7 @@ export function createSceneExecutor(
       };
     }
     if (definition.family === "procedural-pool") {
-      if (sceneEffect.kind !== "acid-pool" && sceneEffect.kind !== "lava-pool" && sceneEffect.kind !== "ice-field" && sceneEffect.kind !== "creeping-vines" && sceneEffect.kind !== "underwater-caustics" && sceneEffect.kind !== "arc-lightning" && sceneEffect.kind !== "vortex") throw new Error(`Effect '${sceneEffect.kind}' does not match its renderer definition`);
+      if (sceneEffect.kind !== "acid-pool" && sceneEffect.kind !== "lava-pool" && sceneEffect.kind !== "ice-field" && sceneEffect.kind !== "creeping-vines" && sceneEffect.kind !== "underwater-caustics" && sceneEffect.kind !== "vortex") throw new Error(`Effect '${sceneEffect.kind}' does not match its renderer definition`);
       const mesh = tessellatePolygon(sceneEffect.vertices);
       const label = `${sceneEffect.kind}:${sceneEffect.id}`;
       const poolGeometry = mesh ? geometry(gpu, {
@@ -1875,7 +1885,7 @@ export function createSceneExecutor(
           ) });
           return [entry.drawable];
         }
-        if (entry.family === "procedural-pool" && (transition.effect.kind === "acid-pool" || transition.effect.kind === "lava-pool" || transition.effect.kind === "ice-field" || transition.effect.kind === "creeping-vines" || transition.effect.kind === "underwater-caustics" || transition.effect.kind === "arc-lightning" || transition.effect.kind === "vortex")) {
+        if (entry.family === "procedural-pool" && (transition.effect.kind === "acid-pool" || transition.effect.kind === "lava-pool" || transition.effect.kind === "ice-field" || transition.effect.kind === "creeping-vines" || transition.effect.kind === "underwater-caustics" || transition.effect.kind === "vortex")) {
           entry.drawable.set({ params: proceduralPoolEffectParams(
             transition.effect,
             time,
@@ -1913,6 +1923,14 @@ export function createSceneExecutor(
             effectTransitionIntensity(transition.progress),
           ) });
           return entry.glowDrawable ? [entry.glowDrawable, entry.drawable] : [entry.drawable];
+        }
+        if (entry.family === "procedural-path" && transition.effect.kind === "arc-lightning") {
+          entry.drawable.set({ params: arcLightningEffectParams(
+            transition.effect,
+            time,
+            effectTransitionIntensity(transition.progress),
+          ) });
+          return [entry.drawable];
         }
         return [];
       };

@@ -481,6 +481,7 @@ function persistEffects(effects: readonly PersistableSceneEffect[]) {
         return { arcLightning: {
           ...common,
           vertices,
+          width: effect.width,
           intensity: effect.intensity,
           speed: effect.speed,
           scale: effect.scale,

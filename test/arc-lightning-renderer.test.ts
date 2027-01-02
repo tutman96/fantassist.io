@@ -15,17 +15,19 @@ import { renderHeadlessScene } from "../scripts/render-scene";
 
 const digest = (pixels: Uint8Array) => createHash("sha256").update(pixels).digest("hex");
 
-test("arc lightning shader builds jagged polyline bolts with restrike ticks and additive glow", async () => {
+test("arc lightning shader renders jagged bolts along an open path with restrike ticks", async () => {
   const shader = (await loadSceneShaders()).arcLightning.wgsl;
   assert.match(shader, /arc_hash/);
-  assert.match(shader, /arc_anchor/);
-  assert.match(shader, /bolt_distance/);
-  assert.match(shader, /bolt_contribution/);
+  assert.match(shader, /main_node_lateral/);
+  assert.match(shader, /main_bolt/);
+  assert.match(shader, /fork_bolt/);
+  assert.match(shader, /jagged_segment_distance/);
+  assert.match(shader, /path_distance/);
   assert.match(shader, /floor\(phase \* 12\.0/);
-  assert.match(shader, /polygon_edge_distance/);
+  assert.match(shader, /params\.width/);
   assert.match(shader, /params\.intensity/);
   assert.match(shader, /params\.color/);
-  assert.doesNotMatch(shader, /textureSampleLevel/);
+  assert.doesNotMatch(shader, /polygon_edge_distance|textureSampleLevel/);
 });
 
 const ARC_LIGHTNING: ArcLightningEffect = {
@@ -33,10 +35,11 @@ const ARC_LIGHTNING: ArcLightningEffect = {
   kind: "arc-lightning",
   name: "Arc Lightning",
   visible: true,
-  vertices: [{ x: 8, y: 6 }, { x: 22, y: 6 }, { x: 28, y: 12 }, { x: 20, y: 19 }, { x: 10, y: 17 }, { x: 6, y: 11 }],
+  vertices: [{ x: 6, y: 15 }, { x: 14, y: 8 }, { x: 22, y: 13 }, { x: 33, y: 7 }],
   seed: 5521,
   color: { r: 160, g: 220, b: 255 },
   opacity: 0.95,
+  width: 2.2,
   intensity: 0.88,
   speed: 0.85,
   scale: 3.2,
@@ -83,7 +86,7 @@ function channelDelta(pixels: Uint8Array, baseline: Uint8Array, offset: number) 
   );
 }
 
-test("arc lightning deterministically restrikes inside its polygon and adds light over the scene", { timeout: 60_000 }, async () => {
+test("arc lightning deterministically restrikes along its path and adds light over the scene", { timeout: 60_000 }, async () => {
   const scene = lightningScene();
   const baselineScene = withoutEffects(scene);
   const size = [512, 288] as const;
@@ -108,7 +111,7 @@ test("arc lightning deterministically restrikes inside its polygon and adds ligh
     const difference = channelDelta(first.pixels, baseline.pixels, offset);
     const gridX = bounds.left + (x + 0.5) / size[0] * bounds.width;
     const gridY = bounds.top + (y + 0.5) / size[1] * bounds.height;
-    const contained = gridX >= 6 && gridX <= 28 && gridY >= 6 && gridY <= 19;
+    const contained = gridX >= 4 && gridX <= 35 && gridY >= 4 && gridY <= 19;
     if (contained) {
       if (difference > 3) insideChanged++;
       const luminance = (first.pixels[offset]! + first.pixels[offset + 1]! + first.pixels[offset + 2]!) / 3;
@@ -118,9 +121,9 @@ test("arc lightning deterministically restrikes inside its polygon and adds ligh
       outsideChanged++;
     }
   }
-  assert.ok(insideChanged > 800, `${insideChanged} pixels inside the polygon should show arcs`);
-  assert.ok(insideBright > 150, `${insideBright} pixels should show bright lightning cores`);
-  assert.ok(coolArcPixels > 200, `${coolArcPixels} pixels should read as cool electric light`);
+  assert.ok(insideChanged > 500, `${insideChanged} pixels along the path should show arcs`);
+  assert.ok(insideBright > 120, `${insideBright} pixels should show bright lightning cores`);
+  assert.ok(coolArcPixels > 150, `${coolArcPixels} pixels should read as cool electric light`);
   assert.equal(outsideChanged, 0);
 });
 
@@ -139,6 +142,9 @@ test("arc lightning supports authored color, intensity, speed, scale, and turbul
   const small = await renderHeadlessScene({ ...options, scene: updateLightning(base, { scale: 1.2 }) });
   const large = await renderHeadlessScene({ ...options, scene: updateLightning(base, { scale: 5.5 }) });
   assert.notEqual(digest(small.pixels), digest(large.pixels));
+  const narrow = await renderHeadlessScene({ ...options, scene: updateLightning(base, { width: 1 }) });
+  const wide = await renderHeadlessScene({ ...options, scene: updateLightning(base, { width: 4 }) });
+  assert.notEqual(digest(narrow.pixels), digest(wide.pixels));
   const calm = await renderHeadlessScene({ ...options, scene: updateLightning(base, { turbulence: 0.1 }) });
   const wild = await renderHeadlessScene({ ...options, scene: updateLightning(base, { turbulence: 0.95 }) });
   assert.notEqual(digest(calm.pixels), digest(wild.pixels));
@@ -178,7 +184,7 @@ test("arc lightning updates live parameters and fades resources in and out", { t
     assert.equal(executor.effectResourceCount, 1);
     assert.deepEqual(await executor.effectEmissionDiagnostics(), []);
 
-    const changed = { ...effect, color: { r: 210, g: 150, b: 255 }, intensity: 0.35, scale: 4.5, speed: 0.65, turbulence: 0.3 };
+    const changed = { ...effect, color: { r: 210, g: 150, b: 255 }, width: 3, intensity: 0.35, scale: 4.5, speed: 0.65, turbulence: 0.3 };
     assert.equal(engine.dispatch({ type: "effect.update", layerId: effectLayer.id, effectId: effect.id, effect: changed }).ok, true);
     executor.setSnapshot(engine.getSnapshot());
     await executor.render(0.24);

@@ -424,6 +424,7 @@ export interface RgbShiftEffect extends PolygonSceneEffectBase {
 
 export interface ArcLightningEffect extends PolygonSceneEffectBase {
   readonly kind: "arc-lightning";
+  readonly width: number;
   readonly intensity: number;
   readonly speed: number;
   readonly scale: number;
