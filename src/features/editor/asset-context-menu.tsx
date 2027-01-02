@@ -177,13 +177,13 @@ export function AssetContextMenu({
           <MenuSeparator />
           <ContextMenuItem
             icon={<ArrowUp />}
-            label="Bring forward"
+            label="Move up"
             disabled={busy || orderIndex < 0 || orderIndex >= orderCount - 1}
             onSelect={() => perform({ type: "asset.move", assetId: asset.id, toIndex: orderIndex + 1 })}
           />
           <ContextMenuItem
             icon={<ArrowDown />}
-            label="Send backward"
+            label="Move down"
             disabled={busy || orderIndex <= 0}
             onSelect={() => perform({ type: "asset.move", assetId: asset.id, toIndex: orderIndex - 1 })}
           />

@@ -668,18 +668,18 @@ function AssetInspector({ engine, sceneSnapshot }: { readonly engine: SceneEngin
             disabled={orderIndex <= 0}
             onClick={() => engine.dispatch({ type: "asset.move", assetId: asset.id, toIndex: orderIndex - 1 })}
             className="h-8 text-[10px]"
-            aria-label={`Send ${asset.name} backward`}
+            aria-label={`Move ${asset.name} down`}
           >
-            <ArrowDown aria-hidden="true" /> Backward
+            <ArrowDown aria-hidden="true" /> Move down
           </Button>
           <Button
             variant="outline"
             disabled={orderIndex < 0 || orderIndex >= orderCount - 1}
             onClick={() => engine.dispatch({ type: "asset.move", assetId: asset.id, toIndex: orderIndex + 1 })}
             className="h-8 text-[10px]"
-            aria-label={`Bring ${asset.name} forward`}
+            aria-label={`Move ${asset.name} up`}
           >
-            <ArrowUp aria-hidden="true" /> Forward
+            <ArrowUp aria-hidden="true" /> Move up
           </Button>
         </div>
         <Button variant="destructive" disabled={busy} className="col-span-2 h-8 w-full text-[10px]" onClick={() => engine.dispatch({ type: "asset.remove", assetId: asset.id })}><Trash2 aria-hidden="true" /> Delete selected asset</Button>
