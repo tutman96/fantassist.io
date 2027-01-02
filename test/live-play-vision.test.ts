@@ -129,6 +129,7 @@ test("contributing markers reveal union vision and respect doors, windows, and l
   assert.equal(engine.dispatch({ type: "scene.livePlay.update", livePlay: { active: true, visionRadius: 4 } }).ok, true);
   let scene = engine.getCommittedSnapshot().scene;
   assert.equal(isRevealed(scene, 3.25, 5.25), true);
+  assert.ok(scene.livePlay.explored && [...scene.livePlay.explored.cells].some((value) => value > 0 && value < 255), "revealed boundaries should carry antialiased coverage");
   assert.equal(isRevealed(scene, 6.25, 5.25), false, "closed door blocks sight beyond it");
   assert.equal(isRevealed(scene, 12.25, 5.25), false, "vision-disabled marker does not reveal");
 
@@ -228,7 +229,8 @@ test("legacy explored masks decode at their original resolution and upgrade when
   });
   const legacyMask = legacyScene.livePlay.explored;
   assert.ok(legacyMask);
-  assert.equal(legacyMask.cellsPerGrid, 2, "masks without a stored resolution retain legacy 2-cells-per-grid");
+  assert.equal(legacyMask.cellsPerGrid, EXPLORED_CELLS_PER_GRID, "legacy masks are upsampled to the current resolution on load");
+  assert.equal(legacyMask.columns, 16);
 
   const persistedLegacy: V1Scene = {
     id: legacyScene.id,
@@ -249,10 +251,10 @@ test("legacy explored masks decode at their original resolution and upgrade when
   const decodedLegacy = decodeV1Scene(encodeV1Scene(persistedLegacy));
   assert.equal(decodedLegacy.livePlay?.explored?.cellsPerGrid, undefined);
   const projectedLegacy = projectV1Scene(decodedLegacy);
-  assert.equal(projectedLegacy.livePlay.explored?.cellsPerGrid, 2);
+  assert.equal(projectedLegacy.livePlay.explored?.cellsPerGrid, EXPLORED_CELLS_PER_GRID);
 
   const upgradedPersisted = patchV1SceneTransforms(persistedLegacy, legacyScene, 2);
-  assert.equal(upgradedPersisted.livePlay?.explored?.cellsPerGrid, 2);
+  assert.equal(upgradedPersisted.livePlay?.explored?.cellsPerGrid, EXPLORED_CELLS_PER_GRID);
   const decodedNewResolution = decodeV1Scene(encodeV1Scene({
     ...persistedLegacy,
     livePlay: {
@@ -285,7 +287,8 @@ test("legacy explored masks decode at their original resolution and upgrade when
   assert.equal(upgraded.columns, 16);
   assert.equal(upgraded.rows, 16);
   assert.equal(isRevealed(engine.getCommittedSnapshot().scene, 0.25, 0.25), true);
-  assert.equal(isRevealed(engine.getCommittedSnapshot().scene, 3.75, 3.75), true);
+  assert.equal(isRevealed(engine.getCommittedSnapshot().scene, 3.5, 3.5), true);
+  assert.ok([...upgraded.cells].some((value) => value > 0 && value < 255), "upsampling should preserve antialiased boundary coverage");
 });
 
 test("marker layers and live-play vision round-trip through the V1 proto and adapter", () => {

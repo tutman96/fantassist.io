@@ -3,6 +3,7 @@ import {
   freezeLivePlayState,
   freezeSceneDocument,
   obstructionBlocksLight,
+  upsampleExploredMask,
 } from "./scene-document";
 import type { ExploredMask, SceneDocument } from "./scene-document";
 
@@ -101,7 +102,67 @@ export function revealExplored(scene: SceneDocument): SceneDocument {
       revealedNew = true;
     }
   }
-  if (!revealedNew && !maskUpgraded) return scene;
+  let maskChanged = revealedNew || maskUpgraded;
+
+  const previousCellValue = (cellX: number, cellY: number): number => {
+    if (!existing) return 0;
+    const localX = cellX - existing.originX * cellsPerGrid;
+    const localY = cellY - existing.originY * cellsPerGrid;
+    if (localX < 0 || localY < 0 || localX >= existing.columns || localY >= existing.rows) return 0;
+    return existing.cells[localY * existing.columns + localX];
+  };
+  const edgeMinCellX = Math.max(newMinCellX, needMinCellX - 1);
+  const edgeMaxCellX = Math.min(newMinCellX + columns - 1, needMaxCellX + 1);
+  const edgeMinCellY = Math.max(newMinCellY, needMinCellY - 1);
+  const edgeMaxCellY = Math.min(newMinCellY + rows - 1, needMaxCellY + 1);
+  const cellValue = (cellX: number, cellY: number): number => {
+    const localX = cellX - newMinCellX;
+    const localY = cellY - newMinCellY;
+    if (localX < 0 || localY < 0 || localX >= columns || localY >= rows) return 0;
+    return cells[localY * columns + localX];
+  };
+  const sampleStep = 4;
+  const coverageSamples = sampleStep * sampleStep + 1;
+  for (let cellY = edgeMinCellY; cellY <= edgeMaxCellY; cellY += 1) {
+    for (let cellX = edgeMinCellX; cellX <= edgeMaxCellX; cellX += 1) {
+      const localX = cellX - newMinCellX;
+      const localY = cellY - newMinCellY;
+      const index = localY * columns + localX;
+      const current = cells[index];
+      const previousValue = previousCellValue(cellX, cellY);
+      const neighbors = [
+        cellValue(cellX - 1, cellY),
+        cellValue(cellX + 1, cellY),
+        cellValue(cellX, cellY - 1),
+        cellValue(cellX, cellY + 1),
+      ];
+      const needsCoverage = (current > 0 && current < 255)
+        || (current === 255 && previousValue !== 255 && neighbors.some((value) => value === 0))
+        || (current === 0 && neighbors.some((value) => value > 0));
+      if (!needsCoverage) continue;
+      let covered = isVisibleFromAnyOrigin(
+        origins,
+        (cellX + 0.5) / cellsPerGrid,
+        (cellY + 0.5) / cellsPerGrid,
+        radius,
+        segments
+      ) ? 1 : 0;
+      for (let sampleY = 0; sampleY < sampleStep; sampleY += 1) {
+        const pointY = (cellY + (sampleY + 0.5) / sampleStep) / cellsPerGrid;
+        for (let sampleX = 0; sampleX < sampleStep; sampleX += 1) {
+          const pointX = (cellX + (sampleX + 0.5) / sampleStep) / cellsPerGrid;
+          if (isVisibleFromAnyOrigin(origins, pointX, pointY, radius, segments)) covered += 1;
+        }
+      }
+      const coverage = Math.round(covered / coverageSamples * 255);
+      const nextValue = Math.max(previousValue, coverage);
+      if (nextValue !== current) {
+        cells[index] = nextValue;
+        maskChanged = true;
+      }
+    }
+  }
+  if (!maskChanged) return scene;
 
   const explored: ExploredMask = { originX: newOriginX, originY: newOriginY, columns, rows, cellsPerGrid, cells };
   return freezeSceneDocument({
@@ -111,33 +172,6 @@ export function revealExplored(scene: SceneDocument): SceneDocument {
       explored,
     }),
   });
-}
-
-function upsampleExploredMask(existing: ExploredMask, cellsPerGrid: number): ExploredMask {
-  const sourceCellsPerGrid = existing.cellsPerGrid;
-  const columns = Math.max(1, Math.ceil(existing.columns * cellsPerGrid / sourceCellsPerGrid));
-  const rows = Math.max(1, Math.ceil(existing.rows * cellsPerGrid / sourceCellsPerGrid));
-  const cells = new Uint8Array(columns * rows);
-  for (let row = 0; row < rows; row += 1) {
-    const gridY = existing.originY + (row + 0.5) / cellsPerGrid;
-    const sourceY = Math.floor((gridY - existing.originY) * sourceCellsPerGrid);
-    if (sourceY < 0 || sourceY >= existing.rows) continue;
-    for (let column = 0; column < columns; column += 1) {
-      const gridX = existing.originX + (column + 0.5) / cellsPerGrid;
-      const sourceX = Math.floor((gridX - existing.originX) * sourceCellsPerGrid);
-      if (sourceX < 0 || sourceX >= existing.columns) continue;
-      const value = existing.cells[sourceY * existing.columns + sourceX];
-      if (value !== 0) cells[row * columns + column] = value;
-    }
-  }
-  return {
-    originX: existing.originX,
-    originY: existing.originY,
-    columns,
-    rows,
-    cellsPerGrid,
-    cells,
-  };
 }
 
 function isVisibleFromAnyOrigin(

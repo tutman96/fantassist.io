@@ -93,10 +93,12 @@ message ExploredMask { sint32 originX = 1; sint32 originY = 2; uint32 columns = 
 - `active` enables party vision shading on the table output and editor. `visionRadius` is the shared
   line-of-sight radius in grid units (default 12 = 60 ft).
 - `explored` is a persistent coverage mask in scene grid space. `cells` stores one byte per cell
-  (`0` unexplored, `255` explored). New masks use 4 cells per grid unit stored in
-  `ExploredMask.cellsPerGrid`; legacy masks without that field retain 2 cells per grid unit and are
-  upsampled to 4 cells per grid unit when they next reveal coverage. It lives in the scene protobuf
-  rather than a sidecar store and travels with `.scene` exports and cloud snapshots.
+  (`0` unexplored, `255` fully explored, intermediate values for antialiased edge coverage). New
+  masks use 4 cells per grid unit stored in `ExploredMask.cellsPerGrid`; legacy masks without that
+  field (2 cells per grid unit) are bilinearly upsampled to 4 cells per grid unit on load. Boundary
+  cells are evaluated with 4×4 supersampling plus the cell center so revealed edges retain sub-cell
+  coverage instead of binary stair steps. It lives in the scene protobuf rather than a sidecar store
+  and travels with `.scene` exports and cloud snapshots.
 - Exploration is revealed only from committed scene states: engine `publish` expands the mask when
   vision is active using the union of contributing marker origins, effective obstruction segments
   from visible fog layers, and the current radius. Previews do not persist exploration; committing a

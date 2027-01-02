@@ -207,7 +207,45 @@ function normalizeExploredMask(value: LivePlayStateInput["explored"]): ExploredM
     columns * rows > MAX_EXPLORED_MASK_CELLS ||
     columns * rows !== value.cells.length
   ) return undefined;
-  return { originX, originY, columns, rows, cellsPerGrid, cells: Uint8Array.from(value.cells) };
+  const mask: ExploredMask = { originX, originY, columns, rows, cellsPerGrid, cells: Uint8Array.from(value.cells) };
+  if (cellsPerGrid === EXPLORED_CELLS_PER_GRID) return mask;
+  const upsampled = upsampleExploredMask(mask, EXPLORED_CELLS_PER_GRID);
+  return upsampled.columns * upsampled.rows <= MAX_EXPLORED_MASK_CELLS ? upsampled : undefined;
+}
+
+export function upsampleExploredMask(mask: ExploredMask, cellsPerGrid: number): ExploredMask {
+  const sourceCellsPerGrid = mask.cellsPerGrid;
+  if (sourceCellsPerGrid === cellsPerGrid) return mask;
+  const columns = Math.max(1, Math.ceil(mask.columns * cellsPerGrid / sourceCellsPerGrid));
+  const rows = Math.max(1, Math.ceil(mask.rows * cellsPerGrid / sourceCellsPerGrid));
+  const cells = new Uint8Array(columns * rows);
+  const sample = (x: number, y: number): number => {
+    if (x < 0 || y < 0 || x >= mask.columns || y >= mask.rows) return 0;
+    return mask.cells[y * mask.columns + x];
+  };
+  for (let row = 0; row < rows; row += 1) {
+    const gridY = mask.originY + (row + 0.5) / cellsPerGrid;
+    const sourceY = (gridY - mask.originY) * sourceCellsPerGrid - 0.5;
+    const y0 = Math.floor(sourceY);
+    const fy = sourceY - y0;
+    for (let column = 0; column < columns; column += 1) {
+      const gridX = mask.originX + (column + 0.5) / cellsPerGrid;
+      const sourceX = (gridX - mask.originX) * sourceCellsPerGrid - 0.5;
+      const x0 = Math.floor(sourceX);
+      const fx = sourceX - x0;
+      const top = sample(x0, y0) * (1 - fx) + sample(x0 + 1, y0) * fx;
+      const bottom = sample(x0, y0 + 1) * (1 - fx) + sample(x0 + 1, y0 + 1) * fx;
+      cells[row * columns + column] = Math.round(top * (1 - fy) + bottom * fy);
+    }
+  }
+  return {
+    originX: mask.originX,
+    originY: mask.originY,
+    columns,
+    rows,
+    cellsPerGrid,
+    cells,
+  };
 }
 
 function normalizedRadius(value: number | undefined): number {
