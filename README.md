@@ -131,6 +131,12 @@ ordered asset layers
 
 WGSL calculates lighting intensity, attenuation, wall visibility, bounce transport, fog masks, effects, and final scene composition. CPU responsibilities are scene-data packing and pass scheduling.
 
+### MCP observability
+
+`src/instrumentation.ts` registers OpenTelemetry through `mcp-handler/otel` (`@vercel/otel`). `createMcpHandler` emits one OpenTelemetry `SERVER` span per MCP request with tool name, method, client, auth status, latency, outcome, and request/response sizes; tool failures are classified with `experimental_setToolOutcome` (`unauthenticated`, `forbidden`, `not_found`, `version_conflict`, `invalid_operation`, `invalid_image`, `image_fetch_failed`, `manifest_conflict`, `internal_error`, and related codes).
+
+On Vercel, open **Observability → MCP** to inspect tool calls, failures by reason, latency, response size, clients, and traces, or query the data with `vercel metrics vercel.rpc.duration_ms` / `vercel traces search`. Vercel only records spans when a tracing sampling rule covers `/api/mcp` in **Settings → Tracing** (use 100% sampling if you need exact counts). MCP Observability does not require Observability Plus or extra credentials.
+
 ## Architecture
 
 ```text

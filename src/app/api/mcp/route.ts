@@ -1,11 +1,12 @@
 import type { AuthInfo } from "@modelcontextprotocol/server";
-import { createMcpHandler, getPublicOrigin, withMcpAuth } from "mcp-handler";
+import { createMcpHandler, experimental_setToolOutcome, getPublicOrigin, withMcpAuth } from "mcp-handler";
 import { z } from "zod";
 
 import { DEFAULT_PREVIEW_RESOLUTION } from "@/cloud/contracts";
 import { campaignDeepLink, sceneDeepLink } from "@/cloud/links";
 import { createVercelBlobStore } from "@/cloud/server/blob-store";
-import { listUserCloudCampaigns } from "@/cloud/server/campaigns";
+import { CloudManifestConflictError, listUserCloudCampaigns } from "@/cloud/server/campaigns";
+import { CloudNotConfiguredError } from "@/cloud/server/config";
 import { MCP_READ_SCOPE, MCP_WRITE_SCOPE, verifyMcpAccessToken } from "@/cloud/server/oauth";
 import {
   addCloudSceneAsset,
@@ -61,7 +62,7 @@ const handler = createMcpHandler((server) => {
     },
     async (_args, ctx) => {
       const userId = readUserId(ctx);
-      if (!userId) return toolError("Cloud sync authentication is required.");
+      if (!userId) return missingAuth(ctx);
       try {
         const campaigns = await listUserCloudCampaigns(createVercelBlobStore(), userId);
         const origin = requestOrigin(ctx);
@@ -81,7 +82,7 @@ const handler = createMcpHandler((server) => {
           })),
         });
       } catch (error) {
-        return toolError(error);
+        return toolError(error, ctx);
       }
     }
   );
@@ -101,13 +102,13 @@ const handler = createMcpHandler((server) => {
     },
     async ({ sceneKey }, ctx) => {
       const userId = readUserId(ctx);
-      if (!userId) return toolError("Cloud sync authentication is required.");
+      if (!userId) return missingAuth(ctx);
       try {
         const scene = await getCloudSceneState(createVercelBlobStore(), userId, sceneKey);
         const links = sceneLinks(ctx, scene);
         return jsonResult({ scene: links.scene, ...links.fields }, links.resourceLinks);
       } catch (error) {
-        return toolError(error);
+        return toolError(error, ctx);
       }
     }
   );
@@ -130,7 +131,7 @@ const handler = createMcpHandler((server) => {
     },
     async ({ campaignId, name }, ctx) => {
       const userId = readUserId(ctx);
-      if (!userId) return toolError("Cloud sync authentication is required.");
+      if (!userId) return missingAuth(ctx);
       const scopeError = requireWriteScope(ctx);
       if (scopeError) return scopeError;
       try {
@@ -143,7 +144,7 @@ const handler = createMcpHandler((server) => {
         const links = sceneLinks(ctx, scene);
         return jsonResult({ scene: links.scene, ...links.fields }, links.resourceLinks);
       } catch (error) {
-        return toolError(error);
+        return toolError(error, ctx);
       }
     }
   );
@@ -166,7 +167,7 @@ const handler = createMcpHandler((server) => {
     },
     async ({ sceneKey, name }, ctx) => {
       const userId = readUserId(ctx);
-      if (!userId) return toolError("Cloud sync authentication is required.");
+      if (!userId) return missingAuth(ctx);
       const scopeError = requireWriteScope(ctx);
       if (scopeError) return scopeError;
       try {
@@ -179,7 +180,7 @@ const handler = createMcpHandler((server) => {
         const links = sceneLinks(ctx, scene);
         return jsonResult({ scene: links.scene, ...links.fields }, links.resourceLinks);
       } catch (error) {
-        return toolError(error);
+        return toolError(error, ctx);
       }
     }
   );
@@ -201,7 +202,7 @@ const handler = createMcpHandler((server) => {
     },
     async ({ sceneKey }, ctx) => {
       const userId = readUserId(ctx);
-      if (!userId) return toolError("Cloud sync authentication is required.");
+      if (!userId) return missingAuth(ctx);
       const scopeError = requireWriteScope(ctx);
       if (scopeError) return scopeError;
       try {
@@ -214,7 +215,7 @@ const handler = createMcpHandler((server) => {
         const links = campaignUrl ? { campaignUrl: campaignDeepLink(campaignUrl, result.campaignId) } : {};
         return jsonResult({ ...result, ...links });
       } catch (error) {
-        return toolError(error);
+        return toolError(error, ctx);
       }
     }
   );
@@ -251,7 +252,7 @@ const handler = createMcpHandler((server) => {
     },
     async (args, ctx) => {
       const userId = readUserId(ctx);
-      if (!userId) return toolError("Cloud sync authentication is required.");
+      if (!userId) return missingAuth(ctx);
       const scopeError = requireWriteScope(ctx);
       if (scopeError) return scopeError;
       try {
@@ -307,7 +308,7 @@ const handler = createMcpHandler((server) => {
           ...links.fields,
         }, links.resourceLinks);
       } catch (error) {
-        return toolError(error);
+        return toolError(error, ctx);
       }
     }
   );
@@ -371,6 +372,7 @@ const handler = createMcpHandler((server) => {
         }, links.resourceLinks);
       } catch (error) {
         if (error instanceof SceneOperationError) {
+          setToolOutcome(ctx, classifyToolError(error));
           return {
             isError: true,
             content: [{
@@ -385,7 +387,7 @@ const handler = createMcpHandler((server) => {
             }],
           };
         }
-        return toolError(error);
+        return toolError(error, ctx);
       }
     }
   );
@@ -406,7 +408,7 @@ const handler = createMcpHandler((server) => {
     },
     async ({ campaignId, query }, ctx) => {
       const userId = readUserId(ctx);
-      if (!userId) return toolError("Cloud sync authentication is required.");
+      if (!userId) return missingAuth(ctx);
       try {
         return jsonResult(await listCloudCampaignAssets({
           store: createVercelBlobStore(),
@@ -415,7 +417,7 @@ const handler = createMcpHandler((server) => {
           query,
         }));
       } catch (error) {
-        return toolError(error);
+        return toolError(error, ctx);
       }
     }
   );
@@ -450,7 +452,7 @@ const handler = createMcpHandler((server) => {
         });
         return jsonResult(result);
       } catch (error) {
-        return toolError(error);
+        return toolError(error, ctx);
       }
     }
   );
@@ -489,7 +491,7 @@ const handler = createMcpHandler((server) => {
         });
         return sceneActionResult(ctx, result);
       } catch (error) {
-        return toolError(error);
+        return toolError(error, ctx);
       }
     }
   );
@@ -516,7 +518,7 @@ const handler = createMcpHandler((server) => {
     },
     async ({ sceneKey, resolution, showGrid, mode, showWalls, showLights, showFogBoundaries, showCoordinates }, ctx) => {
       const userId = readUserId(ctx);
-      if (!userId) return toolError("Cloud sync authentication is required.");
+      if (!userId) return missingAuth(ctx);
       try {
         const preview = await renderCloudScenePreview({
           store: createVercelBlobStore(),
@@ -563,7 +565,7 @@ const handler = createMcpHandler((server) => {
           ],
         };
       } catch (error) {
-        return toolError(error);
+        return toolError(error, ctx);
       }
     }
   );
@@ -573,6 +575,9 @@ const handler = createMcpHandler((server) => {
     version: "1.0.0",
   },
   instructions: SERVER_INSTRUCTIONS,
+  telemetry: {
+    route: "fantassist-mcp",
+  },
 });
 
 const scenePointSchema = z.object({
@@ -831,7 +836,7 @@ const sceneBatchOperationSchema = z.union([
 
 function overlayWriteAuth(ctx: { readonly http?: { readonly authInfo?: AuthInfo } }): { readonly userId: string } | ReturnType<typeof toolError> {
   const userId = readUserId(ctx);
-  if (!userId) return toolError("Cloud sync authentication is required.");
+  if (!userId) return missingAuth(ctx);
   const scopeError = requireWriteScope(ctx);
   if (scopeError) return scopeError;
   return { userId };
@@ -853,7 +858,11 @@ function readUserId(ctx: { readonly http?: { readonly authInfo?: AuthInfo } }): 
 function requireWriteScope(ctx: { readonly http?: { readonly authInfo?: AuthInfo } }) {
   const scopes = ctx.http?.authInfo?.scopes ?? [];
   if (scopes.includes(MCP_WRITE_SCOPE)) return null;
-  return toolError(`This tool requires the ${MCP_WRITE_SCOPE} scope. Reconnect this client to Fantassist and approve scene editing access.`);
+  return toolError(
+    `This tool requires the ${MCP_WRITE_SCOPE} scope. Reconnect this client to Fantassist and approve scene editing access.`,
+    ctx,
+    { outcome: "request_error", errorType: "forbidden" }
+  );
 }
 
 function requestOrigin(ctx: { readonly http?: { readonly req?: Request } }): string | null {
@@ -917,7 +926,50 @@ function jsonResult(value: unknown, extraContent: readonly ToolLinkContent[] = [
   };
 }
 
-function toolError(error: unknown) {
+type ToolOutcome = Parameters<typeof experimental_setToolOutcome>[1];
+
+function setToolOutcome(ctx: unknown, outcome: ToolOutcome): void {
+  if (!ctx || typeof ctx !== "object" || !("mcpReq" in ctx)) return;
+  try {
+    experimental_setToolOutcome(ctx as Parameters<typeof experimental_setToolOutcome>[0], outcome);
+  } catch {
+    // Observability must never break a tool call.
+  }
+}
+
+function missingAuth(ctx: unknown) {
+  return toolError("Cloud sync authentication is required.", ctx, {
+    outcome: "request_error",
+    errorType: "unauthenticated",
+  });
+}
+
+function classifyToolError(error: unknown): ToolOutcome {
+  const message = error instanceof Error ? error.message : typeof error === "string" ? error : "";
+  if (error instanceof SceneOperationError) {
+    if (/version conflict/i.test(message)) return { outcome: "request_error", errorType: "version_conflict" };
+    if (/Unknown|not found|not stored|no longer exists/i.test(message)) return { outcome: "request_error", errorType: "not_found" };
+    return { outcome: "request_error", errorType: "invalid_operation" };
+  }
+  if (error instanceof CloudManifestConflictError) return { outcome: "tool_error", errorType: "manifest_conflict" };
+  if (error instanceof CloudNotConfiguredError) return { outcome: "execution_failure", errorType: "cloud_not_configured" };
+  if (/Image URL returned HTTP|Image URL redirected|imageUrl host could not be resolved|fetch failed/i.test(message)) {
+    return { outcome: "api_error", errorType: "image_fetch_failed" };
+  }
+  if (/Base64 images|Image is too large|not a readable image|Unsupported image format|invalid dimensions|mediaType must be an image/i.test(message)) {
+    return { outcome: "request_error", errorType: "invalid_image" };
+  }
+  if (/version conflict/i.test(message)) return { outcome: "request_error", errorType: "version_conflict" };
+  if (/Unknown|not stored|not found|no longer exists/i.test(message)) return { outcome: "request_error", errorType: "not_found" };
+  if (/must|required|Provide|Invalid|invalid|Unsupported|unsupported|already exists|too large|timed out|timeout/i.test(message)) {
+    return { outcome: "request_error", errorType: "invalid_request" };
+  }
+  return { outcome: "execution_failure", errorType: "internal_error" };
+}
+
+function toolError(error: unknown, ctx?: unknown, outcome?: ToolOutcome) {
+  const classified = outcome ?? classifyToolError(error);
+  setToolOutcome(ctx, classified);
   const message = typeof error === "string"
     ? error
     : describeToolError(error);
