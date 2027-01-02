@@ -26,6 +26,8 @@ test("spider webs shader anchors tattered fans and wispy fibers to polygon corne
   assert.match(shader, /ring_present/);
   assert.match(shader, /fiber_energy/);
   assert.match(shader, /sheet_energy/);
+  assert.match(shader, /max_anchors/);
+  assert.match(shader, /vertex_rank >= max_anchors/);
   assert.match(shader, /params\.coverage/);
   assert.match(shader, /params\.color/);
   assert.doesNotMatch(shader, /textureSampleLevel/);

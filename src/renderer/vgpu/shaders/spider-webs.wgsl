@@ -64,6 +64,7 @@ fn polygon_center() -> vec2f {
 @fragment fn fs_main(input: VertexOutput) -> @location(0) vec4f {
   if (params.transition <= 0.0 || params.opacity <= 0.0) { discard; }
   let coverage = clamp(params.coverage, 0.0, 1.0);
+  if (coverage <= 0.0) { discard; }
   let turbulence = clamp(params.turbulence, 0.0, 1.0);
   let scale = max(params.pool_scale, 0.25);
   let phase = params.time * params.speed;
@@ -81,6 +82,9 @@ fn polygon_center() -> vec2f {
   let woven = input.point_grid + sway;
 
   let vertex_count = max(params.polygon_vertex_count, 1u);
+  // Only the highest-priority one to three corners grow cobwebs, so polygons with many
+  // vertices do not sprout a web from every point.
+  let max_anchors = u32(clamp(floor(coverage * 3.0 + 0.5), 1.0, 3.0));
   let sag = mix(0.04, 0.22, turbulence);
   let strand_width = 0.022 + 0.015 * coverage;
   var line_energy = 0.0;
@@ -114,8 +118,15 @@ fn polygon_center() -> vec2f {
 
     let vertex_cell = vec2i(i32(index), 0);
     let vertex_hash = web_hash(vertex_cell, 7u);
-    let vertex_present_threshold = mix(0.34, 0.98, coverage);
-    if (vertex_hash > vertex_present_threshold) { continue; }
+    var vertex_rank = 0u;
+    for (var other = 0u; other < vertex_count; other++) {
+      if (other == index) { continue; }
+      let other_hash = web_hash(vec2i(i32(other), 0), 7u);
+      if (other_hash < vertex_hash || (other_hash == vertex_hash && other < index)) {
+        vertex_rank += 1u;
+      }
+    }
+    if (vertex_rank >= max_anchors) { continue; }
 
     let vertex_reach_hash = web_hash(vertex_cell, 11u);
     let vertex_reach = scale * mix(1.15, 2.45, coverage) * mix(0.72, 1.28, vertex_reach_hash);
