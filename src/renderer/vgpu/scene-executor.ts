@@ -104,7 +104,7 @@ interface FogDrawEntry {
   readonly handles?: Draw;
   readonly segmentData: Float32Array<ArrayBuffer>;
   readonly lightEffects: readonly LightDrawEntry[];
-  readonly lightGuides: readonly Effect[];
+  readonly lightGuides: readonly Draw[];
   readonly lightTarget: Target;
   readonly radianceCascadeEffects: readonly Effect[];
   readonly radianceResolveEffect?: Effect;
@@ -795,7 +795,9 @@ export function createSceneExecutor(
           segmentCount: culledSegments.length / 4,
         };
       });
-      const lightGuides = layer.lightSources.map((light, index) => effect(gpu, shaders.lightGuide, {
+      const lightGuides = layer.lightSources.map((light, index) => draw(gpu, {
+        shader: shaders.lightGuide,
+        vertices: 6,
         label: `light-guide:${layer.id}:${index}`,
         blend: "premultiplied",
         set: { params: {
