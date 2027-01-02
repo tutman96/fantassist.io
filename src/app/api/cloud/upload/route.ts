@@ -1,7 +1,8 @@
+import { issueSignedToken } from "@vercel/blob";
+import { handleUploadPresigned } from "@vercel/blob/client";
+import type { HandleUploadPresignedBody } from "@vercel/blob/client";
 import { NextResponse } from "next/server";
 import type { NextRequest } from "next/server";
-import { handleUpload } from "@vercel/blob/client";
-import type { HandleUploadBody } from "@vercel/blob/client";
 
 import {
   MAX_CLOUD_ASSET_BYTES,
@@ -14,20 +15,33 @@ import { apiError, HttpError, requireSessionUserId } from "@/cloud/server/http";
 
 export const runtime = "nodejs";
 
+const ALLOWED_CONTENT_TYPES = ["image/*", "video/*", "application/octet-stream"];
+const UPLOAD_URL_TTL_MS = 60 * 60 * 1000;
+
 export async function POST(request: NextRequest) {
   try {
     requireCloudConfiguration();
-    const body = await request.json() as HandleUploadBody;
-    if (body.type !== "blob.generate-client-token") {
+    let body: HandleUploadPresignedBody;
+    try {
+      body = await request.json() as HandleUploadPresignedBody;
+    } catch {
+      throw new HttpError(400, "Invalid blob upload request");
+    }
+    if (body.type !== "blob.generate-presigned-url") {
       throw new HttpError(400, "Unsupported blob upload event");
     }
     const userId = requireSessionUserId(request);
-    const result = await handleUpload({
+    const result = await handleUploadPresigned({
       request,
       body,
-      onBeforeGenerateToken: async (pathname, clientPayload) => {
+      getSignedToken: async (pathname, clientPayload) => {
         if (!clientPayload) throw new HttpError(400, "Upload payload is required");
-        const payload = JSON.parse(clientPayload) as { readonly campaignId?: unknown; readonly assetId?: unknown };
+        let payload: { readonly campaignId?: unknown; readonly assetId?: unknown };
+        try {
+          payload = JSON.parse(clientPayload) as { readonly campaignId?: unknown; readonly assetId?: unknown };
+        } catch {
+          throw new HttpError(400, "Upload payload is invalid");
+        }
         if (typeof payload.campaignId !== "string" || !isSafeCloudId(payload.campaignId)) {
           throw new HttpError(400, "Upload campaign id is invalid");
         }
@@ -36,12 +50,23 @@ export async function POST(request: NextRequest) {
         }
         const expected = campaignAssetPath(userId, payload.campaignId, campaignAssetKey(payload.assetId));
         if (pathname !== expected) throw new HttpError(403, "Upload path is not allowed for this account");
-        return {
-          allowedContentTypes: ["image/*", "video/*", "application/octet-stream"],
+        const validUntil = Date.now() + UPLOAD_URL_TTL_MS;
+        const token = await issueSignedToken({
+          pathname,
+          operations: ["put"],
+          allowedContentTypes: ALLOWED_CONTENT_TYPES,
           maximumSizeInBytes: MAX_CLOUD_ASSET_BYTES,
-          addRandomSuffix: false,
-          allowOverwrite: true,
-          tokenPayload: JSON.stringify({ userId, campaignId: payload.campaignId, assetId: payload.assetId }),
+          validUntil,
+        });
+        return {
+          token,
+          urlOptions: {
+            allowedContentTypes: ALLOWED_CONTENT_TYPES,
+            maximumSizeInBytes: MAX_CLOUD_ASSET_BYTES,
+            addRandomSuffix: false,
+            allowOverwrite: true,
+            validUntil,
+          },
         };
       },
     });

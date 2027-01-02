@@ -1,4 +1,4 @@
-import { upload } from "@vercel/blob/client";
+import { uploadPresigned } from "@vercel/blob/client";
 
 import { campaignAssetKey, campaignAssetPath } from "../contracts";
 
@@ -15,7 +15,7 @@ export async function uploadCloudAsset(input: {
   readonly file: File;
 }): Promise<void> {
   const pathname = campaignAssetPath(input.userId, input.campaignId, campaignAssetKey(input.assetId));
-  await upload(pathname, input.file, {
+  await uploadPresigned(pathname, input.file, {
     access: clientBlobAccess(),
     handleUploadUrl: "/api/cloud/upload",
     clientPayload: JSON.stringify({ campaignId: input.campaignId, assetId: input.assetId }),

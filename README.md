@@ -175,11 +175,16 @@ Run Fantassist at `http://localhost:3000`.
 Local Fantassist works without any environment variables. To enable passkey sign-in and cloud campaign sync, connect a private blob store to the deployment and configure:
 
 ```bash
-BLOB_READ_WRITE_TOKEN=...
+# Provided automatically by an OIDC-connected Vercel Blob store
+BLOB_STORE_ID=...
+# VERCEL_OIDC_TOKEN and BLOB_WEBHOOK_PUBLIC_KEY are also provisioned by Vercel
+# Run `vercel env pull` to load them into .env.local for local development
 FANTASSIST_AUTH_SECRET=<long random string>
 # Optional; defaults to private
 NEXT_PUBLIC_FANTASSIST_BLOB_ACCESS=private
 ```
+
+Static-token Blob connections can still use `BLOB_READ_WRITE_TOKEN` instead of OIDC credentials.
 
 On Vercel, MCP scene previews also need `LD_LIBRARY_PATH=/var/task/vendor/lavapipe` in Preview and Production so Linux can load the bundled Vulkan support libraries for the software renderer. Local macOS development does not need it.
 

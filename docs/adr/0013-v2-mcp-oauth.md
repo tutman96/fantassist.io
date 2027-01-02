@@ -90,7 +90,7 @@ Authorization codes and refresh tokens are single-use. Tokens are audience-bound
 
 ### Configuration and preview deployments
 
-MCP uses the same `BLOB_READ_WRITE_TOKEN`, `FANTASSIST_AUTH_SECRET`, and optional `NEXT_PUBLIC_FANTASSIST_BLOB_ACCESS` configuration as cloud sync. The metadata endpoints derive their origin from request/proxy headers, so preview deployments and production work over HTTPS without hardcoded URLs. Each deployment origin has its own passkey RP ID and must be tested separately.
+MCP uses the same Vercel Blob credentials (`BLOB_STORE_ID` + `VERCEL_OIDC_TOKEN`, or a static `BLOB_READ_WRITE_TOKEN` fallback), `FANTASSIST_AUTH_SECRET`, and optional `NEXT_PUBLIC_FANTASSIST_BLOB_ACCESS` configuration as cloud sync. The metadata endpoints derive their origin from request/proxy headers, so preview deployments and production work over HTTPS without hardcoded URLs. Each deployment origin has its own passkey RP ID and must be tested separately.
 
 ## Consequences
 

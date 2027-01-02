@@ -45,7 +45,7 @@ Marking a campaign enables automatic snapshots after committed scene saves and c
 
 Sync state stores the last known synchronized remote scene keys and asset IDs as a baseline. Remote-only scenes or assets that are absent locally but not part of that baseline are treated as remote additions (for example scenes created or edited through MCP): they are preserved in the manifest, downloaded into local storage, and included in the new baseline. Local deletion propagates to the cloud only when the missing local object was part of the baseline. If a remote scene has a higher version than the local record, sync reconciles by downloading the newer remote revision instead of overwriting it. Because the browser can write while MCP or another browser changes the manifest, manifest PUTs include the `expectedUpdatedAt` value they read; the route returns `409` when it no longer matches, and the client retries the merge up to three times. Turning cloud sync off waits for an in-flight snapshot, deletes the campaign prefix, and clears the local sync marker.
 
-Assets upload directly from the browser to Vercel Blob through `/api/cloud/upload`. The upload route requires a valid session and issues client tokens constrained to the signed-in user's campaign prefix and the expected asset path. Scene bytes and manifests use authenticated JSON/binary route handlers because they are small and need server-side validation.
+Assets upload directly from the browser to Vercel Blob through `/api/cloud/upload`. The upload route requires a valid session and issues presigned upload URLs constrained to the signed-in user's campaign prefix and the expected asset path. Scene bytes and manifests use authenticated JSON/binary route handlers because they are small and need server-side validation.
 
 ### Restoring on another browser
 
@@ -59,7 +59,7 @@ Blob reads and writes default to `access: "private"`, so scene and media URLs ar
 
 ## Configuration
 
-- `BLOB_READ_WRITE_TOKEN` (or Vercel Blob OIDC with `BLOB_STORE_ID`) from a connected Vercel Blob store.
+- Vercel Blob OIDC credentials from a connected Blob store: `BLOB_STORE_ID`, `VERCEL_OIDC_TOKEN` (injected by Vercel or fetched with `vercel env pull` for local development), and `BLOB_WEBHOOK_PUBLIC_KEY` for presigned browser uploads. Static-token connections can still use `BLOB_READ_WRITE_TOKEN` instead.
 - `FANTASSIST_AUTH_SECRET`: a long random string used to sign sessions and passkey challenges.
 - `NEXT_PUBLIC_FANTASSIST_BLOB_ACCESS`: optional, defaults to `private`.
 
