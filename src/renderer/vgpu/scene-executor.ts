@@ -87,6 +87,13 @@ interface WallGuideEntry {
   readonly color: readonly number[];
 }
 
+interface LightDrawEntry {
+  readonly drawable: Draw;
+  segmentStorage: StorageBuffer & { destroy(): void };
+  segmentCapacity: number;
+  segmentCount: number;
+}
+
 interface FogDrawEntry {
   readonly layerId: string;
   readonly fog?: Draw;
@@ -95,13 +102,17 @@ interface FogDrawEntry {
   readonly clearGuide?: Draw;
   readonly wallGuides: readonly WallGuideEntry[];
   readonly handles?: Draw;
-  readonly lightEffects: readonly Draw[];
+  readonly segmentData: Float32Array<ArrayBuffer>;
+  readonly lightEffects: readonly LightDrawEntry[];
   readonly lightGuides: readonly Effect[];
-  readonly radianceCascadeEffects: readonly (readonly Effect[])[];
-  readonly radianceResolveEffects: readonly Effect[];
+  readonly lightTarget: Target;
+  readonly radianceCascadeEffects: readonly Effect[];
+  readonly radianceResolveEffect?: Effect;
   readonly wallStorage: StorageBuffer & { destroy(): void };
   readonly lightStorage: StorageBuffer & { destroy(): void };
   readonly indirectTarget: Target;
+  cullingKey: string;
+  lightingKey: string;
   radianceKey: string;
   readonly wallSegmentCount: number;
   readonly geometries: readonly Geometry[];
@@ -176,7 +187,7 @@ function disposeEffectEntry(entry: EffectDrawEntry): void {
 }
 
 const EDITOR_RADIANCE_SCALE = 8;
-const OUTPUT_RADIANCE_SCALE = 2;
+const OUTPUT_RADIANCE_SCALE = 4;
 const MAX_RADIANCE_CASCADES = 6;
 const WALL_BOUNCE_GAIN = 1.4;
 function radianceConfig(size: readonly [number, number], view: RenderView, scale: number) {
@@ -203,6 +214,32 @@ function radianceLightData(lights: readonly SceneLight[]): Float32Array<ArrayBuf
     light.color.b / 255,
     light.color.a / 255,
   ]));
+}
+
+function cullWallSegmentsForLight(segments: Float32Array, light: SceneLight): Float32Array<ArrayBuffer> {
+  const radius = Math.max(light.brightLightDistance, light.dimLightDistance);
+  if (radius <= 0 || segments.length === 0) return new Float32Array(0);
+  const lightX = light.position.x;
+  const lightY = light.position.y;
+  const radiusSquared = (radius + 0.0001) ** 2;
+  const result: number[] = [];
+  for (let index = 0; index + 3 < segments.length; index += 4) {
+    const ax = segments[index];
+    const ay = segments[index + 1];
+    const bx = segments[index + 2];
+    const by = segments[index + 3];
+    const dx = bx - ax;
+    const dy = by - ay;
+    const lengthSquared = dx * dx + dy * dy;
+    let t = lengthSquared > 0 ? ((lightX - ax) * dx + (lightY - ay) * dy) / lengthSquared : 0;
+    t = Math.max(0, Math.min(1, t));
+    const nearestX = ax + dx * t - lightX;
+    const nearestY = ay + dy * t - lightY;
+    if (nearestX * nearestX + nearestY * nearestY <= radiusSquared) {
+      result.push(ax, ay, bx, by);
+    }
+  }
+  return new Float32Array(result);
 }
 
 function effectEmitterGeometry(sceneEffect: SceneEffect) {
@@ -289,7 +326,6 @@ export function createSceneExecutor(
   const sceneB = target(gpu, { size, format: "rgba16float", msaa: 4, label: "scene-b" });
   const fogMaskTarget = target(gpu, { size, format: "rgba8unorm", msaa: 4, label: "fog-mask" });
   const featheredFogTarget = target(gpu, { size, format: "rgba8unorm", label: "feathered-fog-mask" });
-  const lightTarget = target(gpu, { size, format: "rgba16float", msaa: 4, label: "light-accumulation" });
   const compositeTarget = target(gpu, { size, format: "rgba16float", msaa: 4, label: "editor-composite" });
   const visionMaskTarget = target(gpu, { size, format: "rgba8unorm", label: "vision-mask" });
   const radianceScale = plan.showEditorGrid ? EDITOR_RADIANCE_SCALE : OUTPUT_RADIANCE_SCALE;
@@ -725,25 +761,40 @@ export function createSceneExecutor(
         colors: [{ format: "rgba16float" }, { format: "rgba16float" }],
         label: `indirect-light:${layer.id}`,
       });
-      const lightEffects = layer.lightSources.map((light, index) => draw(gpu, {
-        shader: shaders.lightAccumulation,
-        vertices: 6,
-        label: `light:${layer.id}:${index}`,
-        blend: "additive",
-        set: {
-          segments: wallStorage,
-          params: {
-            ...spatialParamsWithCssScale(),
-            light_position: [light.position.x, light.position.y],
-            bright_distance: light.brightLightDistance,
-            dim_distance: light.dimLightDistance,
-            segment_count: segmentData.length / 4,
-            shadow_sample_count: plan.showEditorGrid ? 2 : 4,
-            color: [light.color.r / 255, light.color.g / 255, light.color.b / 255, 1],
-            energy: light.color.a / 255,
-          },
-        },
-      }));
+      const layerLightTarget = target(gpu, {
+        size: [renderSize.width, renderSize.height],
+        format: "rgba16float",
+        label: `light-accumulation:${layer.id}`,
+      });
+      const lightEffects = layer.lightSources.map((light, index) => {
+        const culledSegments = cullWallSegmentsForLight(segmentData, light);
+        const lightSegmentStorage = storage(gpu, Math.max(16, culledSegments.byteLength)) as StorageBuffer & { destroy(): void };
+        if (culledSegments.byteLength > 0) lightSegmentStorage.write(culledSegments);
+        return {
+          drawable: draw(gpu, {
+            shader: shaders.lightAccumulation,
+            vertices: 6,
+            label: `light:${layer.id}:${index}`,
+            blend: "additive",
+            set: {
+              segments: lightSegmentStorage,
+              params: {
+                ...spatialParamsWithCssScale(),
+                light_position: [light.position.x, light.position.y],
+                bright_distance: light.brightLightDistance,
+                dim_distance: light.dimLightDistance,
+                segment_count: culledSegments.length / 4,
+                shadow_sample_count: plan.showEditorGrid ? 2 : 4,
+                color: [light.color.r / 255, light.color.g / 255, light.color.b / 255, 1],
+                energy: light.color.a / 255,
+              },
+            },
+          }),
+          segmentStorage: lightSegmentStorage,
+          segmentCapacity: Math.max(16, culledSegments.byteLength),
+          segmentCount: culledSegments.length / 4,
+        };
+      });
       const lightGuides = layer.lightSources.map((light, index) => effect(gpu, shaders.lightGuide, {
         label: `light-guide:${layer.id}:${index}`,
         blend: "premultiplied",
@@ -757,43 +808,43 @@ export function createSceneExecutor(
           selected: sourceSnapshot.selectedLight?.layerId === layer.id && sourceSnapshot.selectedLight.lightIndex === index ? 1 : 0,
         } },
       }));
-      const radianceCascadeEffects = layer.lightSources.map((_, lightIndex) =>
-        Array.from({ length: MAX_RADIANCE_CASCADES }, (_, cascade) => effect(gpu, shaders.radianceCascade, {
-          label: `radiance-cascade:${layer.id}:${lightIndex}:${cascade}`,
-          set: {
-            params: {
-              state: [cascade, cascade < radiance.cascadeCount - 1 ? 1 : 0, 0, 0],
-              field_size: radiance.field,
-              target_to_grid_offset: radianceSpatialParams().target_to_grid_offset,
-              pixels_per_grid: radianceSpatialParams().pixels_per_grid,
-              segment_count: segmentData.length / 4,
-              light_count: layer.lightSources.length,
-              light_index: lightIndex,
-              bounce_gain: WALL_BOUNCE_GAIN,
+      const radianceCascadeEffects = layer.lightSources.length > 0
+        ? Array.from({ length: MAX_RADIANCE_CASCADES }, (_, cascade) => effect(gpu, shaders.radianceCascade, {
+            label: `radiance-cascade:${layer.id}:${cascade}`,
+            set: {
+              params: {
+                state: [cascade, cascade < radiance.cascadeCount - 1 ? 1 : 0, 0, 0],
+                field_size: radiance.field,
+                target_to_grid_offset: radianceSpatialParams().target_to_grid_offset,
+                pixels_per_grid: radianceSpatialParams().pixels_per_grid,
+                segment_count: segmentData.length / 4,
+                light_count: layer.lightSources.length,
+                bounce_gain: WALL_BOUNCE_GAIN,
+              },
+              upper_tex: radianceCascades[1],
+              segments: wallStorage,
+              lights: lightStorage,
             },
-            upper_tex: radianceCascades[1],
-            segments: wallStorage,
-            lights: lightStorage,
-          },
-        }))
-      );
-      const radianceResolveEffects = layer.lightSources.map((_, lightIndex) => effect(gpu, shaders.radianceResolve, {
-        label: `radiance-resolve:${layer.id}:${lightIndex}`,
-        blend: "additive",
-        set: {
-          cascade_tex: radianceCascades[0],
-          segments: wallStorage,
-          lights: lightStorage,
-          params: {
-            field_size: radiance.field,
-            target_to_grid_offset: radianceSpatialParams().target_to_grid_offset,
-            pixels_per_grid: radianceSpatialParams().pixels_per_grid,
-            segment_count: segmentData.length / 4,
-            light_count: layer.lightSources.length,
-            light_index: lightIndex,
-          },
-        },
-      }));
+          }))
+        : [];
+      const radianceResolveEffect = layer.lightSources.length > 0
+        ? effect(gpu, shaders.radianceResolve, {
+            label: `radiance-resolve:${layer.id}`,
+            blend: "additive",
+            set: {
+              cascade_tex: radianceCascades[0],
+              segments: wallStorage,
+              lights: lightStorage,
+              params: {
+                field_size: radiance.field,
+                target_to_grid_offset: radianceSpatialParams().target_to_grid_offset,
+                pixels_per_grid: radianceSpatialParams().pixels_per_grid,
+                segment_count: segmentData.length / 4,
+                light_count: layer.lightSources.length,
+              },
+            },
+          })
+        : undefined;
       return [{
         layerId: layer.id,
         fog: fog?.drawable,
@@ -802,13 +853,17 @@ export function createSceneExecutor(
         clearGuide: clearGuide?.drawable,
         wallGuides,
         handles,
+        segmentData,
         lightEffects,
         lightGuides,
+        lightTarget: layerLightTarget,
         radianceCascadeEffects,
-        radianceResolveEffects,
+        radianceResolveEffect,
         wallStorage,
         lightStorage,
         indirectTarget,
+        cullingKey: "",
+        lightingKey: "",
         radianceKey: "",
         wallSegmentCount: segmentData.length / 4,
         geometries: [fog?.geometry, clear?.geometry, fogGuide?.geometry, clearGuide?.geometry, ...wallGuideGeometries, handleGeometry].filter((item): item is Geometry => item !== undefined),
@@ -1212,6 +1267,23 @@ export function createSceneExecutor(
     field: radiance.field,
     cascades: radiance.cascadeCount,
   });
+  const cullingKey = (layer: Extract<SceneEngineSnapshot["scene"]["layers"][number], { type: "fog" }>) => JSON.stringify([
+    layer.obstructionPolygons,
+    layer.lightSources.map((light) => [
+      light.position.x, light.position.y,
+      light.brightLightDistance, light.dimLightDistance,
+    ]),
+  ]);
+  const lightingKey = (layer: Extract<SceneEngineSnapshot["scene"]["layers"][number], { type: "fog" }>) => JSON.stringify([
+    spatialParamsWithCssScale(),
+    layer.obstructionPolygons,
+    layer.lightSources.map((light) => [
+      light.position.x, light.position.y,
+      light.brightLightDistance, light.dimLightDistance,
+      light.color.r, light.color.g, light.color.b, light.color.a,
+    ]),
+    plan.showEditorGrid ? 2 : 4,
+  ]);
   const fogFeather = effect(gpu, shaders.fogFeather, {
     label: "fog-edge-feather",
     set: {
@@ -1229,7 +1301,7 @@ export function createSceneExecutor(
     set: {
       scene: sceneA,
       fog_mask: featheredFogTarget,
-      light: lightTarget,
+      light: fogEntries[0]?.lightTarget ?? emptyIndirectLightTarget.colors[0],
       indirect_light: emptyIndirectLightTarget.colors[0],
       fog_indirect_light: emptyIndirectLightTarget.colors[1],
       texture_sampler: linearSampler,
@@ -1310,7 +1382,7 @@ export function createSceneExecutor(
       const [width, height] = destination.size;
       const [fieldWidth, fieldHeight] = radiance.field;
       const [atlasWidth, atlasHeight] = radiance.atlas;
-      return width * height * (40 * 4 + 20 + 4 + 4)
+      return width * height * (120 + 8 * fogEntries.length)
         + fieldWidth * fieldHeight * 16 * (fogEntries.length + 1)
         + atlasWidth * atlasHeight * 8 * 2;
     },
@@ -1388,9 +1460,9 @@ export function createSceneExecutor(
         ...assetEntries.map((entry) => entry.drawable.compile(signature(sceneA))),
         ...fogEntries.flatMap((entry) => [entry.fog, entry.clear].filter((item): item is Draw => item !== undefined))
           .map((drawable) => drawable.compile(signature(fogMaskTarget))),
-        ...fogEntries.flatMap((entry) => entry.lightEffects).map((drawable) => drawable.compile(signature(lightTarget))),
-        ...fogEntries.flatMap((entry) => entry.radianceCascadeEffects.flat()).map((drawable) => drawable.compile(signature(radianceCascades[0]))),
-        ...fogEntries.flatMap((entry) => entry.radianceResolveEffects).map((drawable) => drawable.compile(signature(emptyIndirectLightTarget))),
+        ...fogEntries.flatMap((entry) => entry.lightEffects.map((light) => light.drawable.compile(signature(entry.lightTarget)))),
+        ...fogEntries.flatMap((entry) => entry.radianceCascadeEffects).map((drawable) => drawable.compile(signature(radianceCascades[0]))),
+        ...fogEntries.flatMap((entry) => entry.radianceResolveEffect ? [entry.radianceResolveEffect] : []).map((drawable) => drawable.compile(signature(emptyIndirectLightTarget))),
         ...effectEntries.flatMap(compileEffectEntry),
         ...(plan.showEditorGrid
           ? [
@@ -1428,9 +1500,9 @@ export function createSceneExecutor(
       const nextEntries = createFogEntries(nextSnapshot);
       await Promise.all(nextEntries.flatMap((entry) => [entry.fog, entry.clear].filter((item): item is Draw => item !== undefined))
         .map((drawable) => drawable.compile(signature(fogMaskTarget))));
-      await Promise.all(nextEntries.flatMap((entry) => entry.lightEffects).map((drawable) => drawable.compile(signature(lightTarget))));
-      await Promise.all(nextEntries.flatMap((entry) => entry.radianceCascadeEffects.flat()).map((drawable) => drawable.compile(signature(radianceCascades[0]))));
-      await Promise.all(nextEntries.flatMap((entry) => entry.radianceResolveEffects).map((drawable) => drawable.compile(signature(emptyIndirectLightTarget))));
+      await Promise.all(nextEntries.flatMap((entry) => entry.lightEffects.map((light) => light.drawable.compile(signature(entry.lightTarget)))));
+      await Promise.all(nextEntries.flatMap((entry) => entry.radianceCascadeEffects).map((drawable) => drawable.compile(signature(radianceCascades[0]))));
+      await Promise.all(nextEntries.flatMap((entry) => entry.radianceResolveEffect ? [entry.radianceResolveEffect] : []).map((drawable) => drawable.compile(signature(emptyIndirectLightTarget))));
       if (plan.showEditorGrid) {
         await Promise.all([
           ...nextEntries.flatMap((entry) => [entry.fogGuide, entry.clearGuide, ...entry.wallGuides.map((guide) => guide.drawable), entry.handles].filter((item): item is Draw => item !== undefined)),
@@ -1448,6 +1520,8 @@ export function createSceneExecutor(
       previousEntries.flatMap((entry) => entry.geometries).forEach((item) => item.destroy());
       previousEntries.forEach((entry) => entry.wallStorage.destroy());
       previousEntries.forEach((entry) => entry.lightStorage.destroy());
+      previousEntries.forEach((entry) => entry.lightEffects.forEach((light) => light.segmentStorage.destroy()));
+      previousEntries.forEach((entry) => (entry.lightTarget as Target & { destroy?: () => void }).destroy?.());
       previousEntries.forEach((entry) => (entry.indirectTarget as Target & { destroy?: () => void }).destroy?.());
       previousWalls.buffer.destroy();
     },
@@ -1567,6 +1641,8 @@ export function createSceneExecutor(
         .map((entry) => `${entry.layerId}\0${entry.effect.id}`));
       const retiringEntries = effectEntries.filter((entry) => !activeTransitionKeys.has(`${entry.layerId}\0${entry.effectId}`));
       const nextRadianceKeys = new Map<string, string>();
+      const nextLightingKeys = new Map<string, string>();
+      const nextCullingKeys = new Map<string, string>();
       for (const entry of assetEntries) {
         const asset = snapshot.scene.assets.find((candidate) => candidate.id === entry.id);
         if (!asset) continue;
@@ -1584,6 +1660,27 @@ export function createSceneExecutor(
         if (layer?.type !== "fog") continue;
         const nextRadianceKey = radianceKey(layer);
         nextRadianceKeys.set(entry.layerId, nextRadianceKey);
+        nextLightingKeys.set(entry.layerId, lightingKey(layer));
+        const nextCullingKey = cullingKey(layer);
+        nextCullingKeys.set(entry.layerId, nextCullingKey);
+        if (entry.cullingKey !== nextCullingKey) {
+          for (let index = 0; index < layer.lightSources.length; index++) {
+            const light = layer.lightSources[index];
+            const lightEntry = entry.lightEffects[index];
+            if (!lightEntry) continue;
+            const culledSegments = cullWallSegmentsForLight(entry.segmentData, light);
+            if (culledSegments.byteLength > lightEntry.segmentCapacity) {
+              const previousStorage = lightEntry.segmentStorage;
+              lightEntry.segmentStorage = storage(gpu, culledSegments.byteLength) as StorageBuffer & { destroy(): void };
+              lightEntry.segmentCapacity = culledSegments.byteLength;
+              lightEntry.drawable.set({ segments: lightEntry.segmentStorage });
+              previousStorage.destroy();
+            }
+            if (culledSegments.byteLength > 0) lightEntry.segmentStorage.write(culledSegments);
+            lightEntry.segmentCount = culledSegments.length / 4;
+          }
+          entry.cullingKey = nextCullingKey;
+        }
         if (entry.radianceKey !== nextRadianceKey && layer.lightSources.length > 0) {
           entry.lightStorage.write(radianceLightData(layer.lightSources));
         }
@@ -1611,11 +1708,13 @@ export function createSceneExecutor(
           },
         });
         layer.lightSources.forEach((light, index) => {
-          entry.lightEffects[index]?.set({ params: {
+          const lightEntry = entry.lightEffects[index];
+          lightEntry?.drawable.set({ params: {
             ...spatialParamsWithCssScale(),
             light_position: [light.position.x, light.position.y],
             bright_distance: light.brightLightDistance,
             dim_distance: light.dimLightDistance,
+            segment_count: lightEntry.segmentCount,
             shadow_sample_count: plan.showEditorGrid ? 2 : 4,
             color: [light.color.r / 255, light.color.g / 255, light.color.b / 255, 1],
             energy: light.color.a / 255,
@@ -1677,6 +1776,7 @@ export function createSceneExecutor(
         operations.push({ type: "effects", layerId, effectIds });
       }
       const refreshedRadiance: FogDrawEntry[] = [];
+      const refreshedLighting: FogDrawEntry[] = [];
       const submitted = frame(gpu, (currentFrame) => {
         currentFrame.pass({ target: activeScene, clear: [0, 0, 0, 1] }, () => undefined);
         for (const operation of operations) {
@@ -1767,56 +1867,57 @@ export function createSceneExecutor(
             },
           });
           currentFrame.pass({ target: featheredFogTarget, clear: [0, 0, 0, 1] }, fogFeather);
-          currentFrame.pass({ target: lightTarget, clear: [0, 0, 0, 0] }, (pass) => {
-            for (const light of entry?.lightEffects ?? []) pass.draw(light);
-          });
+          if (entry) {
+            const refreshLighting = entry.lightingKey !== nextLightingKeys.get(entry.layerId);
+            if (refreshLighting) {
+              refreshedLighting.push(entry);
+              currentFrame.pass({ target: entry.lightTarget, clear: [0, 0, 0, 0] }, (pass) => {
+                for (const light of entry.lightEffects) pass.draw(light.drawable);
+              });
+            }
+          }
           const hasIndirect = Boolean(entry?.lightEffects.length && entry.wallSegmentCount);
-          const refreshRadiance = Boolean(entry && entry.radianceKey !== nextRadianceKeys.get(entry.layerId));
+          const refreshRadiance = Boolean(!snapshot.previewActive && entry && entry.radianceKey !== nextRadianceKeys.get(entry.layerId));
           if (refreshRadiance && entry) {
             refreshedRadiance.push(entry);
             currentFrame.pass({ target: entry.indirectTarget, clear: [0, 0, 0, 0] }, () => undefined);
           }
-          if (refreshRadiance && hasIndirect && entry) {
+          if (refreshRadiance && hasIndirect && entry && entry.radianceResolveEffect) {
             const lowSpatial = radianceSpatialParams();
-            for (let lightIndex = 0; lightIndex < entry.lightEffects.length; lightIndex++) {
-              let cascadeRead = radianceCascades[1];
-              let cascadeWrite = radianceCascades[0];
-              for (let cascade = radiance.cascadeCount - 1; cascade >= 0; cascade--) {
-                const cascadeEffect = entry.radianceCascadeEffects[lightIndex][cascade];
-                cascadeEffect.set({
-                  params: {
-                    state: [cascade, cascade < radiance.cascadeCount - 1 ? 1 : 0, 0, 0],
-                    field_size: radiance.field,
-                    target_to_grid_offset: lowSpatial.target_to_grid_offset,
-                    pixels_per_grid: lowSpatial.pixels_per_grid,
-                    segment_count: entry.wallSegmentCount,
-                    light_count: entry.lightEffects.length,
-                    light_index: lightIndex,
-                    bounce_gain: WALL_BOUNCE_GAIN,
-                  },
-                  upper_tex: cascadeRead,
-                });
-                currentFrame.pass({ target: cascadeWrite, clear: [0, 0, 0, 0] }, cascadeEffect);
-                [cascadeRead, cascadeWrite] = [cascadeWrite, cascadeRead];
-              }
-              const resolveEffect = entry.radianceResolveEffects[lightIndex];
-              resolveEffect.set({
-                cascade_tex: cascadeRead,
+            let cascadeRead = radianceCascades[1];
+            let cascadeWrite = radianceCascades[0];
+            for (let cascade = radiance.cascadeCount - 1; cascade >= 0; cascade--) {
+              const cascadeEffect = entry.radianceCascadeEffects[cascade];
+              cascadeEffect?.set({
                 params: {
+                  state: [cascade, cascade < radiance.cascadeCount - 1 ? 1 : 0, 0, 0],
                   field_size: radiance.field,
                   target_to_grid_offset: lowSpatial.target_to_grid_offset,
                   pixels_per_grid: lowSpatial.pixels_per_grid,
                   segment_count: entry.wallSegmentCount,
                   light_count: entry.lightEffects.length,
-                  light_index: lightIndex,
+                  bounce_gain: WALL_BOUNCE_GAIN,
                 },
+                upper_tex: cascadeRead,
               });
-              currentFrame.pass({ target: entry.indirectTarget, clear: false }, resolveEffect);
+              if (cascadeEffect) currentFrame.pass({ target: cascadeWrite, clear: [0, 0, 0, 0] }, cascadeEffect);
+              [cascadeRead, cascadeWrite] = [cascadeWrite, cascadeRead];
             }
+            entry.radianceResolveEffect.set({
+              cascade_tex: cascadeRead,
+              params: {
+                field_size: radiance.field,
+                target_to_grid_offset: lowSpatial.target_to_grid_offset,
+                pixels_per_grid: lowSpatial.pixels_per_grid,
+                segment_count: entry.wallSegmentCount,
+                light_count: entry.lightEffects.length,
+              },
+            });
+            currentFrame.pass({ target: entry.indirectTarget, clear: false }, entry.radianceResolveEffect);
           }
           fogComposite.set({
             scene: activeScene,
-            light: lightTarget,
+            light: entry?.lightTarget ?? emptyIndirectLightTarget.colors[0],
             indirect_light: entry?.indirectTarget.colors[0] ?? emptyIndirectLightTarget.colors[0],
             fog_indirect_light: entry?.indirectTarget.colors[1] ?? emptyIndirectLightTarget.colors[1],
             params: fogCompositeParams(entry?.lightEffects.length ? 1 : 0),
@@ -1868,6 +1969,9 @@ export function createSceneExecutor(
         currentFrame.pass({ target: destination, clear: [0, 0, 0, 1] }, present);
       });
       await submitted.done;
+      for (const entry of refreshedLighting) {
+        entry.lightingKey = nextLightingKeys.get(entry.layerId) ?? "";
+      }
       for (const entry of refreshedRadiance) {
         entry.radianceKey = nextRadianceKeys.get(entry.layerId) ?? "";
       }
@@ -1883,7 +1987,7 @@ export function createSceneExecutor(
       sceneB.resize(nextSize);
       fogMaskTarget.resize(nextSize);
       featheredFogTarget.resize(nextSize);
-      lightTarget.resize(nextSize);
+      for (const entry of fogEntries) entry.lightTarget.resize(nextSize);
       compositeTarget.resize(nextSize);
       visionMaskTarget.resize(nextSize);
       updateRadianceLayout(nextSize);
@@ -1909,6 +2013,11 @@ export function createSceneExecutor(
       assetEntries = [];
       effectEntries.forEach(disposeEffectEntry);
       effectEntries = [];
+      fogEntries.forEach((entry) => {
+        entry.lightEffects.forEach((light) => light.segmentStorage.destroy());
+        (entry.lightTarget as Target & { destroy?: () => void }).destroy?.();
+      });
+      fogEntries = [];
       exploredTexture.destroy();
       visionWalls.buffer.destroy();
       visionMarkersStorage.destroy();

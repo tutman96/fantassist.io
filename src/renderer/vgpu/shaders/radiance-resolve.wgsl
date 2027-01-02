@@ -16,7 +16,6 @@ struct Params {
   pixels_per_grid: f32,
   segment_count: u32,
   light_count: u32,
-  light_index: u32,
 }
 
 @group(0) @binding(0) var cascade_tex: texture_2d<f32>;
@@ -44,30 +43,19 @@ fn blocked(origin: vec2f, point: vec2f, excluded: u32) -> bool {
   return false;
 }
 
-fn valid_bounce_path(receiver: vec2f) -> bool {
-  let sample_amounts = array<f32, 3>(0.15, 0.5, 0.85);
-  let light = lights[min(params.light_index, params.light_count - 1u)];
-  if (light.color.a <= 0.0) { return false; }
-  for (var wall_index = 0u; wall_index < params.segment_count; wall_index++) {
-    let segment = segments[wall_index];
-    let wall = segment.b - segment.a;
-    for (var sample_index = 0; sample_index < 3; sample_index++) {
-      let bounce = segment.a + wall * sample_amounts[sample_index];
-      let light_side = cross2(wall, light.position - bounce);
-      let receiver_side = cross2(wall, receiver - bounce);
-      if (light_side * receiver_side <= 0.000001) { continue; }
-      let attenuation = physical_light_attenuation(
-        distance(light.position, bounce),
-        light.bright_distance,
-        light.dim_distance,
-      );
-      if (attenuation <= 0.0) { continue; }
-      if (!blocked(light.position, bounce, wall_index) && !blocked(bounce, receiver, wall_index)) {
-        return true;
-      }
-    }
+fn combined_radius_weight(receiver: vec2f) -> f32 {
+  let light_total = min(params.light_count, arrayLength(&lights));
+  var weight = 0.0;
+  for (var light_index = 0u; light_index < light_total; light_index++) {
+    let light = lights[light_index];
+    if (light.color.a <= 0.0) { continue; }
+    let radius = max(light.bright_distance, light.dim_distance);
+    if (radius <= 0.0) { continue; }
+    let feather = min(radius, max(0.25, 2.0 / params.pixels_per_grid));
+    let light_weight = 1.0 - smoothstep(radius - feather, radius, distance(receiver, light.position));
+    weight = max(weight, light_weight);
   }
-  return false;
+  return weight;
 }
 
 fn cascade_irradiance(probe: vec2f) -> vec3f {
@@ -104,15 +92,12 @@ struct ResolveOutput {
     let neighbour = (probe + 0.5) / params.pixels_per_grid + params.target_to_grid_offset;
     let irradiance = cascade_irradiance(probe);
     if (all(irradiance <= vec3f(0.000001))) { continue; }
-    if (blocked(receiver, neighbour, 0xffffffffu) || !valid_bounce_path(neighbour)) { continue; }
+    if (blocked(receiver, neighbour, 0xffffffffu)) { continue; }
     filtered += irradiance * weights[index];
   }
   filtered /= 8.0;
 
-  let light = lights[min(params.light_index, params.light_count - 1u)];
-  let radius = max(light.bright_distance, light.dim_distance);
-  let feather = min(radius, max(0.25, 2.0 / params.pixels_per_grid));
-  let radius_weight = select(0.0, 1.0 - smoothstep(radius - feather, radius, distance(receiver, light.position)), radius > 0.0);
+  let radius_weight = combined_radius_weight(receiver);
   output.unrestricted = vec4f(filtered, 1.0);
   output.fog_clipped = vec4f(filtered * radius_weight, 1.0);
   return output;

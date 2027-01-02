@@ -26,7 +26,6 @@ struct Params {
   pixels_per_grid: f32,
   segment_count: u32,
   light_count: u32,
-  light_index: u32,
   bounce_gain: f32,
 }
 
@@ -74,29 +73,36 @@ fn trace_interval(origin: vec2f, direction: vec2f, start: f32, end: f32) -> vec4
     let delta = segment.a - origin_grid;
     let distance_px = cross2(delta, wall) / denominator;
     let wall_t = cross2(delta, direction_grid) / denominator;
-    if (distance_px >= start && distance_px <= end && wall_t >= -0.000001 && wall_t <= 1.000001 && distance_px < nearest) {
+    if (distance_px > 0.000001 && distance_px <= end && wall_t >= -0.000001 && wall_t <= 1.000001 && distance_px < nearest) {
       nearest = distance_px;
       nearest_index = index;
     }
   }
   if (nearest_index == params.segment_count) { return vec4f(0.0, 0.0, 0.0, 1.0); }
+  if (nearest < start) { return vec4f(0.0, 0.0, 0.0, 0.0); }
 
   let hit = origin_grid + direction_grid * nearest;
   let segment = segments[nearest_index];
   let wall = segment.b - segment.a;
-  var normal = normalize(vec2f(-wall.y, wall.x));
-  let light = lights[min(params.light_index, params.light_count - 1u)];
-  let to_light = light.position - hit;
-  if (dot(normal, to_light) < 0.0) { normal = -normal; }
-  let light_distance = length(to_light);
-  let attenuation = physical_light_attenuation(light_distance, light.bright_distance, light.dim_distance);
-  if (light.color.a <= 0.0 || attenuation <= 0.0 || blocked(light.position, hit, nearest_index)) {
-    return vec4f(0.0);
+  let base_normal = normalize(vec2f(-wall.y, wall.x));
+  var reflected = vec3f(0.0);
+  let light_total = min(params.light_count, arrayLength(&lights));
+  for (var light_index = 0u; light_index < light_total; light_index++) {
+    let light = lights[light_index];
+    if (light.color.a <= 0.0) { continue; }
+    let to_light = light.position - hit;
+    let light_distance = length(to_light);
+    let attenuation = physical_light_attenuation(light_distance, light.bright_distance, light.dim_distance);
+    if (attenuation <= 0.0 || blocked(light.position, hit, nearest_index)) { continue; }
+    var normal = base_normal;
+    if (dot(normal, to_light) < 0.0) { normal = -normal; }
+    let incident = max(dot(normal, to_light / max(light_distance, 0.000001)), 0.0);
+    let outgoing = max(dot(normal, -direction), 0.0);
+    let color = srgb_to_linear(clamp(light.color.rgb, vec3f(0.0), vec3f(1.0)));
+    reflected += color * light.color.a * attenuation * incident * outgoing * params.bounce_gain;
   }
-  let incident = max(dot(normal, to_light / max(light_distance, 0.000001)), 0.0);
-  let outgoing = max(dot(normal, -direction), 0.0);
-  let color = srgb_to_linear(clamp(light.color.rgb, vec3f(0.0), vec3f(1.0)));
-  return vec4f(color * light.color.a * attenuation * incident * outgoing * params.bounce_gain, 0.0);
+  if (all(reflected <= vec3f(0.0))) { return vec4f(0.0); }
+  return vec4f(reflected, 0.0);
 }
 
 @fragment fn fs_main(@location(0) uv: vec2f) -> @location(0) vec4f {
@@ -106,8 +112,7 @@ fn trace_interval(origin: vec2f, direction: vec2f, start: f32, end: f32) -> vec4
   let decoded = rc_atlas_decode(floor(uv * atlas_size), block);
   let origin = rc_probe_origin(decoded.xy, rc_probe_spacing(cascade));
   let direction = rc_direction(decoded.z, rc_ray_count(cascade));
-  let light = lights[min(params.light_index, params.light_count - 1u)];
-  if (light.color.a <= 0.0) { return vec4f(0.0, 0.0, 0.0, 1.0); }
+  if (params.light_count == 0u) { return vec4f(0.0, 0.0, 0.0, 1.0); }
   var radiance = trace_interval(origin, direction, interval_start(cascade), interval_end(cascade));
   if (params.state.y > 0.5) {
     let upper_block = block * 2.0;

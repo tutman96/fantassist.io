@@ -83,20 +83,23 @@ fn srgb_to_linear(value: vec3f) -> vec3f {
     vec2f(0.25, -0.25),
     vec2f(-0.25, 0.25),
   );
-  var visible_samples = 0.0;
+  var visibility = 1.0;
   let sample_count = clamp(params.shadow_sample_count, 1u, 4u);
-  for (var sample_index = 0u; sample_index < sample_count; sample_index++) {
-    let sample_point = world + offsets[sample_index] * pixel_grid;
-    var blocked = false;
-    for (var index = 0u; index < params.segment_count; index++) {
-      if (segment_blocks(params.light_position, sample_point, segments[index])) {
-        blocked = true;
-        break;
+  if (params.segment_count > 0u) {
+    var visible_samples = 0.0;
+    for (var sample_index = 0u; sample_index < sample_count; sample_index++) {
+      let sample_point = world + offsets[sample_index] * pixel_grid;
+      var blocked = false;
+      for (var index = 0u; index < params.segment_count; index++) {
+        if (segment_blocks(params.light_position, sample_point, segments[index])) {
+          blocked = true;
+          break;
+        }
       }
+      if (!blocked) { visible_samples += 1.0; }
     }
-    if (!blocked) { visible_samples += 1.0; }
+    visibility = visible_samples / f32(sample_count);
   }
-  let visibility = visible_samples / f32(sample_count);
   if (visibility <= 0.0) { return vec4f(0.0); }
 
   let attenuation = physical_light_attenuation(light_distance, params.bright_distance, params.dim_distance);
