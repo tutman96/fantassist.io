@@ -23,7 +23,9 @@ test("arc lightning shader renders jagged bolts along an open path with restrike
   assert.match(shader, /fork_bolt/);
   assert.match(shader, /jagged_segment_distance/);
   assert.match(shader, /path_distance/);
-  assert.match(shader, /floor\(phase \* 12\.0/);
+  assert.match(shader, /bolt_tick/);
+  assert.match(shader, /strike_decay/);
+  assert.match(shader, /phase \* 40\.0/);
   assert.match(shader, /params\.width/);
   assert.match(shader, /params\.intensity/);
   assert.match(shader, /params\.color/);
@@ -96,8 +98,10 @@ test("arc lightning deterministically restrikes along its path and adds light ov
   const baseline = await render(baselineScene, 2.2);
   const first = await render(scene, 2.2);
   const repeated = await render(scene, 2.2);
+  const nextFrame = await render(scene, 2.2 + 1 / 60);
   const later = await render(scene, 2.28);
   assert.equal(digest(first.pixels), digest(repeated.pixels));
+  assert.notEqual(digest(first.pixels), digest(nextFrame.pixels));
   assert.notEqual(digest(first.pixels), digest(later.pixels));
   assert.notEqual(digest(first.pixels), digest(baseline.pixels));
 

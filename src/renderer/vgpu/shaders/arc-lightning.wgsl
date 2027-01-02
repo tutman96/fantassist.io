@@ -59,29 +59,39 @@ fn arc_hash(bolt: u32, tick: u32, node: i32, channel: u32) -> f32 {
   return f32(procedural_hash_u32(mixed)) / 4294967295.0;
 }
 
+fn bolt_tick(bolt: u32, phase: f32) -> u32 {
+  return u32(max(floor(phase * 40.0 + f32(bolt) * 0.41), 0.0));
+}
+
+fn strike_decay(bolt: u32, phase: f32) -> f32 {
+  let age = fract(phase * 40.0 + f32(bolt) * 0.41);
+  return mix(0.3, 1.0, pow(1.0 - age, 1.45));
+}
+
 fn main_node_lateral(bolt: u32, tick: u32, node: i32, reach: f32) -> f32 {
   return (arc_hash(bolt, tick, node, 19u) * 2.0 - 1.0) * params.width * reach;
 }
 
 // A main bolt runs the full path as a piecewise-linear jagged lateral curve. Its segment
 // vertices are re-randomized every restrike tick.
-fn main_bolt(point: vec2f, bolt: u32, tick: u32, reach: f32) -> vec2f {
-  let bolt_tick = tick + u32(bolt * 7u);
-  let presence = arc_hash(bolt, bolt_tick, 0, 13u);
-  let flicker = arc_hash(bolt, bolt_tick, 0, 17u);
+fn main_bolt(point: vec2f, bolt: u32, phase: f32, reach: f32) -> vec2f {
+  let tick_value = bolt_tick(bolt, phase);
+  let presence = arc_hash(bolt, tick_value, 0, 13u);
+  let flicker = arc_hash(bolt, tick_value, 0, 17u);
+  let flash = strike_decay(bolt, phase);
   let segment_length = max(params.pool_scale * 0.3, 0.35);
   let coord = point.x / segment_length;
   let node = i32(floor(coord));
   let local = fract(coord);
-  let y_a = main_node_lateral(bolt, bolt_tick, node, reach);
-  let y_b = main_node_lateral(bolt, bolt_tick, node + 1, reach);
+  let y_a = main_node_lateral(bolt, tick_value, node, reach);
+  let y_b = main_node_lateral(bolt, tick_value, node + 1, reach);
   let offset = mix(y_a, y_b, local);
   let slope = (y_b - y_a) / segment_length;
   let distance = abs(point.y - offset) / sqrt(1.0 + slope * slope);
   let core_width = mix(0.032, 0.075, clamp(params.intensity, 0.0, 1.0)) * clamp(params.width / 1.6, 0.55, 1.8);
   let core = exp(-(distance * distance) / max(core_width * core_width, 0.00001));
   let glow = exp(-distance * 4.8) * 0.34 + exp(-distance * 10.5) * 0.16;
-  let strength = mix(0.42, 1.0, presence) * mix(0.7, 1.0, flicker);
+  let strength = mix(0.42, 1.0, presence) * mix(0.7, 1.0, flicker) * flash;
   return vec2f(core, glow) * strength;
 }
 
@@ -108,27 +118,28 @@ fn jagged_segment_distance(point: vec2f, start: vec2f, end: vec2f, segments: u32
   return closest;
 }
 
-fn fork_bolt(point: vec2f, fork: u32, tick: u32, phase: f32) -> vec2f {
+fn fork_bolt(point: vec2f, fork: u32, phase: f32) -> vec2f {
   let bolt = 2u + fork;
-  let anchor_u = mix(0.1, 0.9, arc_hash(bolt, tick, 0, 31u)) * params.path_length;
+  let tick_value = bolt_tick(bolt, phase);
+  let anchor_u = mix(0.1, 0.9, arc_hash(bolt, tick_value, 0, 31u)) * params.path_length;
   let source = fork % 2u;
-  let source_tick = tick + u32(source * 7u);
+  let source_tick = bolt_tick(source, phase);
   let reach = mix(0.2, 0.34, params.turbulence);
   let source_lateral = main_node_lateral(source, source_tick, i32(floor(anchor_u / max(params.pool_scale * 0.3, 0.35))), reach);
-  let side = select(-1.0, 1.0, arc_hash(bolt, tick, 0, 37u) > 0.5);
+  let side = select(-1.0, 1.0, arc_hash(bolt, tick_value, 0, 37u) > 0.5);
   let start = vec2f(anchor_u, source_lateral);
   let end = vec2f(
-    clamp(anchor_u + (arc_hash(bolt, tick, 0, 41u) - 0.5) * params.width * 2.1, 0.0, params.path_length),
-    side * params.width * mix(0.32, 0.47, arc_hash(bolt, tick, 0, 43u)),
+    clamp(anchor_u + (arc_hash(bolt, tick_value, 0, 41u) - 0.5) * params.width * 2.1, 0.0, params.path_length),
+    side * params.width * mix(0.32, 0.47, arc_hash(bolt, tick_value, 0, 43u)),
   );
   let jag = mix(0.05, 0.16, clamp(params.turbulence, 0.0, 1.0)) * params.width;
-  let distance = jagged_segment_distance(point, start, end, 3u, jag, bolt, tick);
+  let distance = jagged_segment_distance(point, start, end, 3u, jag, bolt, tick_value);
   let core_width = mix(0.026, 0.052, clamp(params.intensity, 0.0, 1.0)) * clamp(params.width / 1.6, 0.55, 1.8);
   let core = exp(-(distance * distance) / max(core_width * core_width, 0.00001));
   let glow = exp(-distance * 6.0) * 0.25 + exp(-distance * 12.0) * 0.11;
-  let presence = arc_hash(bolt, tick, 0, 47u);
-  let flicker = arc_hash(bolt, tick, 0, 53u);
-  let strength = mix(0.32, 0.86, presence) * mix(0.65, 1.0, flicker);
+  let presence = arc_hash(bolt, tick_value, 0, 47u);
+  let flicker = arc_hash(bolt, tick_value, 0, 53u);
+  let strength = mix(0.32, 0.86, presence) * mix(0.65, 1.0, flicker) * strike_decay(bolt, phase);
   return vec2f(core, glow) * strength;
 }
 
@@ -137,15 +148,14 @@ fn fork_bolt(point: vec2f, fork: u32, tick: u32, phase: f32) -> vec2f {
   let edge = 1.0 - smoothstep(0.86, 1.0, abs(input.lateral));
   if (edge <= 0.0) { discard; }
   let phase = params.time * params.speed;
-  let tick = u32(max(floor(phase * 12.0), 0.0));
   let lateral = input.lateral * params.width * 0.5;
   let point = vec2f(input.path_distance, lateral);
 
-  let main_a = main_bolt(point, 0u, tick, mix(0.2, 0.36, params.turbulence));
-  let main_b = main_bolt(point, 1u, tick, mix(0.16, 0.3, params.turbulence));
-  let fork_a = fork_bolt(point, 0u, tick, phase);
-  let fork_b = fork_bolt(point, 1u, tick, phase);
-  let fork_c = fork_bolt(point, 2u, tick, phase);
+  let main_a = main_bolt(point, 0u, phase, mix(0.2, 0.36, params.turbulence));
+  let main_b = main_bolt(point, 1u, phase, mix(0.16, 0.3, params.turbulence));
+  let fork_a = fork_bolt(point, 0u, phase);
+  let fork_b = fork_bolt(point, 1u, phase);
+  let fork_c = fork_bolt(point, 2u, phase);
   let cores = main_a.x + main_b.x * 0.78 + fork_a.x * 0.72 + fork_b.x * 0.72 + fork_c.x * 0.72;
   let glows = main_a.y + main_b.y * 0.78 + fork_a.y * 0.65 + fork_b.y * 0.65 + fork_c.y * 0.65;
 
