@@ -47,20 +47,6 @@ struct VertexOutput {
   return output;
 }
 
-fn polygon_edge_distance(point: vec2f) -> f32 {
-  var closest = 1e20;
-  var previous = params.polygon_vertex_count - 1u;
-  for (var index = 0u; index < params.polygon_vertex_count; index++) {
-    let start = polygon_vertices[previous];
-    let end = polygon_vertices[index];
-    let segment = end - start;
-    let amount = clamp(dot(point - start, segment) / max(dot(segment, segment), 0.000001), 0.0, 1.0);
-    closest = min(closest, length(point - (start + segment * amount)));
-    previous = index;
-  }
-  return closest;
-}
-
 fn lava_hash(point: vec2f, seed: u32, channel: u32) -> u32 {
   let cell = vec2i(floor(point));
   let mixed = (bitcast<u32>(cell.x) * 0x9e3779b9u)
@@ -211,21 +197,8 @@ fn lava_blackbody_color(heat: f32, authored: vec3f, min_temperature: f32, max_te
   let crust_glow_color = lava_blackbody_color(clamp(crust_heat + core * 0.25, 0.0, 1.0), params.color, params.min_temperature, params.max_temperature);
   var lava_color = mix(molten_color, crust_color + crust_glow_color * 0.35 * crust_glow, crust_mask);
 
-  // Fixed wavy shoreline with a chilled dark rock rim.
-  let edge_distance = polygon_edge_distance(input.point_grid);
-  let shore_width = clamp(scale * 0.34, 0.18, 1.2);
-  let shore_inset = shore_width * 0.32;
-  let shore_noise = lava_fbm01(warped * 0.58 + vec2f(3.1, 7.7), params.seed, 229u) * 0.78
-    + lava_grad01(warped * 1.35 + vec2f(11.2, 2.6), params.seed, 233u) * 0.22 - 0.5;
-  let shore_boundary = edge_distance - shore_inset + shore_noise * shore_width * mix(0.62, 1.3, turbulence);
-  let liquid_mask = smoothstep(0.0, shore_width * 0.38, shore_boundary);
-  let rim_rock = smoothstep(-0.02, 0.14, shore_boundary) * (1.0 - smoothstep(0.14, 0.46, shore_boundary))
-    * smoothstep(0.0, 0.18, crust);
-  lava_color = mix(lava_color, crust_color, rim_rock * 0.86);
-  let ember_edge = smoothstep(0.0, 0.08, shore_boundary) * (1.0 - smoothstep(0.08, 0.24, shore_boundary));
-  lava_color += lava_blackbody_color(0.32, params.color, params.min_temperature, params.max_temperature) * 0.12 * ember_edge;
   lava_color = min(lava_color, vec3f(1.0));
 
-  let alpha = clamp(params.opacity * params.transition * liquid_mask, 0.0, 1.0);
+  let alpha = clamp(params.opacity * params.transition, 0.0, 1.0);
   return vec4f(lava_color * alpha, alpha);
 }

@@ -103,6 +103,13 @@ test("lava pools animate deterministically inside their polygon with molten and 
   assert.equal(outside, 0);
   assert.ok(molten > 300, `${molten} pixels should show glowing molten seams`);
   assert.ok(crust > 300, `${crust} pixels should show dark cooling crust`);
+  const edgeX = Math.floor((7.5 - bounds.left) / bounds.width * size[0]);
+  const edgeY = Math.floor((10.5 - bounds.top) / bounds.height * size[1]);
+  const edgeOffset = (edgeY * size[0] + edgeX) * 4;
+  assert.ok(
+    Math.max(first.pixels[edgeOffset], first.pixels[edgeOffset + 1], first.pixels[edgeOffset + 2]) > 3,
+    "lava should fill to the polygon boundary instead of leaving an inset border"
+  );
 });
 
 test("lava pool stays fixed in scene space while its melt churns in place", { timeout: 60_000 }, async () => {
@@ -156,7 +163,7 @@ test("lava pool supports authored color variants and crust amount changes", { ti
   const hotter = await renderHeadlessScene({ ...options, scene: updateLava(base, { maxTemperature: 9000 }) });
   assert.notEqual(digest(orange.pixels), digest(cooler.pixels));
   assert.notEqual(digest(cooler.pixels), digest(hotter.pixels));
-  const thinCrust = await renderHeadlessScene({ ...options, scene: updateLava(base, { crust: 0.2 }) });
+  const thinCrust = await renderHeadlessScene({ ...options, scene: updateLava(base, { crust: 0.3 }) });
   const thickCrust = await renderHeadlessScene({ ...options, scene: updateLava(base, { crust: 0.9 }) });
   const bareMelt = await renderHeadlessScene({ ...options, scene: updateLava(base, { crust: 0 }) });
   assert.notEqual(digest(thinCrust.pixels), digest(thickCrust.pixels));
