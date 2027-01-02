@@ -108,6 +108,7 @@ export function EditorSceneProvider({ children }: { readonly children: React.Rea
   const [clipboardAsset, setClipboardAsset] = useState<AssetClipboardItem | null>(null);
   const activeRecord = useRef<V1SceneRecord | null>(null);
   const savedEngineRevision = useRef(0);
+  const queuedSaveRevision = useRef(0);
   const generation = useRef(0);
   const saveQueue = useRef(Promise.resolve());
   const unsubscribeExternal = useRef<() => void>(() => undefined);
@@ -117,6 +118,8 @@ export function EditorSceneProvider({ children }: { readonly children: React.Rea
     generation.current++;
     unsubscribeExternal.current();
     activeRecord.current = null;
+    savedEngineRevision.current = 0;
+    queuedSaveRevision.current = 0;
     setActiveSceneKey("");
     setStatus("prototype");
     setError(null);
@@ -132,6 +135,7 @@ export function EditorSceneProvider({ children }: { readonly children: React.Rea
     hydrating.current = true;
     activeRecord.current = record;
     savedEngineRevision.current = document.version;
+    queuedSaveRevision.current = document.version;
     engine.replaceCommittedScene(document, document.version);
     if (tableSession && options?.fitTable !== false) tableSession.fitTable(document.table);
     hydrating.current = false;
@@ -717,8 +721,9 @@ export function EditorSceneProvider({ children }: { readonly children: React.Rea
     if (hydrating.current || status === "conflict") return;
     const record = activeRecord.current;
     const committed = engine.getCommittedSnapshot();
-    if (!record || committed.revision <= savedEngineRevision.current) return;
+    if (!record || committed.revision <= Math.max(savedEngineRevision.current, queuedSaveRevision.current)) return;
     const ownGeneration = generation.current;
+    queuedSaveRevision.current = committed.revision;
     setStatus("saving");
     saveQueue.current = saveQueue.current.then(async () => {
       if (generation.current !== ownGeneration) return;
@@ -734,12 +739,12 @@ export function EditorSceneProvider({ children }: { readonly children: React.Rea
         assetVisibility: Object.fromEntries(committed.scene.assets.map((asset) => [asset.id, asset.visible])),
       });
       activeRecord.current = saved;
-      savedEngineRevision.current = committed.revision;
+      savedEngineRevision.current = Math.max(savedEngineRevision.current, committed.revision);
       setScenes((current) => current.map((scene) => scene.key === saved.key
         ? { ...scene, name: saved.scene.name, version: saved.scene.version }
         : scene));
       setMutationSeq((current) => current + 1);
-      if (engine.getSnapshot().revision === committed.revision) setStatus("saved");
+      if (engine.getSnapshot().revision === committed.revision && queuedSaveRevision.current === committed.revision) setStatus("saved");
     }).catch((cause: unknown) => {
       if (cause instanceof SceneConflictError) {
         setStatus("conflict");

@@ -5,7 +5,9 @@ import { Maximize, MonitorX } from "lucide-react";
 
 import { Button } from "@/components/ui/button";
 import { freezeSceneDocument } from "@/engine/scene-document";
+import type { SceneDocument } from "@/engine/scene-document";
 import { createSceneEngine } from "@/engine/scene-engine";
+import type { SceneEngine } from "@/engine/scene-engine";
 import { DEFAULT_TABLE_CAMERA } from "@/engine/table-camera";
 import { GpuViewport } from "@/features/editor/gpu-viewport";
 import { viewportIsBelowResolution } from "@/features/table/table-display-options";
@@ -13,10 +15,38 @@ import { keepScreenAwake } from "@/features/table/screen-wake-lock";
 import { useSharedTableSession } from "@/features/table/table-session-context";
 import { hostTableWindow } from "@/features/table/table-window-channel";
 import { createV1Repositories } from "@/persistence/v1/repositories";
+import type { V1Repositories } from "@/persistence/v1/repositories";
 import { applyAssetVisibilityMetadata, hydrateAssetDisplayNames, projectV1Scene } from "@/persistence/v1/scene-adapter";
 import { createBrowserMediaLoader } from "@/renderer/browser-image-loader";
 
 const WAITING_SCENE_ID = "waiting/table";
+
+async function loadPersistedScene(
+  repositories: V1Repositories,
+  key: string
+): Promise<SceneDocument | null> {
+  const record = await repositories.loadScene(key);
+  if (!record) return null;
+  const projected = projectV1Scene(record.scene);
+  const [named, metadata] = await Promise.all([
+    hydrateAssetDisplayNames(projected, (id) => repositories.getAsset(id)),
+    repositories.getSceneMetadata(record.key),
+  ]);
+  return applyAssetVisibilityMetadata(named, metadata?.assetVisibility);
+}
+
+async function refreshTableScene(
+  engine: SceneEngine,
+  repositories: V1Repositories,
+  key: string
+): Promise<void> {
+  const document = await loadPersistedScene(repositories, key);
+  if (!document) return;
+  const current = engine.getSnapshot();
+  if (document.id !== current.scene.id || document.version > current.revision) {
+    engine.replaceCommittedScene(document, document.version);
+  }
+}
 
 export function TableOutput({ fullscreenRequired }: { readonly fullscreenRequired: boolean }) {
   const session = useSharedTableSession();
@@ -70,17 +100,9 @@ export function TableOutput({ fullscreenRequired }: { readonly fullscreenRequire
         ...(resolution ? { display: { resolutionPx: resolution, ...(diagonal ? { diagonalInches: diagonal } : {}) } } :
           diagonal ? { display: { diagonalInches: diagonal } } : {}),
       });
-      const record = sceneKey ? await repositories.loadScene(sceneKey) : null;
-      if (record && !cancelled) {
-        const projected = projectV1Scene(record.scene);
-        const [named, metadata] = await Promise.all([
-          hydrateAssetDisplayNames(projected, (id) => repositories.getAsset(id)),
-          repositories.getSceneMetadata(record.key),
-        ]);
-        if (!cancelled) {
-          const document = applyAssetVisibilityMetadata(named, metadata?.assetVisibility);
-          engine.replaceCommittedScene(document, document.version);
-        }
+      const document = sceneKey ? await loadPersistedScene(repositories, sceneKey) : null;
+      if (document && !cancelled) {
+        engine.replaceCommittedScene(document, document.version);
       }
       if (!cancelled) setReady(true);
     }).catch((cause: unknown) => {
@@ -92,6 +114,23 @@ export function TableOutput({ fullscreenRequired }: { readonly fullscreenRequire
       cancelled = true;
     };
   }, [engine, repositories, session]);
+
+  useEffect(() => {
+    const key = snapshot.scene.id;
+    if (key === WAITING_SCENE_ID) return;
+    let cancelled = false;
+    const unsubscribe = repositories.subscribeScene(key, () => {
+      void refreshTableScene(engine, repositories, key).catch((cause: unknown) => {
+        if (!cancelled) {
+          setError(cause instanceof Error ? cause.message : "Unable to refresh the displayed scene");
+        }
+      });
+    });
+    return () => {
+      cancelled = true;
+      unsubscribe();
+    };
+  }, [engine, repositories, snapshot.scene.id]);
 
   if (!ready) return <TableOutputStatus>Restoring player scene</TableOutputStatus>;
   return (

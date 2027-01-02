@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 
-import { createSampleSceneDocument } from "../src/engine/scene-document";
+import { createSampleSceneDocument, DEFAULT_SCENE_ENVIRONMENT } from "../src/engine/scene-document";
 import type { SceneDocument } from "../src/engine/scene-document";
 import { createSceneEngine } from "../src/engine/scene-engine";
 import { createTableSession } from "../src/engine/table-session";
@@ -128,6 +128,28 @@ test("output rejects stale and duplicate revisions for the same scene ID", () =>
   assert.equal(replacements, 1);
   sender.close();
   dispose();
+});
+
+test("editor publishes committed scene environment changes to the table output", () => {
+  const hub = new FakeChannelHub();
+  const editor = createSceneEngine(sceneWith("scene/shared", 1));
+  const output = createSceneEngine(sceneWith("scene/shared", 1));
+  const disposeEditor = synchronizeSceneEngine(editor, "editor", hub.factory);
+  const disposeOutput = synchronizeSceneEngine(output, "output", hub.factory);
+  const environment = {
+    ...DEFAULT_SCENE_ENVIRONMENT,
+    grid: { ...DEFAULT_SCENE_ENVIRONMENT.grid, opacity: 0.75 },
+  };
+
+  const token = editor.beginPreview({ type: "scene.environment.update", environment });
+  editor.updatePreview(token, { type: "scene.environment.update", environment });
+  assert.equal(output.getSnapshot().scene.environment.grid.opacity, DEFAULT_SCENE_ENVIRONMENT.grid.opacity);
+
+  assert.equal(editor.commitPreview(token).ok, true);
+  assert.equal(output.getSnapshot().scene.environment.grid.opacity, 0.75);
+  assert.equal(output.getSnapshot().revision, editor.getSnapshot().revision);
+  disposeEditor();
+  disposeOutput();
 });
 
 test("remounting an editor announces its scene and heals an output that missed a change", async () => {
