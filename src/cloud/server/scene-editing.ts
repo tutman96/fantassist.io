@@ -308,7 +308,7 @@ export function buildCloudSceneState(
         name: layer.effectsLayer?.name ?? "Effects",
         type: "effects" as const,
         visible: layer.effectsLayer?.visible ?? true,
-        effects: (layer.effectsLayer?.effects ?? []).flatMap((effect) => {
+        effects: [...(layer.effectsLayer?.effects ?? [])].reverse().flatMap((effect) => {
           const projected = effectState(effect, layer.effectsLayer?.id ?? `layer-${index}`);
           return projected ? [projected] : [];
         }),

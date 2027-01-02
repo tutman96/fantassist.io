@@ -170,7 +170,7 @@ export function WorkspacePanels({
               }}
             />
           </div>
-          <p className="mb-2 px-1 text-[9px] leading-4 text-violet-100/40">Drag layers or use the arrow keys to reorder. Layers higher in this list render on top; place an Effects layer below Fog to have fog occlude it.</p>
+          <p className="mb-2 px-1 text-[9px] leading-4 text-violet-100/40">Drag layers or use the arrow keys to reorder. Layers higher in this list render on top; place an Effects layer below Fog to have fog occlude it. Effects within a layer are listed topmost-first; background effects like RGB Shift and Heat Shimmer sample everything rendered below them.</p>
           <div className="grid min-w-0 grid-cols-[minmax(0,1fr)] gap-1">
             {[...sceneSnapshot.scene.layers].reverse().map((layer) => (
               <div
@@ -256,7 +256,7 @@ export function WorkspacePanels({
                   );
                 }) : layer.type === "effects" ? (
                   <div className="grid min-w-0 grid-cols-[minmax(0,1fr)] gap-0.5 pb-1">
-                    {layer.effects.map((effect) => {
+                    {[...layer.effects].reverse().map((effect) => {
                       const selected = sceneSnapshot.selectedEffect?.layerId === layer.id && sceneSnapshot.selectedEffect.effectId === effect.id;
                       return (
                         <div key={effect.id} className={`flex min-h-8 items-center gap-1 border border-transparent pr-4 pl-7 text-[9px] transition-colors ${selected ? "border-cyan-300/20 bg-gradient-to-r from-cyan-500/14 to-blue-500/8" : "hover:border-cyan-300/10 hover:bg-cyan-400/5"}`}>
@@ -775,6 +775,10 @@ function EffectInspector({ effect, engine, selection }: {
   const hsl = rgbToHsl(draft.color);
   const definition = editorEffectDefinition(draft);
   const updateHsl = (next: Partial<typeof hsl>) => update({ ...draft, color: hslToRgb({ ...hsl, ...next }) });
+  const committedLayer = engine.getCommittedSnapshot().scene.layers.find((candidate) => candidate.id === selection.layerId);
+  const committedEffects = committedLayer?.type === "effects" ? committedLayer.effects : [];
+  const orderIndex = committedEffects.findIndex((candidate) => candidate.id === selection.effectId);
+  const orderCount = committedEffects.length;
 
   return (
     <div className="space-y-3 p-2.5">
@@ -842,6 +846,28 @@ function EffectInspector({ effect, engine, selection }: {
         </div>
       ) : null}
       <div className="grid gap-1.5">
+        <div className="grid grid-cols-2 gap-1.5">
+          <Button
+            type="button"
+            variant="outline"
+            disabled={orderIndex <= 0}
+            onClick={() => engine.dispatch({ type: "effect.move", layerId: selection.layerId, effectId: selection.effectId, toIndex: orderIndex - 1 })}
+            className="h-8 text-[10px]"
+            aria-label={`Move ${effect.name} down`}
+          >
+            <ArrowDown aria-hidden="true" /> Move down
+          </Button>
+          <Button
+            type="button"
+            variant="outline"
+            disabled={orderIndex < 0 || orderIndex >= orderCount - 1}
+            onClick={() => engine.dispatch({ type: "effect.move", layerId: selection.layerId, effectId: selection.effectId, toIndex: orderIndex + 1 })}
+            className="h-8 text-[10px]"
+            aria-label={`Move ${effect.name} up`}
+          >
+            <ArrowUp aria-hidden="true" /> Move up
+          </Button>
+        </div>
         <Button
           type="button"
           variant="outline"

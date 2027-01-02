@@ -125,6 +125,29 @@ test("rgb shift effects validate procedural parameters and preserve history", ()
   }
 });
 
+test("effect.move reorders effects within an effects layer and preserves history", () => {
+  const engine = createSceneEngine(effectsScene());
+  const second = { ...RGB_SHIFT, id: "rgb-shift/two" };
+  assert.equal(engine.dispatch({ type: "effect.insert", layerId: "effects", effect: second }).ok, true);
+  assert.deepEqual(engine.dispatch({ type: "effect.move", layerId: "effects", effectId: RGB_SHIFT.id, toIndex: 1 }), {
+    ok: true, changed: true, revision: 2,
+  });
+  const order = () => {
+    const layer = engine.getSnapshot().scene.layers.find((candidate) => candidate.id === "effects");
+    assert.ok(layer && layer.type === "effects");
+    return layer.effects.map((effect) => effect.id);
+  };
+  assert.deepEqual(order(), ["rgb-shift/two", "rgb-shift/one"]);
+  const unchanged = engine.dispatch({ type: "effect.move", layerId: "effects", effectId: RGB_SHIFT.id, toIndex: 1 });
+  assert.ok(unchanged.ok);
+  assert.equal(unchanged.changed, false);
+  engine.undo();
+  assert.deepEqual(order(), ["rgb-shift/one", "rgb-shift/two"]);
+  engine.redo();
+  assert.deepEqual(order(), ["rgb-shift/two", "rgb-shift/one"]);
+  assert.equal(engine.dispatch({ type: "effect.move", layerId: "effects", effectId: "missing", toIndex: 0 }).ok, false);
+});
+
 test("MCP/cloud rgb shift tools apply defaults, persist updates, validate keys, and remove", async () => {
   const userId = "rgb-user";
   const campaignId = "rgb-campaign";

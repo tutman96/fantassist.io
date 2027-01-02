@@ -58,13 +58,15 @@ export function SceneContextMenu({
   const lightRecord = target.kind === "light" ? findLightRecord(scene, target.selection) : undefined;
   const fogRecord = target.kind === "fog" ? findFogRecord(scene, target.selection) : undefined;
   const effect = effectRecord?.effect;
+  const effectCount = effectRecord?.layer.effects.length ?? 0;
+  const effectOrderIndex = effectRecord?.index ?? -1;
   const effectDefinition = effect ? editorEffectDefinition(effect) : undefined;
   const fogKind = fogRecord ? fogRecord.polygon.kind ?? "wall" : "wall";
   const fogKindLabel = OBSTRUCTION_KIND_LABELS[fogKind];
   const estimatedHeight = target.kind === "asset"
     ? 330
     : target.kind === "effect"
-      ? 175
+      ? 245
       : target.kind === "light"
         ? 125
         : target.kind === "fog"
@@ -313,6 +315,19 @@ export function SceneContextMenu({
               effectId: effect.id,
               effect: { ...effect, visible: !effect.visible },
             })}
+          />
+          <MenuSeparator />
+          <ContextMenuItem
+            icon={<ArrowUp />}
+            label="Move up"
+            disabled={busy || effectOrderIndex < 0 || effectOrderIndex >= effectCount - 1}
+            onSelect={() => perform({ type: "effect.move", layerId: effectRecord.layer.id, effectId: effect.id, toIndex: effectOrderIndex + 1 })}
+          />
+          <ContextMenuItem
+            icon={<ArrowDown />}
+            label="Move down"
+            disabled={busy || effectOrderIndex <= 0}
+            onSelect={() => perform({ type: "effect.move", layerId: effectRecord.layer.id, effectId: effect.id, toIndex: effectOrderIndex - 1 })}
           />
           <MenuSeparator />
           <ContextMenuItem

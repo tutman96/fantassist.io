@@ -104,6 +104,7 @@ export type SceneCommand =
   | { readonly type: "effect.insert"; readonly layerId: string; readonly effect: SceneEffect; readonly index?: number }
   | { readonly type: "effect.update"; readonly layerId: string; readonly effectId: string; readonly effect: SceneEffect }
   | { readonly type: "effect.remove"; readonly layerId: string; readonly effectId: string }
+  | { readonly type: "effect.move"; readonly layerId: string; readonly effectId: string; readonly toIndex: number }
   | { readonly type: "effect.selection.set"; readonly selection: EffectSelection | null }
   | { readonly type: "marker.insert"; readonly layerId: string; readonly marker: SceneMarker; readonly index?: number }
   | { readonly type: "marker.update"; readonly layerId: string; readonly markerIndex: number; readonly marker: SceneMarker }
@@ -237,6 +238,7 @@ type HistoryEntry =
       readonly before?: SceneEffect;
       readonly after?: SceneEffect;
     }
+  | { readonly kind: "effect-move"; readonly layerId: string; readonly effectId: string; readonly before: number; readonly after: number }
   | {
       readonly kind: "marker";
       readonly layerId: string;
@@ -713,6 +715,28 @@ export function createSceneEngine(initialScene = createSampleSceneDocument()): S
     return { ok: true, changed: true, revision };
   }
 
+  function effectMoveResult(
+    command: Extract<SceneCommand, { readonly type: "effect.move" }>,
+    recordHistory: boolean
+  ): CommandResult {
+    const layer = committedScene.layers.find((candidate) => candidate.id === command.layerId);
+    if (!layer || layer.type !== "effects") {
+      return { ok: false, error: `Unknown effects layer '${command.layerId}'`, revision };
+    }
+    const fromIndex = layer.effects.findIndex((effect) => effect.id === command.effectId);
+    if (fromIndex < 0) return { ok: false, error: `Unknown effect '${command.effectId}'`, revision };
+    const toIndex = Math.max(0, Math.min(layer.effects.length - 1, command.toIndex));
+    if (!Number.isInteger(command.toIndex) || fromIndex === toIndex) return { ok: true, changed: false, revision };
+    revision++;
+    committedScene = applyEffectMove(committedScene, layer.id, fromIndex, toIndex, revision);
+    if (recordHistory) {
+      undoStack = [...undoStack, { kind: "effect-move", layerId: layer.id, effectId: command.effectId, before: fromIndex, after: toIndex }];
+      redoStack = [];
+    }
+    publish("all");
+    return { ok: true, changed: true, revision };
+  }
+
   function effectResult(
     command: Extract<SceneCommand, { readonly type: "effect.insert" | "effect.update" | "effect.remove" }>,
     recordHistory: boolean,
@@ -954,6 +978,7 @@ export function createSceneEngine(initialScene = createSampleSceneDocument()): S
       if (command.type === "effect.insert" || command.type === "effect.update" || command.type === "effect.remove") {
         return effectResult(command, true);
       }
+      if (command.type === "effect.move") return effectMoveResult(command, true);
       if (command.type === "marker.insert" || command.type === "marker.update" || command.type === "marker.remove") {
         return markerResult(command, true);
       }
@@ -2080,6 +2105,9 @@ export function createSceneEngine(initialScene = createSampleSceneDocument()): S
             : { type: "light.insert", layerId: entry.layerId, index: entry.index, light: entry.before }
           : { type: "light.remove", layerId: entry.layerId, lightIndex: entry.index }, false);
       }
+      if (entry.kind === "effect-move") {
+        return effectMoveResult({ type: "effect.move", layerId: entry.layerId, effectId: entry.effectId, toIndex: entry.before }, false);
+      }
       if (entry.kind === "effect") {
         return effectResult(entry.before
           ? entry.after
@@ -2199,6 +2227,9 @@ export function createSceneEngine(initialScene = createSampleSceneDocument()): S
             ? { type: "light.update", layerId: entry.layerId, lightIndex: entry.index, light: entry.after }
             : { type: "light.insert", layerId: entry.layerId, index: entry.index, light: entry.after }
           : { type: "light.remove", layerId: entry.layerId, lightIndex: entry.index }, false);
+      }
+      if (entry.kind === "effect-move") {
+        return effectMoveResult({ type: "effect.move", layerId: entry.layerId, effectId: entry.effectId, toIndex: entry.after }, false);
       }
       if (entry.kind === "effect") {
         return effectResult(entry.after
@@ -2808,6 +2839,27 @@ function applyEffect(
         if (insert) effects.splice(index, 0, effect);
         else effects[index] = effect;
       } else effects.splice(index, 1);
+      return { ...layer, effects };
+    }),
+  });
+}
+
+function applyEffectMove(
+  scene: SceneDocument,
+  layerId: string,
+  fromIndex: number,
+  toIndex: number,
+  version: number
+): SceneDocument {
+  return freezeSceneDocument({
+    ...scene,
+    version,
+    layers: scene.layers.map((layer) => {
+      if (layer.id !== layerId || layer.type !== "effects") return layer;
+      const effects = [...layer.effects];
+      const [moved] = effects.splice(fromIndex, 1);
+      if (!moved) return layer;
+      effects.splice(Math.max(0, Math.min(effects.length, toIndex)), 0, moved);
       return { ...layer, effects };
     }),
   });

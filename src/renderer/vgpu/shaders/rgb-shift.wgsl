@@ -86,28 +86,43 @@ fn glitch_hash(cell: vec2i, seed: u32, tick: u32, channel: u32) -> f32 {
   let row = i32(floor(layer_point.y / band_height));
   let column = i32(floor(layer_point.x / band_width));
 
-  // Every glitch tick jumps whole scanline bands and rectangular chunks independently.
+  // Every glitch tick jumps horizontal scanline bands and vertical columns independently,
+  // splitting into rectangular chunks so channel separation flips between both axes.
   let row_energy_seed = glitch_hash(vec2i(0, row), params.seed, tick, 11u);
   let row_tear_seed = glitch_hash(vec2i(0, row), params.seed, tick, 23u);
   let row_direction_seed = glitch_hash(vec2i(0, row), params.seed, tick, 31u);
+  let column_energy_seed = glitch_hash(vec2i(column, 0), params.seed, tick, 83u);
+  let column_tear_seed = glitch_hash(vec2i(column, 0), params.seed, tick, 97u);
+  let column_direction_seed = glitch_hash(vec2i(column, 0), params.seed, tick, 101u);
   let block_energy_seed = glitch_hash(vec2i(column, row), params.seed, tick, 43u);
   let block_tear_seed = glitch_hash(vec2i(column, row), params.seed, tick, 59u);
   let block_tilt_seed = glitch_hash(vec2i(column, row), params.seed, tick, 71u);
 
   let row_energy = mix(0.28, 1.0, smoothstep(0.22, 0.86, row_energy_seed));
+  let column_energy = mix(0.28, 1.0, smoothstep(0.22, 0.86, column_energy_seed));
   let block_energy = mix(0.35, 1.0, smoothstep(0.18, 0.82, block_energy_seed));
+  let vertical_mode = column_energy_seed > mix(0.82, 0.58, turbulence);
+
   let horizontal_sign = select(-1.0, 1.0, row_direction_seed > 0.5);
+  let vertical_sign = select(-1.0, 1.0, column_direction_seed > 0.5);
   let tilt = (block_tilt_seed - 0.5) * 1.5 * turbulence;
-  let direction = vec2f(horizontal_sign * (1.0 - 0.3 * turbulence), tilt);
+  let horizontal_direction = vec2f(horizontal_sign * (1.0 - 0.3 * turbulence), tilt);
+  let vertical_direction = vec2f(tilt, vertical_sign * (1.0 - 0.3 * turbulence));
+  let direction = select(horizontal_direction, vertical_direction, vertical_mode);
   let direction_unit = direction / max(length(direction), 0.0001);
-  let amplitude = intensity * mix(0.1, 0.56, turbulence) * row_energy * block_energy * edge_fade;
+  let band_energy = select(row_energy, column_energy, vertical_mode);
+  let amplitude = intensity * mix(0.1, 0.56, turbulence) * band_energy * block_energy * edge_fade;
   let channel_offset = direction_unit * amplitude;
 
-  // A minority of high-energy bands also tear sideways in blocks, like a corrupted video row.
-  let tear_band = select(0.0, 1.0, row_tear_seed > 0.62 && row_energy_seed > 0.45);
+  // A minority of high-energy bands also tear sideways (horizontal rows or vertical columns),
+  // like corrupted video blocks.
+  let tear_band_h = select(0.0, 1.0, row_tear_seed > 0.62 && row_energy_seed > 0.45);
+  let tear_band_v = select(0.0, 1.0, column_tear_seed > 0.62 && column_energy_seed > 0.45);
   let tear_block = select(0.0, 1.0, block_tear_seed > 0.34);
-  let tear_x = (block_tear_seed * 2.0 - 1.0) * mix(0.0, 0.9, turbulence) * intensity * tear_band * tear_block * edge_fade;
-  let tear = vec2f(tear_x, 0.0);
+  let tear_magnitude = (block_tear_seed * 2.0 - 1.0) * mix(0.0, 0.9, turbulence) * intensity * tear_block * edge_fade;
+  let tear_x = select(tear_magnitude * tear_band_h, 0.0, vertical_mode);
+  let tear_y = select(0.0, tear_magnitude * tear_band_v, vertical_mode);
+  let tear = vec2f(tear_x, tear_y);
 
   let pixel_position = (input.point_grid + tear) * params.pixels_per_grid + params.grid_to_target_offset;
   let pixel_offset = channel_offset * params.pixels_per_grid;
