@@ -28,6 +28,7 @@ import vortex from "./shaders/vortex.wgsl";
 import portal from "./shaders/portal.wgsl";
 import creepingVines from "./shaders/creeping-vines.wgsl";
 import underwaterCaustics from "./shaders/underwater-caustics.wgsl";
+import heatShimmer from "./shaders/heat-shimmer.wgsl";
 import wallOfFire from "./shaders/wall-of-fire.wgsl";
 import wallOfFireGlow from "./shaders/wall-of-fire-glow.wgsl";
 import sceneCopy from "./shaders/scene-copy.wgsl";
@@ -65,6 +66,7 @@ export const browserSceneShaders = {
   portal,
   creepingVines,
   underwaterCaustics,
+  heatShimmer,
   wallOfFire,
   wallOfFireGlow,
   sceneCopy,

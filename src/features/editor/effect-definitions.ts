@@ -220,6 +220,23 @@ export const EDITOR_EFFECT_DEFINITIONS: Readonly<Record<EffectTool, EditorEffect
       color: { r: 118, g: 214, b: 255 }, opacity: 0.82, intensity: 0.72, speed: 0.32, scale: 3.2, turbulence: 0.62,
     }),
   },
+  "heat-shimmer": {
+    kind: "heat-shimmer",
+    label: "Heat Shimmer",
+    iconClassName: "size-3 text-amber-200/85",
+    geometry: "polygon",
+    geometryNoun: "area",
+    controls: [
+      effectControl("Distortion strength", 0, 100, 1, 0, "%", (effect) => effect.kind === "heat-shimmer" ? effect.intensity * 100 : 0, (effect, intensity) => effect.kind === "heat-shimmer" ? { ...effect, intensity: intensity / 100 } : effect),
+      effectControl("Shimmer speed", 0.02, 2.5, 0.02, 2, "", (effect) => effect.kind === "heat-shimmer" ? effect.speed : 0, (effect, speed) => effect.kind === "heat-shimmer" ? { ...effect, speed } : effect),
+      effectControl("Wave scale", 0.25, 12, 0.25, 2, " grid", (effect) => effect.kind === "heat-shimmer" ? effect.scale : 0, (effect, scale) => effect.kind === "heat-shimmer" ? { ...effect, scale } : effect),
+      effectControl("Turbulence", 0, 100, 1, 0, "%", (effect) => effect.kind === "heat-shimmer" ? effect.turbulence * 100 : 0, (effect, turbulence) => effect.kind === "heat-shimmer" ? { ...effect, turbulence: turbulence / 100 } : effect),
+    ],
+    create: (id, seed) => ({
+      id, seed, kind: "heat-shimmer", name: "Heat Shimmer", visible: true, vertices: [],
+      color: { r: 255, g: 232, b: 196 }, opacity: 0.82, intensity: 0.62, speed: 0.42, scale: 2.4, turbulence: 0.68,
+    }),
+  },
   portal: {
     kind: "portal",
     label: "Portal",
