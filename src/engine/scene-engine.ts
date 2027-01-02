@@ -1,4 +1,4 @@
-import { MAX_EXPLORED_MASK_CELLS, MAX_VISION_RADIUS, OBSTRUCTION_KINDS, createSampleSceneDocument, freezeLivePlayState, freezeSceneDocument, freezeSceneEnvironment, isOpenableObstruction, isValidRgbColor, normalizeLivePlayState, normalizeSceneEnvironment } from "./scene-document";
+import { MAX_EXPLORED_CELLS_PER_GRID, MAX_EXPLORED_MASK_CELLS, MAX_VISION_RADIUS, OBSTRUCTION_KINDS, createSampleSceneDocument, freezeLivePlayState, freezeSceneDocument, freezeSceneEnvironment, isOpenableObstruction, isValidRgbColor, normalizeLivePlayState, normalizeSceneEnvironment } from "./scene-document";
 import type { AssetCalibration, AssetTransform, FogPolygon, ImageAsset, LivePlayState, SceneDocument, SceneEffect, SceneEnvironment, SceneLayer, SceneLight, SceneMarker } from "./scene-document";
 import { revealExplored } from "./live-play-vision";
 import { getTableBounds, MAX_TABLE_SCALE, MIN_TABLE_SCALE } from "./table-camera";
@@ -3724,6 +3724,9 @@ function validateLivePlay(livePlay: LivePlayState): string | null {
     if (!Number.isInteger(explored.columns) || !Number.isInteger(explored.rows) || explored.columns <= 0 || explored.rows <= 0) {
       return "Explored mask dimensions must be positive integers";
     }
+    if (!Number.isInteger(explored.cellsPerGrid) || explored.cellsPerGrid <= 0 || explored.cellsPerGrid > MAX_EXPLORED_CELLS_PER_GRID) {
+      return `Explored mask resolution must be an integer from 1 to ${MAX_EXPLORED_CELLS_PER_GRID}`;
+    }
     if (explored.columns * explored.rows > MAX_EXPLORED_MASK_CELLS) return "Explored mask is too large";
     if (explored.columns * explored.rows !== explored.cells.length) {
       return "Explored mask cell count does not match its dimensions";
@@ -3783,6 +3786,7 @@ function sameLivePlay(left: LivePlayState, right: LivePlayState): boolean {
     left.explored.originY !== right.explored.originY ||
     left.explored.columns !== right.explored.columns ||
     left.explored.rows !== right.explored.rows ||
+    left.explored.cellsPerGrid !== right.explored.cellsPerGrid ||
     left.explored.cells.length !== right.explored.cells.length
   ) return false;
   for (let index = 0; index < left.explored.cells.length; index += 1) {

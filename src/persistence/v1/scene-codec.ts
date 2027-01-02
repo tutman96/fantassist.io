@@ -6,7 +6,7 @@ const SOURCE = `
 syntax = "proto3";
 message Scene { string id = 1; string name = 2; uint64 version = 3; TableOptions table = 4; repeated Layer layers = 5; SceneEnvironment environment = 6; LivePlayState livePlay = 7; }
 message LivePlayState { bool active = 1; optional double visionRadius = 2; ExploredMask explored = 3; }
-message ExploredMask { sint32 originX = 1; sint32 originY = 2; uint32 columns = 3; uint32 rows = 4; bytes cells = 5; }
+message ExploredMask { sint32 originX = 1; sint32 originY = 2; uint32 columns = 3; uint32 rows = 4; bytes cells = 5; optional uint32 cellsPerGrid = 6; }
 message TableOptions { bool displayGrid = 1; Vector2d offset = 2; double rotation = 3; double scale = 4; }
 message SceneEnvironment { GridAppearance grid = 1; AmbientLight ambient = 2; }
 message GridAppearance {
@@ -305,12 +305,14 @@ function normalizeExploredMask(value: Record<string, unknown>) {
   const rows = number(value.rows);
   const cellsValue = value.cells;
   const cells = cellsValue instanceof Uint8Array ? Uint8Array.from(cellsValue) : null;
+  const cellsPerGrid = has(value, "cellsPerGrid") ? number(value.cellsPerGrid) : undefined;
   if (
     !cells ||
     !Number.isInteger(columns) ||
     !Number.isInteger(rows) ||
     columns <= 0 ||
     rows <= 0 ||
+    (cellsPerGrid !== undefined && (!Number.isInteger(cellsPerGrid) || cellsPerGrid <= 0 || cellsPerGrid > 64)) ||
     columns * rows > 4_000_000 ||
     columns * rows !== cells.length
   ) return null;
@@ -319,6 +321,7 @@ function normalizeExploredMask(value: Record<string, unknown>) {
     originY: number(value.originY),
     columns,
     rows,
+    ...(cellsPerGrid !== undefined ? { cellsPerGrid } : {}),
     cells,
   };
 }

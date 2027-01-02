@@ -250,6 +250,7 @@ export interface V1ExploredMask {
   readonly originY: number;
   readonly columns: number;
   readonly rows: number;
+  readonly cellsPerGrid?: number;
   readonly cells: Uint8Array;
 }
 

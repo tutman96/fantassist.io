@@ -129,7 +129,7 @@ test("explored areas remain dimly visible outside current vision", { timeout: 60
       active: true,
       radius: 3,
       markers: [marker("a", 10, 10, true)],
-      explored: { originX, originY, columns, rows, cells },
+      explored: { originX, originY, columns, rows, cellsPerGrid, cells },
     }),
   });
   const exploredPixel = sampleAt(explored.pixels, 28, 10);

@@ -78,7 +78,8 @@ fn box_distance(point: vec2f, center: vec2f, half_size: vec2f) -> f32 {
       && explored_cell.x <= params.explored_size_cells.x
       && explored_cell.y <= params.explored_size_cells.y;
     let explored_uv = clamp(explored_cell / max(params.explored_size_cells, vec2f(1.0)), vec2f(0.0), vec2f(1.0));
-    let explored_sample = select(0.0, textureSampleLevel(explored_mask, texture_sampler, explored_uv, 0.0).r, has_explored);
+    let explored_raw = select(0.0, textureSampleLevel(explored_mask, texture_sampler, explored_uv, 0.0).r, has_explored);
+    let explored_sample = smoothstep(0.06, 0.94, explored_raw);
     let base_factor = mix(params.vision_hidden, params.vision_explored, explored_sample);
     color *= mix(base_factor, 1.0, vision_visible);
   }

@@ -82,13 +82,18 @@ function disposeAssetEntry(entry: AssetDrawEntry): void {
   entry.source?.dispose();
 }
 
+interface WallGuideEntry {
+  readonly drawable: Draw;
+  readonly color: readonly number[];
+}
+
 interface FogDrawEntry {
   readonly layerId: string;
   readonly fog?: Draw;
   readonly clear?: Draw;
   readonly fogGuide?: Draw;
   readonly clearGuide?: Draw;
-  readonly wallGuides: readonly Draw[];
+  readonly wallGuides: readonly WallGuideEntry[];
   readonly handles?: Draw;
   readonly lightEffects: readonly Draw[];
   readonly lightGuides: readonly Effect[];
@@ -670,18 +675,20 @@ export function createSceneExecutor(
           topology: "line-list",
           label: `wall-guide:${layer.id}:${group}`,
         });
+        const color = [...obstructionGuideColor(group)];
         return [{
           geometry: wallGuideGeometry,
+          color,
           drawable: draw(gpu, {
             shader: shaders.fogGuide,
             geometry: wallGuideGeometry,
             blend: "premultiplied",
             label: `wall-guide:${layer.id}:${group}`,
-            set: { params: { ...spatialParams(), color: [...obstructionGuideColor(group)] } },
+            set: { params: { ...spatialParams(), color } },
           }),
         }];
       });
-      const wallGuides = wallGuideEntries.map((entry) => entry.drawable);
+      const wallGuides = wallGuideEntries.map((entry) => ({ drawable: entry.drawable, color: entry.color }));
       const wallGuideGeometries = wallGuideEntries.map((entry) => entry.geometry);
       const selection = sourceSnapshot.selectedFogPolygon?.layerId === layer.id
         ? sourceSnapshot.selectedFogPolygon
@@ -1387,7 +1394,7 @@ export function createSceneExecutor(
         ...effectEntries.flatMap(compileEffectEntry),
         ...(plan.showEditorGrid
           ? [
-              ...fogEntries.flatMap((entry) => [entry.fogGuide, entry.clearGuide, ...entry.wallGuides, entry.handles].filter((item): item is Draw => item !== undefined)),
+              ...fogEntries.flatMap((entry) => [entry.fogGuide, entry.clearGuide, ...entry.wallGuides.map((guide) => guide.drawable), entry.handles].filter((item): item is Draw => item !== undefined)),
               ...fogEntries.flatMap((entry) => entry.lightGuides),
               ...effectEntries.flatMap((entry) => [entry.guide, entry.handles].filter((item): item is Draw => item !== undefined)),
             ].map((drawable) => drawable.compile(signature(compositeTarget)))
@@ -1426,7 +1433,7 @@ export function createSceneExecutor(
       await Promise.all(nextEntries.flatMap((entry) => entry.radianceResolveEffects).map((drawable) => drawable.compile(signature(emptyIndirectLightTarget))));
       if (plan.showEditorGrid) {
         await Promise.all([
-          ...nextEntries.flatMap((entry) => [entry.fogGuide, entry.clearGuide, ...entry.wallGuides, entry.handles].filter((item): item is Draw => item !== undefined)),
+          ...nextEntries.flatMap((entry) => [entry.fogGuide, entry.clearGuide, ...entry.wallGuides.map((guide) => guide.drawable), entry.handles].filter((item): item is Draw => item !== undefined)),
           ...nextEntries.flatMap((entry) => entry.lightGuides),
         ].map((drawable) => drawable.compile(signature(compositeTarget))));
       }
@@ -1584,6 +1591,9 @@ export function createSceneExecutor(
         entry.clear?.set({ params: { ...spatialParams(), fog_value: 0 } });
         entry.fogGuide?.set({ params: { ...spatialParams(), color: [0.82, 0.2, 0.95, 0.9] } });
         entry.clearGuide?.set({ params: { ...spatialParams(), color: [0.12, 0.68, 1, 0.9] } });
+        for (const wallGuide of entry.wallGuides) {
+          wallGuide.drawable.set({ params: { ...spatialParams(), color: wallGuide.color } });
+        }
         const handleSelection = snapshot.selectedFogPolygon;
         const selectedHandlePolygon = handleSelection?.collection === "wall"
           ? layer.obstructionPolygons[handleSelection.polygonIndex]
@@ -1643,7 +1653,7 @@ export function createSceneExecutor(
           vision_explored: plan.showEditorGrid ? 0.6 : 0.32,
           explored_origin: explored ? [explored.originX, explored.originY] : [0, 0],
           explored_size_cells: explored ? [explored.columns, explored.rows] : [0, 0],
-          explored_cells_per_grid: EXPLORED_CELLS_PER_GRID,
+          explored_cells_per_grid: explored ? explored.cellsPerGrid : EXPLORED_CELLS_PER_GRID,
           vision_radius: livePlay.visionRadius,
           marker_count: sceneMarkerCount,
         },
@@ -1835,7 +1845,7 @@ export function createSceneExecutor(
               if (!snapshot.scene.layers.some((layer) => layer.id === entry.layerId && layer.visible)) continue;
               if (entry.fogGuide) pass.draw(entry.fogGuide);
               if (entry.clearGuide) pass.draw(entry.clearGuide);
-              for (const wallGuide of entry.wallGuides) pass.draw(wallGuide);
+              for (const wallGuide of entry.wallGuides) pass.draw(wallGuide.drawable);
               if (entry.handles) pass.draw(entry.handles);
               for (const light of entry.lightGuides) pass.draw(light);
             }

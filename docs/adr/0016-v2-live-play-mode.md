@@ -87,14 +87,16 @@ Scene-level live play state is stored on `Scene`:
 
 ```proto
 message LivePlayState { bool active = 1; optional double visionRadius = 2; ExploredMask explored = 3; }
-message ExploredMask { sint32 originX = 1; sint32 originY = 2; uint32 columns = 3; uint32 rows = 4; bytes cells = 5; }
+message ExploredMask { sint32 originX = 1; sint32 originY = 2; uint32 columns = 3; uint32 rows = 4; bytes cells = 5; optional uint32 cellsPerGrid = 6; }
 ```
 
 - `active` enables party vision shading on the table output and editor. `visionRadius` is the shared
   line-of-sight radius in grid units (default 12 = 60 ft).
-- `explored` is a persistent 2-cells-per-grid-unit coverage mask in scene grid space. `cells`
-  stores one byte per cell (`0` unexplored, `255` explored). It lives in the scene protobuf rather
-  than a sidecar store and travels with `.scene` exports and cloud snapshots.
+- `explored` is a persistent coverage mask in scene grid space. `cells` stores one byte per cell
+  (`0` unexplored, `255` explored). New masks use 4 cells per grid unit stored in
+  `ExploredMask.cellsPerGrid`; legacy masks without that field retain 2 cells per grid unit and are
+  upsampled to 4 cells per grid unit when they next reveal coverage. It lives in the scene protobuf
+  rather than a sidecar store and travels with `.scene` exports and cloud snapshots.
 - Exploration is revealed only from committed scene states: engine `publish` expands the mask when
   vision is active using the union of contributing marker origins, effective obstruction segments
   from visible fog layers, and the current radius. Previews do not persist exploration; committing a
@@ -109,8 +111,9 @@ message ExploredMask { sint32 originX = 1; sint32 originY = 2; uint32 columns = 
 - The scene executor uploads contributing marker positions, all visible markers for editor glyphs,
   and the explored mask bytes into GPU storage/texture resources. Marker and explored changes update
   these resources without rebuilding render pipelines.
-- The final `composite` shader applies vision shading after scene layers and grid rendering:
-  currently visible areas render normally, explored-only areas use a dim multiplier, and hidden areas
+- The final `composite` shader applies vision shading after scene layers and grid rendering: the
+  explored mask is bilinearly sampled and smoothed at the edge for antialiased coverage; currently
+  visible areas render normally, explored-only areas use a dim multiplier, and hidden areas
   use a darker multiplier (`0` on player output, an editor-readable darkening in the editor profile
   so the GM can still author outside vision). Editor-only marker glyphs and vision rings are drawn in
   the same composite shader guarded by the editor profile, so player output never contains marker

@@ -95,7 +95,9 @@ export interface SceneEnvironmentInput {
   };
 }
 
-export const EXPLORED_CELLS_PER_GRID = 2;
+export const EXPLORED_CELLS_PER_GRID = 4;
+export const LEGACY_EXPLORED_CELLS_PER_GRID = 2;
+export const MAX_EXPLORED_CELLS_PER_GRID = 64;
 export const DEFAULT_VISION_RADIUS = 12;
 export const MAX_VISION_RADIUS = 100;
 export const MAX_EXPLORED_MASK_CELLS = 4_000_000;
@@ -105,6 +107,7 @@ export interface ExploredMask {
   readonly originY: number;
   readonly columns: number;
   readonly rows: number;
+  readonly cellsPerGrid: number;
   readonly cells: Uint8Array;
 }
 
@@ -122,6 +125,7 @@ export interface LivePlayStateInput {
     readonly originY?: number;
     readonly columns?: number;
     readonly rows?: number;
+    readonly cellsPerGrid?: number;
     readonly cells?: Uint8Array;
   } | null;
 }
@@ -179,6 +183,7 @@ export function freezeLivePlayState(state: LivePlayState): LivePlayState {
             originY: explored.originY,
             columns: explored.columns,
             rows: explored.rows,
+            cellsPerGrid: explored.cellsPerGrid,
             cells: Uint8Array.from(explored.cells),
           }),
         }
@@ -192,15 +197,17 @@ function normalizeExploredMask(value: LivePlayStateInput["explored"]): ExploredM
   const originY = value.originY;
   const columns = value.columns;
   const rows = value.rows;
+  const cellsPerGrid = value.cellsPerGrid ?? LEGACY_EXPLORED_CELLS_PER_GRID;
   if (
     typeof originX !== "number" || !Number.isInteger(originX) ||
     typeof originY !== "number" || !Number.isInteger(originY) ||
     typeof columns !== "number" || !Number.isInteger(columns) || columns <= 0 ||
     typeof rows !== "number" || !Number.isInteger(rows) || rows <= 0 ||
+    !Number.isInteger(cellsPerGrid) || cellsPerGrid <= 0 || cellsPerGrid > MAX_EXPLORED_CELLS_PER_GRID ||
     columns * rows > MAX_EXPLORED_MASK_CELLS ||
     columns * rows !== value.cells.length
   ) return undefined;
-  return { originX, originY, columns, rows, cells: Uint8Array.from(value.cells) };
+  return { originX, originY, columns, rows, cellsPerGrid, cells: Uint8Array.from(value.cells) };
 }
 
 function normalizedRadius(value: number | undefined): number {

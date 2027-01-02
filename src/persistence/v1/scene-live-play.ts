@@ -18,6 +18,7 @@ export function projectLivePlayState(value: V1LivePlayState | undefined): LivePl
             originY: explored.originY,
             columns: explored.columns,
             rows: explored.rows,
+            ...(explored.cellsPerGrid !== undefined ? { cellsPerGrid: explored.cellsPerGrid } : {}),
             cells: explored.cells,
           },
         }
@@ -37,6 +38,7 @@ export function persistLivePlayState(state: LivePlayState): V1LivePlayState {
             originY: normalized.explored.originY,
             columns: normalized.explored.columns,
             rows: normalized.explored.rows,
+            cellsPerGrid: normalized.explored.cellsPerGrid,
             cells: Uint8Array.from(normalized.explored.cells),
           },
         }

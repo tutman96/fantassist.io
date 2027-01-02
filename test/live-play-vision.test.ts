@@ -70,7 +70,7 @@ function visionScene(options: {
 function isRevealed(scene: SceneDocument, x: number, y: number): boolean {
   const explored = scene.livePlay.explored;
   if (!explored) return false;
-  const cellsPerGrid = EXPLORED_CELLS_PER_GRID;
+  const cellsPerGrid = explored.cellsPerGrid;
   const cellX = Math.floor(x * cellsPerGrid);
   const cellY = Math.floor(y * cellsPerGrid);
   const localX = cellX - explored.originX * cellsPerGrid;
@@ -184,6 +184,7 @@ test("moving markers preserves explored areas, expands the mask, and commits pre
   let scene = engine.getCommittedSnapshot().scene;
   const initialExplored = scene.livePlay.explored;
   assert.ok(initialExplored);
+  assert.equal(initialExplored.cellsPerGrid, EXPLORED_CELLS_PER_GRID);
   assert.equal(isRevealed(scene, 3.25, 5.25), true);
 
   const markerNow = scene.layers.find((layer) => layer.type === "markers")?.markers[0];
@@ -203,6 +204,88 @@ test("moving markers preserves explored areas, expands the mask, and commits pre
   assert.equal(isRevealed(scene, 20.25, 10.25), true, "new area around moved marker is revealed");
   assert.ok(scene.livePlay.explored);
   assert.ok(scene.livePlay.explored.columns > initialExplored.columns || scene.livePlay.explored.originX !== initialExplored.originX);
+});
+
+test("legacy explored masks decode at their original resolution and upgrade when revealed", () => {
+  const base = visionScene({
+    markers: [marker(MARKER_A, "Aria", 2, 2, true)],
+    radius: 1,
+  });
+  const legacyCells = new Uint8Array(8 * 8).fill(255);
+  const legacyScene = freezeSceneDocument({
+    ...base,
+    livePlay: {
+      active: true,
+      visionRadius: 1,
+      explored: {
+        originX: 0,
+        originY: 0,
+        columns: 8,
+        rows: 8,
+        cells: legacyCells,
+      },
+    },
+  });
+  const legacyMask = legacyScene.livePlay.explored;
+  assert.ok(legacyMask);
+  assert.equal(legacyMask.cellsPerGrid, 2, "masks without a stored resolution retain legacy 2-cells-per-grid");
+
+  const persistedLegacy: V1Scene = {
+    id: legacyScene.id,
+    name: legacyScene.name,
+    version: 1,
+    layers: [],
+    livePlay: {
+      active: true,
+      explored: {
+        originX: 0,
+        originY: 0,
+        columns: 8,
+        rows: 8,
+        cells: legacyCells,
+      },
+    },
+  };
+  const decodedLegacy = decodeV1Scene(encodeV1Scene(persistedLegacy));
+  assert.equal(decodedLegacy.livePlay?.explored?.cellsPerGrid, undefined);
+  const projectedLegacy = projectV1Scene(decodedLegacy);
+  assert.equal(projectedLegacy.livePlay.explored?.cellsPerGrid, 2);
+
+  const upgradedPersisted = patchV1SceneTransforms(persistedLegacy, legacyScene, 2);
+  assert.equal(upgradedPersisted.livePlay?.explored?.cellsPerGrid, 2);
+  const decodedNewResolution = decodeV1Scene(encodeV1Scene({
+    ...persistedLegacy,
+    livePlay: {
+      active: true,
+      explored: {
+        originX: 0,
+        originY: 0,
+        columns: 4,
+        rows: 4,
+        cellsPerGrid: EXPLORED_CELLS_PER_GRID,
+        cells: new Uint8Array(16).fill(255),
+      },
+    },
+  }));
+  assert.equal(decodedNewResolution.livePlay?.explored?.cellsPerGrid, EXPLORED_CELLS_PER_GRID);
+  assert.equal(projectV1Scene(decodedNewResolution).livePlay.explored?.cellsPerGrid, EXPLORED_CELLS_PER_GRID);
+
+  const engine = createSceneEngine(legacyScene);
+  const markerLayer = legacyScene.layers.find((layer) => layer.type === "markers");
+  assert.ok(markerLayer && markerLayer.type === "markers");
+  assert.equal(engine.dispatch({
+    type: "marker.update",
+    layerId: markerLayer.id,
+    markerIndex: 0,
+    marker: { ...markerLayer.markers[0], name: "Aria II" },
+  }).ok, true);
+  const upgraded = engine.getCommittedSnapshot().scene.livePlay.explored;
+  assert.ok(upgraded);
+  assert.equal(upgraded.cellsPerGrid, EXPLORED_CELLS_PER_GRID);
+  assert.equal(upgraded.columns, 16);
+  assert.equal(upgraded.rows, 16);
+  assert.equal(isRevealed(engine.getCommittedSnapshot().scene, 0.25, 0.25), true);
+  assert.equal(isRevealed(engine.getCommittedSnapshot().scene, 3.75, 3.75), true);
 });
 
 test("marker layers and live-play vision round-trip through the V1 proto and adapter", () => {
