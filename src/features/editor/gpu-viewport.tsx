@@ -88,6 +88,13 @@ export function GpuViewport({ profile, engine: providedEngine, mediaLoader: prov
     setEffectsLayerId(layerId);
     setTool("effects");
   };
+  const changeTool = (nextTool: EditorTool) => {
+    if ((nextTool === "fog" || nextTool === "fog-clear" || nextTool === "wall" || nextTool === "light") && !sceneSnapshot.scene.layers.some((layer) => layer.type === "fog")) {
+      ensureFogLayer(engine);
+    }
+    if (nextTool === "effects") setEffectsLayerId(ensureEffectsLayer(engine));
+    setTool(nextTool);
+  };
 
   return (
     <div className="relative size-full overflow-hidden bg-[#03050d]">
@@ -121,13 +128,7 @@ export function GpuViewport({ profile, engine: providedEngine, mediaLoader: prov
             session={session}
             tableSnapshot={tableSnapshot}
             tool={tool}
-            onToolChange={(nextTool) => {
-              if ((nextTool === "fog" || nextTool === "fog-clear" || nextTool === "wall" || nextTool === "light") && !sceneSnapshot.scene.layers.some((layer) => layer.type === "fog")) {
-                ensureFogLayer(engine);
-              }
-              if (nextTool === "effects") setEffectsLayerId(ensureEffectsLayer(engine));
-              setTool(nextTool);
-            }}
+            onToolChange={changeTool}
             effectTool={effectTool}
             onEffectToolChange={(nextEffect) => {
               selectEffect(nextEffect, ensureEffectsLayer(engine));
@@ -138,6 +139,7 @@ export function GpuViewport({ profile, engine: providedEngine, mediaLoader: prov
             sceneSnapshot={sceneSnapshot}
             tableSnapshot={tableSnapshot}
             tool={tool}
+            onToolChange={changeTool}
           />
           {sceneMenu ? (
             <SceneContextMenu

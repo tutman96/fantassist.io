@@ -31,11 +31,13 @@ export function WorkspacePanels({
   sceneSnapshot,
   tableSnapshot,
   tool,
+  onToolChange,
 }: {
   readonly engine: SceneEngine;
   readonly sceneSnapshot: SceneEngineSnapshot;
   readonly tableSnapshot: TableSessionSnapshot;
   readonly tool: EditorTool;
+  readonly onToolChange: (tool: EditorTool) => void;
 }) {
   const [inspectorOpen, setInspectorOpen] = useState(false);
   const [layersOpen, setLayersOpen] = useState(false);
@@ -305,6 +307,7 @@ export function WorkspacePanels({
                             aria-pressed={selected}
                             onClick={() => {
                               engine.dispatch({ type: "marker.selection.set", selection: { layerId: layer.id, markerIndex: index } });
+                              onToolChange("live");
                               revealInspector();
                             }}
                             className="max-sm:h-9 h-7 min-w-0 flex-1 justify-start px-1 font-mono text-[9px] tracking-wide text-violet-100/60 uppercase hover:bg-transparent aria-pressed:text-violet-100"
