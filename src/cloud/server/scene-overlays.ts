@@ -44,7 +44,7 @@ import {
 export type FogPolygonCollection = "fog" | "clear";
 export const EFFECT_KINDS = [
   "rain", "embers", "fireflies", "cloud", "acid-pool", "lava-pool", "ice-field",
-  "creeping-vines", "underwater-caustics", "vortex", "portal", "wall-of-fire",
+  "creeping-vines", "underwater-caustics", "heat-shimmer", "vortex", "portal", "wall-of-fire",
 ] as const;
 export type EffectKind = (typeof EFFECT_KINDS)[number];
 export const EFFECT_KIND_ALIASES = [
@@ -58,6 +58,8 @@ export const EFFECT_KIND_ALIASES = [
   "snow", "snowfall", "snow-fall", "blizzard",
   "sleet", "freezing-rain", "hail", "hailstorm",
   "drizzle", "downpour", "storm", "rainfall", "precipitation",
+  "heat-haze", "heat_haze", "heatHaze", "heat-distortion", "heat_distortion", "heatDistortion",
+  "mirage", "thermal-haze", "thermal_haze", "thermalHaze", "hot-air", "hot_air", "hotAir",
 ] as const;
 export const EFFECT_KIND_INPUTS = [...EFFECT_KINDS, ...EFFECT_KIND_ALIASES] as const;
 export type EffectKindAlias = (typeof EFFECT_KIND_ALIASES)[number];
@@ -156,6 +158,7 @@ const EFFECT_PARAMS: Readonly<Record<EffectKind, readonly (keyof UpdateEffectInp
   "ice-field": ["frost", "speed", "scale", "turbulence"],
   "creeping-vines": ["growth", "speed", "scale", "turbulence"],
   "underwater-caustics": ["intensity", "speed", "scale", "turbulence"],
+  "heat-shimmer": ["intensity", "speed", "scale", "turbulence"],
   vortex: ["swirl", "eyeSize", "clockwise", "speed", "turbulence"],
   portal: ["position", "radius", "swirl", "rim", "speed", "turbulence"],
   "wall-of-fire": ["width", "intensity", "speed", "turbulence"],
@@ -195,6 +198,7 @@ const EFFECT_DEFAULTS: Readonly<Record<EffectKind, {
   "ice-field": { name: "Ice Field", color: { r: 146, g: 218, b: 255 }, opacity: 0.88, frost: 0.55, speed: 0.24, scale: 2.8, turbulence: 0.58 },
   "creeping-vines": { name: "Creeping Vines", color: { r: 84, g: 168, b: 76 }, opacity: 0.94, growth: 0.65, speed: 0.28, scale: 2.4, turbulence: 0.68 },
   "underwater-caustics": { name: "Underwater Caustics", color: { r: 118, g: 214, b: 255 }, opacity: 0.82, intensity: 0.72, speed: 0.32, scale: 3.2, turbulence: 0.62 },
+  "heat-shimmer": { name: "Heat Shimmer", color: { r: 255, g: 232, b: 196 }, opacity: 0.82, intensity: 0.62, speed: 0.42, scale: 2.4, turbulence: 0.68 },
   vortex: { name: "Vortex", color: { r: 111, g: 190, b: 255 }, opacity: 0.9, swirl: 0.65, eyeSize: 0.16, clockwise: true, speed: 0.34, turbulence: 0.64 },
   portal: { name: "Portal", color: { r: 112, g: 62, b: 255 }, opacity: 0.92, swirl: 0.7, rim: 0.55, speed: 0.35, turbulence: 0.6 },
   "wall-of-fire": { name: "Wall of Fire", color: { r: 255, g: 91, b: 24 }, opacity: 0.9, width: 1.2, intensity: 0.86, speed: 1.3, turbulence: 0.78 },
@@ -2323,6 +2327,17 @@ function normalizeNewEffect(input: EffectInput): V1Effect {
       },
     };
   }
+  if (kind === "heat-shimmer") {
+    return {
+      heatShimmer: {
+        ...common,
+        intensity: readRange(input.intensity, defaults.intensity ?? 0.62, 0, 1, "intensity"),
+        speed: readRange(input.speed, defaults.speed, 0.02, 2.5, "speed"),
+        scale: readRange(input.scale, defaults.scale ?? 2.4, 0.25, 12, "scale"),
+        turbulence: readRange(input.turbulence, defaults.turbulence ?? 0.68, 0, 1, "turbulence"),
+      },
+    };
+  }
   return {
     wallOfFire: {
       ...common,
@@ -2338,7 +2353,7 @@ function mergeEffect(current: V1Effect, update: UpdateEffectInput): V1Effect {
   const kind = effectKindOf(current);
   if (!kind) throw new Error("Stored effect has an unsupported kind");
   const existingPortal = current.portal;
-  const currentBase = existingPortal ?? current.rain ?? current.embers ?? current.fireflies ?? current.cloud ?? current.acidPool ?? current.lavaPool ?? current.iceField ?? current.creepingVines ?? current.underwaterCaustics ?? current.vortex ?? current.wallOfFire;
+  const currentBase = existingPortal ?? current.rain ?? current.embers ?? current.fireflies ?? current.cloud ?? current.acidPool ?? current.lavaPool ?? current.iceField ?? current.creepingVines ?? current.underwaterCaustics ?? current.heatShimmer ?? current.vortex ?? current.wallOfFire;
   if (!currentBase) throw new Error("Stored effect is malformed");
   const defaults = EFFECT_DEFAULTS[kind];
   const id = currentBase.id;
@@ -2366,7 +2381,7 @@ function mergeEffect(current: V1Effect, update: UpdateEffectInput): V1Effect {
       },
     };
   }
-  const polygonBase = current.rain ?? current.embers ?? current.fireflies ?? current.cloud ?? current.acidPool ?? current.lavaPool ?? current.iceField ?? current.creepingVines ?? current.underwaterCaustics ?? current.vortex ?? current.wallOfFire;
+  const polygonBase = current.rain ?? current.embers ?? current.fireflies ?? current.cloud ?? current.acidPool ?? current.lavaPool ?? current.iceField ?? current.creepingVines ?? current.underwaterCaustics ?? current.heatShimmer ?? current.vortex ?? current.wallOfFire;
   if (!polygonBase) throw new Error("Stored effect is malformed");
   const vertices = update.vertices !== undefined
     ? (kind === "wall-of-fire"
@@ -2484,6 +2499,18 @@ function mergeEffect(current: V1Effect, update: UpdateEffectInput): V1Effect {
       },
     };
   }
+  if (kind === "heat-shimmer") {
+    const existing = current.heatShimmer!;
+    return {
+      heatShimmer: {
+        ...common,
+        intensity: readRange(update.intensity, existing.intensity, 0, 1, "intensity"),
+        speed: readRange(update.speed, existing.speed, 0.02, 2.5, "speed"),
+        scale: readRange(update.scale, existing.scale, 0.25, 12, "scale"),
+        turbulence: readRange(update.turbulence, existing.turbulence, 0, 1, "turbulence"),
+      },
+    };
+  }
   if (kind === "vortex") {
     const existing = current.vortex!;
     return {
@@ -2528,6 +2555,7 @@ function effectKindOf(effect: V1Effect): EffectKind | null {
   if (effect.iceField) return "ice-field";
   if (effect.creepingVines) return "creeping-vines";
   if (effect.underwaterCaustics) return "underwater-caustics";
+  if (effect.heatShimmer) return "heat-shimmer";
   if (effect.vortex) return "vortex";
   if (effect.portal) return "portal";
   if (effect.wallOfFire) return "wall-of-fire";
@@ -2535,7 +2563,7 @@ function effectKindOf(effect: V1Effect): EffectKind | null {
 }
 
 function effectIdOf(effect: V1Effect): string | null {
-  return (effect.rain ?? effect.embers ?? effect.fireflies ?? effect.cloud ?? effect.acidPool ?? effect.lavaPool ?? effect.iceField ?? effect.creepingVines ?? effect.underwaterCaustics ?? effect.vortex ?? effect.portal ?? effect.wallOfFire)?.id ?? null;
+  return (effect.rain ?? effect.embers ?? effect.fireflies ?? effect.cloud ?? effect.acidPool ?? effect.lavaPool ?? effect.iceField ?? effect.creepingVines ?? effect.underwaterCaustics ?? effect.heatShimmer ?? effect.vortex ?? effect.portal ?? effect.wallOfFire)?.id ?? null;
 }
 
 function normalizedEffectKindKey(value: unknown): string | null {
@@ -2583,6 +2611,12 @@ export function normalizeEffectKind(value: unknown): EffectKind | null {
     case "water-caustics":
     case "caustics":
       return "underwater-caustics";
+    case "heat-haze":
+    case "heat-distortion":
+    case "mirage":
+    case "thermal-haze":
+    case "hot-air":
+      return "heat-shimmer";
     case "fire-wall":
     case "firewall":
       return "wall-of-fire";

@@ -131,6 +131,12 @@ export function projectV1Scene(scene: V1Scene): SceneDocument {
             vertices: effect.underwaterCaustics.vertices.map((vertex) => ({ ...vertex })),
             color: { ...(effect.underwaterCaustics.color ?? { r: 255, g: 255, b: 255 }) },
           }];
+          if (effect.heatShimmer) return [{
+            ...effect.heatShimmer,
+            kind: "heat-shimmer" as const,
+            vertices: effect.heatShimmer.vertices.map((vertex) => ({ ...vertex })),
+            color: { ...(effect.heatShimmer.color ?? { r: 255, g: 255, b: 255 }) },
+          }];
           if (effect.portal) return [{
             ...effect.portal,
             kind: "portal" as const,
@@ -434,6 +440,15 @@ function persistEffects(effects: readonly PersistableSceneEffect[]) {
         } };
       case "underwater-caustics":
         return { underwaterCaustics: {
+          ...common,
+          vertices,
+          intensity: effect.intensity,
+          speed: effect.speed,
+          scale: effect.scale,
+          turbulence: effect.turbulence,
+        } };
+      case "heat-shimmer":
+        return { heatShimmer: {
           ...common,
           vertices,
           intensity: effect.intensity,

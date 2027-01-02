@@ -12,6 +12,7 @@ export type LavaPoolSceneEffect = Extract<SceneEffect, { readonly kind: "lava-po
 export type IceFieldSceneEffect = Extract<SceneEffect, { readonly kind: "ice-field" }>;
 export type CreepingVinesSceneEffect = Extract<SceneEffect, { readonly kind: "creeping-vines" }>;
 export type UnderwaterCausticsSceneEffect = Extract<SceneEffect, { readonly kind: "underwater-caustics" }>;
+export type HeatShimmerSceneEffect = Extract<SceneEffect, { readonly kind: "heat-shimmer" }>;
 export type VortexSceneEffect = Extract<SceneEffect, { readonly kind: "vortex" }>;
 export type PortalSceneEffect = Extract<SceneEffect, { readonly kind: "portal" }>;
 export type WallOfFireSceneEffect = Extract<SceneEffect, { readonly kind: "wall-of-fire" }>;
@@ -67,6 +68,11 @@ export interface UnderwaterCausticsEffectDefinition extends EffectRendererDefini
   readonly kind: "underwater-caustics";
 }
 
+export interface HeatShimmerEffectDefinition extends EffectRendererDefinitionBase {
+  readonly family: "procedural-background";
+  readonly kind: "heat-shimmer";
+}
+
 export interface VortexEffectDefinition extends EffectRendererDefinitionBase {
   readonly family: "procedural-pool";
   readonly kind: "vortex";
@@ -83,7 +89,7 @@ export interface PathEffectDefinition extends EffectRendererDefinitionBase {
   glowShader(shaders: SceneShaders): ShaderSource;
 }
 
-export type EffectRendererDefinition = ParticleEffectDefinition | CloudEffectDefinition | AcidPoolEffectDefinition | LavaPoolEffectDefinition | IceFieldEffectDefinition | CreepingVinesEffectDefinition | UnderwaterCausticsEffectDefinition | VortexEffectDefinition | PortalEffectDefinition | PathEffectDefinition;
+export type EffectRendererDefinition = ParticleEffectDefinition | CloudEffectDefinition | AcidPoolEffectDefinition | LavaPoolEffectDefinition | IceFieldEffectDefinition | CreepingVinesEffectDefinition | UnderwaterCausticsEffectDefinition | HeatShimmerEffectDefinition | VortexEffectDefinition | PortalEffectDefinition | PathEffectDefinition;
 
 interface ParticleEffectContextDefinition {
   readonly bytesPerParticle: number;
@@ -227,6 +233,17 @@ const DEFINITIONS: Readonly<Record<SceneEffect["kind"], EffectRendererDefinition
     handleColor: [0.32, 0.82, 1, 1],
     drawingHandleColor: [0.64, 0.96, 1, 1],
     shader: (shaders) => shaders.underwaterCaustics,
+  },
+  "heat-shimmer": {
+    family: "procedural-background",
+    kind: "heat-shimmer",
+    blend: "premultiplied",
+    guideColor: [0.5, 0.3, 0.12, 0.48],
+    selectedGuideColor: [1, 0.62, 0.24, 0.95],
+    drawingGuideColor: [1, 0.74, 0.34, 1],
+    handleColor: [1, 0.56, 0.2, 1],
+    drawingHandleColor: [1, 0.78, 0.4, 1],
+    shader: (shaders) => shaders.heatShimmer,
   },
   portal: {
     family: "procedural-point",

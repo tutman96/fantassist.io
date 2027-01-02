@@ -162,6 +162,12 @@ export interface V1UnderwaterCausticsEffect extends V1PolygonEffectBase {
   readonly scale: number;
   readonly turbulence: number;
 }
+export interface V1HeatShimmerEffect extends V1PolygonEffectBase {
+  readonly intensity: number;
+  readonly speed: number;
+  readonly scale: number;
+  readonly turbulence: number;
+}
 
 export interface V1VortexEffect extends V1PolygonEffectBase {
   readonly swirl: number;
@@ -197,6 +203,7 @@ export interface V1Effect {
   readonly iceField?: V1IceFieldEffect;
   readonly creepingVines?: V1CreepingVinesEffect;
   readonly underwaterCaustics?: V1UnderwaterCausticsEffect;
+  readonly heatShimmer?: V1HeatShimmerEffect;
   readonly vortex?: V1VortexEffect;
   readonly portal?: V1PortalEffect;
   readonly wallOfFire?: V1WallOfFireEffect;

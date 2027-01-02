@@ -7,13 +7,14 @@ import type { SceneEngineSnapshot } from "../../engine/scene-engine";
 import { EXPLORED_CELLS_PER_GRID } from "../../engine/scene-document";
 import type { ExploredMask, LivePlayState, SceneEffect, SceneLight } from "../../engine/scene-document";
 import { advanceEffectTransitions, createInitialEffectTransitions, effectTransitionIntensity, hasEffectAnimationDemand, reconcileEffectTransitions } from "../effect-transitions";
+import type { EffectTransitionEntry } from "../effect-transitions";
 import { fogHandleVertices, obstructionGuideColor, obstructionGuideGroup, outlineCircle, outlineFogPolygons, outlinePolygon, outlineWallPolygons, polygonHandleVertices, tessellateFogPolygons, tessellatePolygon, wallSegmentVertices } from "../fog-geometry";
 import { createFallbackImageUpload } from "../image-texture";
 import type { MediaTextureUpload } from "../image-texture";
 import { compileSceneLayerOperations, FOG_EDGE_SPREAD_GRID } from "../render-plan";
 import type { RenderPlan, SceneLayerOperation } from "../render-plan";
 import { effectRendererDefinition, isParticleEffect } from "../effect-renderer-definitions";
-import type { AcidPoolEffectDefinition, AcidPoolSceneEffect, CloudEffectDefinition, CloudSceneEffect, CreepingVinesEffectDefinition, CreepingVinesSceneEffect, EffectRendererDefinition, IceFieldEffectDefinition, IceFieldSceneEffect, LavaPoolEffectDefinition, LavaPoolSceneEffect, ParticleEffectDefinition, ParticleSceneEffect, PathEffectDefinition, PortalEffectDefinition, PortalSceneEffect, UnderwaterCausticsEffectDefinition, UnderwaterCausticsSceneEffect, VortexEffectDefinition, VortexSceneEffect, WallOfFireSceneEffect } from "../effect-renderer-definitions";
+import type { AcidPoolEffectDefinition, AcidPoolSceneEffect, CloudEffectDefinition, CloudSceneEffect, CreepingVinesEffectDefinition, CreepingVinesSceneEffect, EffectRendererDefinition, HeatShimmerEffectDefinition, HeatShimmerSceneEffect, IceFieldEffectDefinition, IceFieldSceneEffect, LavaPoolEffectDefinition, LavaPoolSceneEffect, ParticleEffectDefinition, ParticleSceneEffect, PathEffectDefinition, PortalEffectDefinition, PortalSceneEffect, UnderwaterCausticsEffectDefinition, UnderwaterCausticsSceneEffect, VortexEffectDefinition, VortexSceneEffect, WallOfFireSceneEffect } from "../effect-renderer-definitions";
 import { buildOpenPathMesh, outlineOpenPath } from "../path-geometry";
 import { compileEffectPerspective } from "../effect-perspective";
 import { compileProjection, projectionUniforms } from "../projection";
@@ -156,6 +157,11 @@ interface AcidPoolEffectDrawEntry extends EffectDrawEntryBase {
   readonly definition: AcidPoolEffectDefinition | LavaPoolEffectDefinition | IceFieldEffectDefinition | CreepingVinesEffectDefinition | UnderwaterCausticsEffectDefinition | VortexEffectDefinition;
 }
 
+interface BackgroundEffectDrawEntry extends EffectDrawEntryBase {
+  readonly family: "procedural-background";
+  readonly definition: HeatShimmerEffectDefinition;
+}
+
 interface PathEffectDrawEntry extends EffectDrawEntryBase {
   readonly family: "procedural-path";
   readonly definition: PathEffectDefinition;
@@ -167,7 +173,7 @@ interface PointEffectDrawEntry extends EffectDrawEntryBase {
   readonly definition: PortalEffectDefinition;
 }
 
-type EffectDrawEntry = ParticleEffectDrawEntry | CloudEffectDrawEntry | AcidPoolEffectDrawEntry | PathEffectDrawEntry | PointEffectDrawEntry;
+type EffectDrawEntry = ParticleEffectDrawEntry | CloudEffectDrawEntry | AcidPoolEffectDrawEntry | BackgroundEffectDrawEntry | PathEffectDrawEntry | PointEffectDrawEntry;
 
 function isParticleEntry(entry: EffectDrawEntry): entry is ParticleEffectDrawEntry {
   return entry.family === "particle";
@@ -505,6 +511,24 @@ export function createSceneExecutor(
   });
   const underwaterCausticsEffectParams = (
     sceneEffect: UnderwaterCausticsSceneEffect,
+    time: number,
+    transition: number,
+    polygonVertexCount = sceneEffect.vertices.length,
+  ) => ({
+    ...effectSpatialParams(),
+    time,
+    seed: sceneEffect.seed,
+    color: [sceneEffect.color.r / 255, sceneEffect.color.g / 255, sceneEffect.color.b / 255],
+    opacity: sceneEffect.opacity,
+    intensity: sceneEffect.intensity,
+    pool_scale: sceneEffect.scale,
+    speed: sceneEffect.speed,
+    turbulence: sceneEffect.turbulence,
+    transition,
+    polygon_vertex_count: polygonVertexCount,
+  });
+  const backgroundEffectParams = (
+    sceneEffect: HeatShimmerSceneEffect,
     time: number,
     transition: number,
     polygonVertexCount = sceneEffect.vertices.length,
@@ -1034,6 +1058,35 @@ export function createSceneExecutor(
           set: {
             polygon_vertices: polygonStorage,
             params: cloudEffectParams(sceneEffect, 0, 1, sceneEffect.vertices.length),
+          },
+        }) : undefined,
+      };
+    }
+    if (definition.family === "procedural-background") {
+      if (sceneEffect.kind !== "heat-shimmer") throw new Error(`Effect '${sceneEffect.kind}' does not match its renderer definition`);
+      const mesh = tessellatePolygon(sceneEffect.vertices);
+      const label = `${sceneEffect.kind}:${sceneEffect.id}`;
+      const backgroundGeometry = mesh ? geometry(gpu, {
+        buffers: [{ attributes: { point_grid: { format: "float32x2", location: 0 } }, data: mesh.vertices }],
+        indices: mesh.indices,
+        topology: "triangle-list",
+        label,
+      }) : undefined;
+      return {
+        ...common,
+        family: "procedural-background",
+        definition,
+        geometries: [...common.geometries, ...(backgroundGeometry ? [backgroundGeometry] : [])],
+        drawable: backgroundGeometry ? draw(gpu, {
+          shader: definition.shader(shaders),
+          geometry: backgroundGeometry,
+          blend: definition.blend,
+          label,
+          set: {
+            scene: sceneA,
+            texture_sampler: linearSampler,
+            polygon_vertices: polygonStorage,
+            params: backgroundEffectParams(sceneEffect, 0, 1, sceneEffect.vertices.length),
           },
         }) : undefined,
       };
@@ -1777,6 +1830,72 @@ export function createSceneExecutor(
         const effectIds = (effectTransitions.effectOrder.get(layerId) ?? []).filter((effectId) => transitionIds.has(effectId));
         operations.push({ type: "effects", layerId, effectIds });
       }
+      const updateEffectDrawables = (
+        entry: EffectDrawEntry,
+        transition: EffectTransitionEntry,
+        time: number
+      ): readonly Draw[] => {
+        if (!entry.drawable) return [];
+        if (entry.family === "particle" && isParticleEffect(transition.effect)) {
+          entry.drawable.set({ params: particleEffectParams(
+            transition.effect,
+            time,
+            entry.emitterMin,
+            entry.emitterMax,
+            entry.polygonVertexCount,
+          ) });
+          return [entry.drawable];
+        }
+        if (entry.family === "procedural-cloud" && transition.effect.kind === "cloud") {
+          entry.drawable.set({ params: cloudEffectParams(
+            transition.effect,
+            time,
+            effectTransitionIntensity(transition.progress),
+            entry.polygonVertexCount,
+          ) });
+          return [entry.drawable];
+        }
+        if (entry.family === "procedural-pool" && (transition.effect.kind === "acid-pool" || transition.effect.kind === "lava-pool" || transition.effect.kind === "ice-field" || transition.effect.kind === "creeping-vines" || transition.effect.kind === "underwater-caustics" || transition.effect.kind === "vortex")) {
+          entry.drawable.set({ params: proceduralPoolEffectParams(
+            transition.effect,
+            time,
+            effectTransitionIntensity(transition.progress),
+            entry.polygonVertexCount,
+          ) });
+          return [entry.drawable];
+        }
+        if (entry.family === "procedural-background" && transition.effect.kind === "heat-shimmer") {
+          entry.drawable.set({ params: backgroundEffectParams(
+            transition.effect,
+            time,
+            effectTransitionIntensity(transition.progress),
+            entry.polygonVertexCount,
+          ) });
+          return [entry.drawable];
+        }
+        if (entry.family === "procedural-point" && transition.effect.kind === "portal") {
+          entry.drawable.set({ params: portalEffectParams(
+            transition.effect,
+            time,
+            effectTransitionIntensity(transition.progress),
+          ) });
+          return [entry.drawable];
+        }
+        if (entry.family === "procedural-path" && transition.effect.kind === "wall-of-fire") {
+          entry.glowDrawable?.set({ params: wallOfFireGlowParams(
+            transition.effect,
+            time,
+            effectTransitionIntensity(transition.progress),
+          ) });
+          entry.drawable.set({ params: wallOfFireParams(
+            transition.effect,
+            time,
+            effectTransitionIntensity(transition.progress),
+          ) });
+          return entry.glowDrawable ? [entry.glowDrawable, entry.drawable] : [entry.drawable];
+        }
+        return [];
+      };
       const refreshedRadiance: FogDrawEntry[] = [];
       const refreshedLighting: FogDrawEntry[] = [];
       const submitted = frame(gpu, (currentFrame) => {
@@ -1797,63 +1916,35 @@ export function createSceneExecutor(
             continue;
           }
           if (operation.type === "effects") {
-            sceneCopy.set({ scene: activeScene });
-            currentFrame.pass({ target: alternateScene, clear: [0, 0, 0, 1] }, (pass) => {
-              pass.draw(sceneCopy);
-              for (const effectId of operation.effectIds) {
-                const transition = effectTransitions.entries.find((entry) => entry.layerId === operation.layerId && entry.effect.id === effectId);
-                if (!transition) continue;
-                const entry = effectEntries.find((candidate) => candidate.layerId === operation.layerId && candidate.effectId === effectId);
-                if (!entry?.drawable) continue;
-                if (entry.family === "particle" && isParticleEffect(transition.effect)) {
-                  entry.drawable.set({ params: particleEffectParams(
-                    transition.effect,
-                    time,
-                    entry.emitterMin,
-                    entry.emitterMax,
-                    entry.polygonVertexCount,
-                  ) });
-                } else if (entry.family === "procedural-cloud" && transition.effect.kind === "cloud") {
-                  entry.drawable.set({ params: cloudEffectParams(
-                    transition.effect,
-                    time,
-                    effectTransitionIntensity(transition.progress),
-                    entry.polygonVertexCount,
-                  ) });
-                } else if (entry.family === "procedural-pool" && (transition.effect.kind === "acid-pool" || transition.effect.kind === "lava-pool" || transition.effect.kind === "ice-field" || transition.effect.kind === "creeping-vines" || transition.effect.kind === "underwater-caustics" || transition.effect.kind === "vortex")) {
-                  entry.drawable.set({ params: proceduralPoolEffectParams(
-                    transition.effect,
-                    time,
-                    effectTransitionIntensity(transition.progress),
-                    entry.polygonVertexCount,
-                  ) });
-                } else if (entry.family === "procedural-point" && transition.effect.kind === "portal") {
-                  entry.drawable.set({ params: portalEffectParams(
-                    transition.effect,
-                    time,
-                    effectTransitionIntensity(transition.progress),
-                  ) });
-                } else if (entry.family === "procedural-path" && transition.effect.kind === "wall-of-fire") {
-                  entry.glowDrawable?.set({ params: wallOfFireGlowParams(
-                    transition.effect,
-                    time,
-                    effectTransitionIntensity(transition.progress),
-                  ) });
-                  entry.drawable.set({ params: wallOfFireParams(
-                    transition.effect,
-                    time,
-                    effectTransitionIntensity(transition.progress),
-                  ) });
-                  if (entry.glowDrawable) pass.draw(entry.glowDrawable);
-                  pass.draw(entry.drawable);
-                  continue;
-                } else {
-                  continue;
-                }
-                pass.draw(entry.drawable);
-              }
+            const layerEntries = operation.effectIds.flatMap((effectId) => {
+              const transition = effectTransitions.entries.find((entry) => entry.layerId === operation.layerId && entry.effect.id === effectId);
+              const entry = effectEntries.find((candidate) => candidate.layerId === operation.layerId && candidate.effectId === effectId);
+              return transition && entry?.drawable ? [{ transition, entry }] : [];
             });
-            [activeScene, alternateScene] = [alternateScene, activeScene];
+            const hasBackgroundEffect = layerEntries.some(({ entry }) => entry.family === "procedural-background");
+            if (!hasBackgroundEffect) {
+              sceneCopy.set({ scene: activeScene });
+              currentFrame.pass({ target: alternateScene, clear: [0, 0, 0, 1] }, (pass) => {
+                pass.draw(sceneCopy);
+                for (const { transition, entry } of layerEntries) {
+                  for (const drawable of updateEffectDrawables(entry, transition, time)) pass.draw(drawable);
+                }
+              });
+              [activeScene, alternateScene] = [alternateScene, activeScene];
+            } else {
+              // Background-sampling effects read the scene composed so far. Render each effect
+              // into the alternate target while sampling the current target, then ping-pong.
+              for (const { transition, entry } of layerEntries) {
+                sceneCopy.set({ scene: activeScene });
+                if (entry.family === "procedural-background") entry.drawable!.set({ scene: activeScene });
+                const draws = updateEffectDrawables(entry, transition, time);
+                currentFrame.pass({ target: alternateScene, clear: [0, 0, 0, 1] }, (pass) => {
+                  pass.draw(sceneCopy);
+                  for (const drawable of draws) pass.draw(drawable);
+                });
+                [activeScene, alternateScene] = [alternateScene, activeScene];
+              }
+            }
             continue;
           }
           const entry = fogEntries.find((candidate) => candidate.layerId === operation.layerId);

@@ -1,4 +1,4 @@
-import { CircleDot, Cloud, CloudRain, Droplets, Flame, Snowflake, Sparkles, Sprout, Tornado, Volcano, Waves } from "lucide-react";
+import { CircleDot, Cloud, CloudRain, Droplets, Flame, Snowflake, Sparkles, Sprout, Tornado, Volcano, Waves, Wind } from "lucide-react";
 
 import type { EffectTool } from "@/features/editor/editor-tool";
 
@@ -15,6 +15,7 @@ export function EffectIcon({ effect, ...props }: { readonly effect: EffectTool }
     case "portal": return <CircleDot {...props} />;
     case "creeping-vines": return <Sprout {...props} />;
     case "underwater-caustics": return <Waves {...props} />;
+    case "heat-shimmer": return <Wind {...props} />;
     case "wall-of-fire": return <Flame {...props} />;
     default: return assertNever(effect);
   }
