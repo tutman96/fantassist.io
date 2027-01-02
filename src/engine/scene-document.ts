@@ -431,6 +431,14 @@ export interface ArcLightningEffect extends PolygonSceneEffectBase {
   readonly turbulence: number;
 }
 
+export interface SpiderWebsEffect extends PolygonSceneEffectBase {
+  readonly kind: "spider-webs";
+  readonly coverage: number;
+  readonly speed: number;
+  readonly scale: number;
+  readonly turbulence: number;
+}
+
 export interface PortalEffect extends PointSceneEffectBase {
   readonly kind: "portal";
   readonly swirl: number;
@@ -447,7 +455,7 @@ export interface WallOfFireEffect extends PolygonSceneEffectBase {
   readonly turbulence: number;
 }
 
-export type SceneEffect = RainEffect | EmbersEffect | FirefliesEffect | CloudEffect | AcidPoolEffect | LavaPoolEffect | IceFieldEffect | CreepingVinesEffect | UnderwaterCausticsEffect | HeatShimmerEffect | RgbShiftEffect | ArcLightningEffect | VortexEffect | PortalEffect | WallOfFireEffect;
+export type SceneEffect = RainEffect | EmbersEffect | FirefliesEffect | CloudEffect | AcidPoolEffect | LavaPoolEffect | IceFieldEffect | CreepingVinesEffect | UnderwaterCausticsEffect | HeatShimmerEffect | RgbShiftEffect | ArcLightningEffect | SpiderWebsEffect | VortexEffect | PortalEffect | WallOfFireEffect;
 
 interface SceneLayerBase {
   readonly id: string;

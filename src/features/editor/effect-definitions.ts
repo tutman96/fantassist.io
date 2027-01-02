@@ -272,6 +272,23 @@ export const EDITOR_EFFECT_DEFINITIONS: Readonly<Record<EffectTool, EditorEffect
       color: { r: 160, g: 220, b: 255 }, opacity: 0.95, width: 1.6, intensity: 0.88, speed: 0.85, scale: 3.2, turbulence: 0.68,
     }),
   },
+  "spider-webs": {
+    kind: "spider-webs",
+    label: "Spider Webs",
+    iconClassName: "size-3 text-slate-100/85",
+    geometry: "polygon",
+    geometryNoun: "area",
+    controls: [
+      effectControl("Density", 0, 100, 1, 0, "%", (effect) => effect.kind === "spider-webs" ? effect.coverage * 100 : 0, (effect, coverage) => effect.kind === "spider-webs" ? { ...effect, coverage: coverage / 100 } : effect),
+      effectControl("Sway speed", 0.02, 2.5, 0.02, 2, "", (effect) => effect.kind === "spider-webs" ? effect.speed : 0, (effect, speed) => effect.kind === "spider-webs" ? { ...effect, speed } : effect),
+      effectControl("Web scale", 0.25, 12, 0.25, 2, " grid", (effect) => effect.kind === "spider-webs" ? effect.scale : 0, (effect, scale) => effect.kind === "spider-webs" ? { ...effect, scale } : effect),
+      effectControl("Irregularity", 0, 100, 1, 0, "%", (effect) => effect.kind === "spider-webs" ? effect.turbulence * 100 : 0, (effect, turbulence) => effect.kind === "spider-webs" ? { ...effect, turbulence: turbulence / 100 } : effect),
+    ],
+    create: (id, seed) => ({
+      id, seed, kind: "spider-webs", name: "Spider Webs", visible: true, vertices: [],
+      color: { r: 226, g: 236, b: 240 }, opacity: 0.84, coverage: 0.72, speed: 0.22, scale: 2.6, turbulence: 0.42,
+    }),
+  },
   portal: {
     kind: "portal",
     label: "Portal",
