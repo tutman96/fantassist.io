@@ -55,8 +55,10 @@ export type SceneCommand =
   | { readonly type: "asset.calibration"; readonly assetId: string; readonly calibration: AssetCalibration | null }
   | { readonly type: "asset.volume"; readonly assetId: string; readonly volume: number }
   | { readonly type: "asset.insert"; readonly asset: ImageAsset }
+  | { readonly type: "asset.replace"; readonly assetId: string; readonly asset: ImageAsset }
   | { readonly type: "asset.remove"; readonly assetId: string }
   | { readonly type: "asset.visibility"; readonly assetId: string; readonly visible: boolean }
+  | { readonly type: "asset.move"; readonly assetId: string; readonly toIndex: number }
   | { readonly type: "layer.insert"; readonly layer: SceneLayer; readonly index?: number }
   | { readonly type: "layer.remove"; readonly layerId: string }
   | { readonly type: "layer.rename"; readonly layerId: string; readonly name: string }
@@ -191,7 +193,9 @@ type HistoryEntry =
     }
   | { readonly kind: "volume"; readonly assetId: string; readonly before?: number; readonly after: number }
   | { readonly kind: "insert"; readonly asset: ImageAsset }
+  | { readonly kind: "asset-replace"; readonly layerId: string; readonly layerIndex: number; readonly before: ImageAsset; readonly after: ImageAsset }
   | { readonly kind: "remove"; readonly asset: ImageAsset; readonly layerIndex: number }
+  | { readonly kind: "asset-move"; readonly assetId: string; readonly layerId: string; readonly before: number; readonly after: number }
   | { readonly kind: "insert-layer"; readonly layer: SceneLayer; readonly index: number }
   | { readonly kind: "remove-layer"; readonly layer: SceneLayer; readonly assets: readonly ImageAsset[]; readonly index: number }
   | { readonly kind: "asset-visibility"; readonly assetId: string; readonly before: boolean; readonly after: boolean }
@@ -768,6 +772,69 @@ export function createSceneEngine(initialScene = createSampleSceneDocument()): S
     return { ok: true, changed: true, revision };
   }
 
+  function assetReplaceResult(
+    command: Extract<SceneCommand, { readonly type: "asset.replace" }>,
+    recordHistory: boolean
+  ): CommandResult {
+    const current = findAsset(committedScene, command.assetId);
+    if (!current) return { ok: false, error: `Unknown asset '${command.assetId}'`, revision };
+    const replacement = command.asset;
+    if (replacement.id === current.id) return { ok: false, error: "Replacement asset must use a new id", revision };
+    if (findAsset(committedScene, replacement.id)) {
+      return { ok: false, error: `Asset '${replacement.id}' already exists`, revision };
+    }
+    if (replacement.layerId !== current.layerId) {
+      return { ok: false, error: "Replacement asset must stay in the same layer", revision };
+    }
+    const layer = committedScene.layers.find((candidate) => candidate.id === current.layerId);
+    const layerIndex = layer?.type === "assets" ? layer.assetIds.indexOf(current.id) : -1;
+    if (layerIndex < 0) return { ok: false, error: `Asset '${current.id}' is not assigned to its layer`, revision };
+    const error = validateTransform(replacement.transform);
+    if (error) return { ok: false, error, revision };
+    const calibrationError = replacement.calibration ? validateCalibration(replacement.calibration) : null;
+    if (calibrationError) return { ok: false, error: calibrationError, revision };
+    if (
+      !Number.isFinite(replacement.intrinsicSize.width) || replacement.intrinsicSize.width <= 0 ||
+      !Number.isFinite(replacement.intrinsicSize.height) || replacement.intrinsicSize.height <= 0
+    ) return { ok: false, error: "Asset intrinsic dimensions must be positive", revision };
+    revision++;
+    committedScene = applyAssetReplace(committedScene, current.id, replacement, revision);
+    if (recordHistory) {
+      undoStack = [...undoStack, { kind: "asset-replace", layerId: current.layerId, layerIndex, before: current, after: replacement }];
+      redoStack = [];
+    }
+    selectedAssetId = replacement.id;
+    selectedLayerId = current.layerId;
+    selectedFogPolygon = null;
+    selectedLight = null;
+    selectedEffect = null;
+    selectedMarker = null;
+    publish("all");
+    return { ok: true, changed: true, revision };
+  }
+
+  function assetMoveResult(
+    command: Extract<SceneCommand, { readonly type: "asset.move" }>,
+    recordHistory: boolean
+  ): CommandResult {
+    const asset = findAsset(committedScene, command.assetId);
+    if (!asset) return { ok: false, error: `Unknown asset '${command.assetId}'`, revision };
+    const layer = committedScene.layers.find((candidate) => candidate.id === asset.layerId);
+    if (layer?.type !== "assets") return { ok: false, error: `Unknown asset layer '${asset.layerId}'`, revision };
+    const fromIndex = layer.assetIds.indexOf(asset.id);
+    if (fromIndex < 0) return { ok: false, error: `Asset '${asset.id}' is not assigned to its layer`, revision };
+    const toIndex = Math.max(0, Math.min(layer.assetIds.length - 1, command.toIndex));
+    if (!Number.isInteger(command.toIndex) || fromIndex === toIndex) return { ok: true, changed: false, revision };
+    revision++;
+    committedScene = applyAssetMove(committedScene, asset.id, toIndex, revision);
+    if (recordHistory) {
+      undoStack = [...undoStack, { kind: "asset-move", assetId: asset.id, layerId: layer.id, before: fromIndex, after: toIndex }];
+      redoStack = [];
+    }
+    publish("all");
+    return { ok: true, changed: true, revision };
+  }
+
   function markerResult(
     command: Extract<SceneCommand, { readonly type: "marker.insert" | "marker.update" | "marker.remove" }>,
     recordHistory: boolean,
@@ -932,6 +999,8 @@ export function createSceneEngine(initialScene = createSampleSceneDocument()): S
         publish("all");
         return { ok: true, changed: true, revision };
       }
+      if (command.type === "asset.replace") return assetReplaceResult(command, true);
+      if (command.type === "asset.move") return assetMoveResult(command, true);
       if (command.type === "asset.remove") {
         const asset = findAsset(committedScene, command.assetId);
         if (!asset) return { ok: false, error: `Unknown asset '${command.assetId}'`, revision };
@@ -1930,6 +1999,12 @@ export function createSceneEngine(initialScene = createSampleSceneDocument()): S
         publish("all");
         return { ok: true, changed: true, revision };
       }
+      if (entry.kind === "asset-replace") {
+        return assetReplaceResult({ type: "asset.replace", assetId: entry.after.id, asset: entry.before }, false);
+      }
+      if (entry.kind === "asset-move") {
+        return assetMoveResult({ type: "asset.move", assetId: entry.assetId, toIndex: entry.before }, false);
+      }
       if (entry.kind === "scene-rename") return sceneNameResult(entry.before, false);
       if (entry.kind === "scene-environment") {
         return environmentResult({ type: "scene.environment.update", environment: entry.before }, false);
@@ -2037,6 +2112,12 @@ export function createSceneEngine(initialScene = createSampleSceneDocument()): S
         selectedAssetId = entry.asset.id;
         publish("all");
         return { ok: true, changed: true, revision };
+      }
+      if (entry.kind === "asset-replace") {
+        return assetReplaceResult({ type: "asset.replace", assetId: entry.before.id, asset: entry.after }, false);
+      }
+      if (entry.kind === "asset-move") {
+        return assetMoveResult({ type: "asset.move", assetId: entry.assetId, toIndex: entry.after }, false);
       }
       if (entry.kind === "scene-rename") return sceneNameResult(entry.after, false);
       if (entry.kind === "scene-environment") {
@@ -2198,10 +2279,22 @@ export function createSceneEngine(initialScene = createSampleSceneDocument()): S
         y: pointGrid.y - interaction.grabOffset.y,
       };
       const asset = findAsset(committedScene, preview.command.assetId);
-      if (committedScene.table.displayGrid && asset) {
-        const snapped = snapAssetTransformToGrid(nextTransform, asset.calibration);
-        preview.gridSnapPoint = snapped === nextTransform ? undefined : assetGridSnapPoint(snapped, asset.calibration);
-        nextTransform = snapped;
+      if (asset) {
+        const gridSnapped = committedScene.table.displayGrid
+          ? snapAssetTransformToGrid(nextTransform, asset.calibration)
+          : nextTransform;
+        const gridDelta = Math.hypot(gridSnapped.x - nextTransform.x, gridSnapped.y - nextTransform.y);
+        const peerSnap = snapAssetTransformToPeers(committedScene, asset, nextTransform);
+        const peerDelta = peerSnap ? Math.hypot(peerSnap.transform.x - nextTransform.x, peerSnap.transform.y - nextTransform.y) : Number.POSITIVE_INFINITY;
+        if (peerSnap && peerDelta > 0 && (!committedScene.table.displayGrid || peerDelta < gridDelta)) {
+          nextTransform = peerSnap.transform;
+          preview.gridSnapPoint = peerSnap.snapPoint;
+        } else if (committedScene.table.displayGrid) {
+          preview.gridSnapPoint = gridSnapped === nextTransform ? undefined : assetGridSnapPoint(gridSnapped, asset.calibration);
+          nextTransform = gridSnapped;
+        } else {
+          preview.gridSnapPoint = undefined;
+        }
       } else {
         preview.gridSnapPoint = undefined;
       }
@@ -2409,6 +2502,72 @@ export function pickLight(scene: SceneDocument, pointGrid: GridPoint, cssPixelsP
     }
   }
   return null;
+}
+
+export function snapAssetTransformToPeers(
+  scene: SceneDocument,
+  moving: ImageAsset,
+  transform: AssetTransform,
+  threshold = 0.2
+): { readonly transform: AssetTransform; readonly snapPoint: GridPoint } | null {
+  if (!Number.isFinite(threshold) || threshold <= 0) return null;
+  const bounds = assetAxisAlignedBounds(transform);
+  const movingAnchorsX = [bounds.left, bounds.centerX, bounds.right];
+  const movingAnchorsY = [bounds.top, bounds.centerY, bounds.bottom];
+  let bestX: { readonly delta: number; readonly distance: number } | null = null;
+  let bestY: { readonly delta: number; readonly distance: number } | null = null;
+  for (const peer of scene.assets) {
+    if (peer.id === moving.id || !peer.visible) continue;
+    const layer = scene.layers.find((candidate) => candidate.id === peer.layerId);
+    if (layer && !layer.visible) continue;
+    const peerBounds = assetAxisAlignedBounds(peer.transform);
+    for (const peerAnchor of [peerBounds.left, peerBounds.centerX, peerBounds.right]) {
+      for (const anchor of movingAnchorsX) {
+        const delta = peerAnchor - anchor;
+        const distance = Math.abs(delta);
+        if (distance <= threshold && (!bestX || distance < bestX.distance)) bestX = { delta, distance };
+      }
+    }
+    for (const peerAnchor of [peerBounds.top, peerBounds.centerY, peerBounds.bottom]) {
+      for (const anchor of movingAnchorsY) {
+        const delta = peerAnchor - anchor;
+        const distance = Math.abs(delta);
+        if (distance <= threshold && (!bestY || distance < bestY.distance)) bestY = { delta, distance };
+      }
+    }
+  }
+  if (!bestX && !bestY) return null;
+  const dx = bestX?.delta ?? 0;
+  const dy = bestY?.delta ?? 0;
+  return {
+    transform: {
+      ...transform,
+      x: transform.x + dx,
+      y: transform.y + dy,
+    },
+    snapPoint: {
+      x: bounds.centerX + dx,
+      y: bounds.centerY + dy,
+    },
+  };
+}
+
+function assetAxisAlignedBounds(transform: AssetTransform) {
+  const centerX = transform.x + transform.width / 2;
+  const centerY = transform.y + transform.height / 2;
+  const radians = (transform.rotation * Math.PI) / 180;
+  const cosine = Math.abs(Math.cos(radians));
+  const sine = Math.abs(Math.sin(radians));
+  const halfWidth = (cosine * transform.width + sine * transform.height) / 2;
+  const halfHeight = (sine * transform.width + cosine * transform.height) / 2;
+  return {
+    left: centerX - halfWidth,
+    right: centerX + halfWidth,
+    top: centerY - halfHeight,
+    bottom: centerY + halfHeight,
+    centerX,
+    centerY,
+  };
 }
 
 export function snapAssetTransformToGrid(
@@ -2694,6 +2853,42 @@ function applyEnvironment(scene: SceneDocument, environment: SceneEnvironment, v
 
 function applyLivePlay(scene: SceneDocument, livePlay: LivePlayState, version: number): SceneDocument {
   return freezeSceneDocument({ ...scene, version, livePlay });
+}
+
+function applyAssetReplace(
+  scene: SceneDocument,
+  replacedAssetId: string,
+  replacement: ImageAsset,
+  version: number
+): SceneDocument {
+  const layers = scene.layers.map((layer) => layer.type === "assets" && layer.assetIds.includes(replacedAssetId)
+    ? { ...layer, assetIds: layer.assetIds.map((id) => id === replacedAssetId ? replacement.id : id) }
+    : layer);
+  const assetsById = new Map([...scene.assets.filter((asset) => asset.id !== replacedAssetId), replacement].map((asset) => [asset.id, asset]));
+  return freezeSceneDocument({
+    ...scene,
+    version,
+    layers,
+    assets: orderAssets(layers, assetsById),
+  });
+}
+
+function applyAssetMove(scene: SceneDocument, assetId: string, toIndex: number, version: number): SceneDocument {
+  const layers = scene.layers.map((layer) => {
+    if (layer.type !== "assets") return layer;
+    const fromIndex = layer.assetIds.indexOf(assetId);
+    if (fromIndex < 0) return layer;
+    const assetIds = [...layer.assetIds];
+    assetIds.splice(fromIndex, 1);
+    assetIds.splice(Math.max(0, Math.min(assetIds.length, toIndex)), 0, assetId);
+    return { ...layer, assetIds };
+  });
+  return freezeSceneDocument({
+    ...scene,
+    version,
+    layers,
+    assets: orderAssets(layers, new Map(scene.assets.map((asset) => [asset.id, asset]))),
+  });
 }
 
 function applyInsert(scene: SceneDocument, asset: ImageAsset, version: number): SceneDocument {

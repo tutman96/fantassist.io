@@ -279,7 +279,11 @@ export function CloudSyncProvider({ children }: { readonly children: React.React
         const lastSyncedAt = entry?.lastSyncedAt ?? "";
         const remoteAdvancedSinceSync = manifest.updatedAt > lastSyncedAt;
         const baselineSceneKeys = entry?.syncedSceneKeys ? new Set(entry.syncedSceneKeys) : null;
-        const hasRemoteChanges = manifest.scenes.some((scene) => {
+        const manifestSceneKeys = new Set(manifest.scenes.map((scene) => scene.key));
+        const hasRemoteDeletion = baselineSceneKeys
+          ? [...baselineSceneKeys].some((key) => !manifestSceneKeys.has(key) && localVersions.has(key))
+          : false;
+        const hasRemoteChanges = hasRemoteDeletion || manifest.scenes.some((scene) => {
           const localVersion = localVersions.get(scene.key);
           if (localVersion === undefined) {
             if (baselineSceneKeys?.has(scene.key)) return false;
@@ -293,6 +297,7 @@ export function CloudSyncProvider({ children }: { readonly children: React.React
           campaignId,
           transport,
           activeSceneKey: sceneKey || null,
+          ...(entry?.syncedSceneKeys ? { knownSceneKeys: entry.syncedSceneKeys } : {}),
         });
         if (sceneKey) {
           await pullSceneFromCloud({

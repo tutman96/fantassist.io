@@ -1,10 +1,11 @@
 "use client";
 
 import { useRef, useState } from "react";
-import { BrickWall, Check, CloudFog, Eraser, Footprints, Grid3X3, ImagePlus, Lightbulb, LocateFixed, Minus, Monitor, MousePointer2, Plus, Redo2, RotateCcw, Undo2, X } from "lucide-react";
+import { BrickWall, Check, CloudFog, Eraser, Footprints, Grid3X3, ImagePlus, Images, Lightbulb, LocateFixed, Minus, Monitor, MousePointer2, Plus, Redo2, RotateCcw, Undo2, X } from "lucide-react";
 
 import { Button } from "@/components/ui/button";
 import { ButtonGroup } from "@/components/ui/button-group";
+import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Kbd } from "@/components/ui/kbd";
 import { Separator } from "@/components/ui/separator";
 import { Toggle } from "@/components/ui/toggle";
@@ -14,9 +15,11 @@ import type { TableSession, TableSessionSnapshot } from "@/engine/table-session"
 import { getTableBounds, zoomTableCameraAt } from "@/engine/table-camera";
 import type { EditorTool, EffectTool } from "@/features/editor/editor-tool";
 import { ensureAssetLayer } from "@/features/editor/editor-tool";
+import { AssetThumbnail } from "@/features/editor/asset-thumbnail";
 import { EffectPicker } from "@/features/editor/effect-picker";
 import { editorEffectDefinition } from "@/features/editor/effect-definitions";
 import { useEditorScene } from "@/features/scenes/editor-scene-context";
+import type { CampaignAssetItem } from "@/features/scenes/editor-scene-context";
 
 export function EditorToolbar({
   engine,
@@ -41,6 +44,41 @@ export function EditorToolbar({
   const uploadInput = useRef<HTMLInputElement>(null);
   const [uploading, setUploading] = useState(false);
   const [uploadError, setUploadError] = useState<string | null>(null);
+  const [libraryOpen, setLibraryOpen] = useState(false);
+  const [libraryItems, setLibraryItems] = useState<readonly CampaignAssetItem[]>([]);
+  const [libraryLoading, setLibraryLoading] = useState(false);
+  const [libraryError, setLibraryError] = useState<string | null>(null);
+  const openLibrary = () => {
+    setLibraryOpen(true);
+    setLibraryError(null);
+    if (!editorScene) return;
+    setLibraryLoading(true);
+    void editorScene.listCampaignAssets()
+      .then((items) => setLibraryItems(items))
+      .catch((cause: unknown) => setLibraryError(cause instanceof Error ? cause.message : "Unable to read campaign assets"))
+      .finally(() => setLibraryLoading(false));
+  };
+  const insertLibraryAsset = async (item: CampaignAssetItem) => {
+    if (!editorScene) return;
+    setLibraryError(null);
+    try {
+      const selectedAsset = sceneSnapshot.selectedAssetId
+        ? sceneSnapshot.scene.assets.find((asset) => asset.id === sceneSnapshot.selectedAssetId)
+        : undefined;
+      const selectedLayer = sceneSnapshot.selectedLayerId
+        ? sceneSnapshot.scene.layers.find((layer) => layer.id === sceneSnapshot.selectedLayerId && layer.type === "assets")
+        : undefined;
+      const layerId = selectedAsset?.layerId ?? selectedLayer?.id ?? ensureAssetLayer(engine);
+      await editorScene.insertCampaignAsset(item.id, {
+        centerGrid: tableSnapshot.editorCamera.centerGrid,
+        heightGrid: tableSnapshot.viewportCss.height / tableSnapshot.editorCamera.cssPixelsPerGrid / 2,
+        layerId,
+      });
+      setLibraryOpen(false);
+    } catch (cause) {
+      setLibraryError(cause instanceof Error ? cause.message : "Unable to add this campaign asset");
+    }
+  };
   const zoomAtCenter = (factor: number) => {
     if (tool !== "table") {
       session.zoomAt(
@@ -109,6 +147,13 @@ export function EditorToolbar({
         >
           <ImagePlus />
         </ToolButton>
+        <ToolButton
+          label="Campaign asset library"
+          disabled={!editorScene || editorScene.status === "loading" || editorScene.status === "conflict"}
+          onClick={openLibrary}
+        >
+          <Images />
+        </ToolButton>
         <ToolToggle label="Draw fog" pressed={tool === "fog"} onPressedChange={() => onToolChange("fog")}><CloudFog /></ToolToggle>
         <ToolToggle label="Clear fog" pressed={tool === "fog-clear"} onPressedChange={() => onToolChange("fog-clear")}><Eraser /></ToolToggle>
         <ToolToggle label="Draw wall" pressed={tool === "wall"} onPressedChange={() => onToolChange("wall")}><BrickWall /></ToolToggle>
@@ -165,6 +210,44 @@ export function EditorToolbar({
       </ButtonGroup>
       </aside>
       {uploadError ? <p role="alert" className="absolute top-full left-0 mt-2 w-60 border border-red-300/20 bg-[#100d20]/96 px-2.5 py-2 text-[10px] text-red-300 shadow-lg [overflow-wrap:anywhere] sm:top-0 sm:left-full sm:mt-0 sm:ml-2">{uploadError}</p> : null}
+      <Dialog open={libraryOpen} onOpenChange={setLibraryOpen}>
+        <DialogContent className="max-h-[85svh] sm:max-w-2xl">
+          <DialogHeader>
+            <DialogTitle>Campaign asset library</DialogTitle>
+            <DialogDescription>
+              Reuse images and videos already uploaded anywhere in this campaign. Assets are shared by reference rather than duplicated.
+            </DialogDescription>
+          </DialogHeader>
+          {libraryError ? <p role="alert" className="mt-3 border border-red-300/20 bg-red-500/8 px-2.5 py-2 text-[10px] text-red-200 [overflow-wrap:anywhere]">{libraryError}</p> : null}
+          <div className="mt-4 grid max-h-[55svh] grid-cols-2 gap-2 overflow-y-auto pr-1 sm:grid-cols-3">
+            {libraryLoading ? (
+              <p className="col-span-full py-8 text-center text-xs text-violet-100/50">Reading campaign assets...</p>
+            ) : libraryItems.length === 0 ? (
+              <p className="col-span-full py-8 text-center text-xs text-violet-100/50">No campaign assets yet. Upload one from the toolbar first.</p>
+            ) : libraryItems.map((item) => {
+              const inScene = sceneSnapshot.scene.assets.some((asset) => asset.id === item.id);
+              return (
+                <button
+                  key={item.id}
+                  type="button"
+                  disabled={inScene}
+                  aria-label={inScene ? `${item.name} is already in this scene` : `Add ${item.name} from library`}
+                  onClick={() => void insertLibraryAsset(item)}
+                  className="flex min-w-0 items-center gap-2 border border-violet-300/12 bg-black/20 p-2 text-left transition-colors hover:border-violet-300/30 hover:bg-violet-400/8 disabled:cursor-not-allowed disabled:opacity-45"
+                >
+                  <AssetThumbnail assetId={item.id} mediaType={item.type} selected={false} />
+                  <span className="min-w-0 flex-1">
+                    <span className="block truncate font-mono text-[9px] tracking-wide text-violet-100/70 uppercase" title={item.name}>{item.name}</span>
+                    <span className="mt-0.5 block font-mono text-[8px] text-violet-100/40 uppercase">
+                      {item.type} · {item.intrinsicSize.width}×{item.intrinsicSize.height}{inScene ? " · in scene" : ""}
+                    </span>
+                  </span>
+                </button>
+              );
+            })}
+          </div>
+        </DialogContent>
+      </Dialog>
     </div>
   );
 }

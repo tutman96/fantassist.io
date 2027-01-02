@@ -700,3 +700,86 @@ test("server campaign storage validates uploads, lists summaries, and removes st
   await deleteUserCloudCampaign(store, userId, campaignId);
   assert.deepEqual(store.names(), []);
 });
+
+test("campaign sync propagates remote scene deletions instead of resurrecting scenes", async () => {
+  const repositories = createV1Repositories();
+  const transport = new MemoryTransport();
+  const campaignId = crypto.randomUUID();
+  const campaign = { id: campaignId, name: "Remote Delete Campaign" };
+  const keyA = `${campaignId}/${crypto.randomUUID()}`;
+  const keyB = `${campaignId}/${crypto.randomUUID()}`;
+  await repositories.putCampaign(campaign);
+  for (const [key, name] of [[keyA, "North Hall"], [keyB, "South Hall"]] as const) {
+    await repositories.createScene({
+      key,
+      campaignId,
+      scene: { id: key, name, version: 0, layers: [] },
+    });
+  }
+  const synced = await syncCampaignToCloud({
+    repositories,
+    campaign,
+    transport,
+    now: () => new Date("2026-12-27T12:00:00.000Z"),
+  });
+  const baseline = synced.manifest.scenes.map((scene) => scene.key);
+  assert.deepEqual([...baseline].sort(), [keyA, keyB].sort());
+
+  const manifest = await transport.fetchManifest(campaignId);
+  assert.ok(manifest);
+  await transport.putManifest(campaignId, {
+    ...manifest,
+    updatedAt: "2026-12-27T12:05:00.000Z",
+    scenes: manifest.scenes.filter((scene) => scene.key !== keyA),
+  });
+
+  await pullCampaignFromCloud({
+    repositories,
+    campaignId,
+    transport,
+    knownSceneKeys: baseline,
+  });
+  assert.equal(await repositories.loadScene(keyA), null);
+  assert.ok(await repositories.loadScene(keyB));
+
+  // A local sync after a remote deletion must not re-upload the deleted scene.
+  const secondCampaignId = crypto.randomUUID();
+  const secondCampaign = { id: secondCampaignId, name: "Remote Delete Sync" };
+  const keyE = `${secondCampaignId}/${crypto.randomUUID()}`;
+  const keyF = `${secondCampaignId}/${crypto.randomUUID()}`;
+  await repositories.putCampaign(secondCampaign);
+  for (const [key, name] of [[keyE, "East Hall"], [keyF, "West Hall"]] as const) {
+    await repositories.createScene({
+      key,
+      campaignId: secondCampaignId,
+      scene: { id: key, name, version: 0, layers: [] },
+    });
+  }
+  const secondSynced = await syncCampaignToCloud({
+    repositories,
+    campaign: secondCampaign,
+    transport,
+    now: () => new Date("2026-12-27T12:10:00.000Z"),
+  });
+  const secondBaseline = secondSynced.manifest.scenes.map((scene) => scene.key);
+  const secondManifest = await transport.fetchManifest(secondCampaignId);
+  assert.ok(secondManifest);
+  await transport.putManifest(secondCampaignId, {
+    ...secondManifest,
+    updatedAt: "2026-12-27T12:15:00.000Z",
+    scenes: secondManifest.scenes.filter((scene) => scene.key !== keyE),
+  });
+  const reconciled = await syncCampaignToCloud({
+    repositories,
+    campaign: secondCampaign,
+    transport,
+    knownSceneKeys: secondBaseline,
+    knownAssetIds: secondSynced.manifest.assets.map((asset) => asset.id),
+  });
+  assert.equal(reconciled.pulledRemoteChanges, true);
+  assert.deepEqual(reconciled.manifest.scenes.map((scene) => scene.key), [keyF]);
+  assert.equal(await repositories.loadScene(keyE), null);
+  assert.ok(await repositories.loadScene(keyF));
+  assert.ok(transport.scenes.has(`${secondCampaignId}/${keyF}`));
+  assert.equal(transport.scenes.has(`${secondCampaignId}/${keyE}`), false);
+});

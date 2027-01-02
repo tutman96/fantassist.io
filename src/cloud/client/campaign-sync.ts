@@ -83,6 +83,7 @@ async function syncCampaignToCloudAttempt(input: {
   const existingAssets = new Map((existing?.assets ?? []).map((asset) => [asset.id, asset]));
   const knownSceneKeys = input.knownSceneKeys ? new Set(input.knownSceneKeys) : null;
   const knownAssetIds = input.knownAssetIds ? new Set(input.knownAssetIds) : null;
+  const remoteSceneKeys = existing ? new Set(existing.scenes.map((scene) => scene.key)) : null;
   const records = await repositories.listScenes(campaign.id);
   const sceneDocuments = new Map<string, V1Scene>();
   const manifestScenes: CloudSceneEntry[] = [];
@@ -90,6 +91,13 @@ async function syncCampaignToCloudAttempt(input: {
   let pulledRemoteChanges = false;
 
   for (const record of records) {
+    if (remoteSceneKeys && !remoteSceneKeys.has(record.key) && knownSceneKeys?.has(record.key)) {
+      // A scene present in the last synced baseline but absent remotely was deleted in the
+      // cloud (for example through MCP). Do not resurrect it.
+      await repositories.deleteScene(record.key);
+      pulledRemoteChanges = true;
+      continue;
+    }
     const existingScene = existingScenes.get(record.key);
     if (existingScene && existingScene.version > record.scene.version) {
       const remoteBytes = await transport.fetchScene(campaign.id, record.key);
@@ -234,6 +242,7 @@ export async function pullCampaignFromCloud(input: {
   readonly campaignId: string;
   readonly transport: CloudCampaignTransport;
   readonly activeSceneKey?: string | null;
+  readonly knownSceneKeys?: readonly string[];
 }): Promise<PullCampaignResult> {
   const { repositories, campaignId, transport, activeSceneKey } = input;
   const manifest = await transport.fetchManifest(campaignId);
@@ -276,6 +285,16 @@ export async function pullCampaignFromCloud(input: {
     if (saved) scenesUpdated += 1;
     if (scene.assetVisibility) {
       await repositories.putSceneMetadata(scene.key, { assetVisibility: scene.assetVisibility });
+    }
+  }
+
+  if (input.knownSceneKeys) {
+    const remoteKeys = new Set(manifest.scenes.map((scene) => scene.key));
+    const knownKeys = new Set(input.knownSceneKeys);
+    for (const key of localRecords.keys()) {
+      if (remoteKeys.has(key) || !knownKeys.has(key)) continue;
+      await repositories.deleteScene(key);
+      scenesUpdated += 1;
     }
   }
 

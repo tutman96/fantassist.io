@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
-import { BrickWall, CloudFog, DoorClosed, DoorOpen, Eraser, Eye, EyeOff, Film, Footprints, GripVertical, ImageIcon, Layers3, Lightbulb, Monitor, MousePointer2, Pencil, Plus, Radar, Trash2, Volume2, VolumeX, WandSparkles } from "lucide-react";
+import { ArrowDown, ArrowUp, BrickWall, ClipboardPaste, CloudFog, Copy, DoorClosed, DoorOpen, Eraser, Eye, EyeOff, Film, Footprints, GripVertical, ImageIcon, Layers3, Lightbulb, Monitor, MousePointer2, Pencil, Plus, Radar, Trash2, Volume2, VolumeX, WandSparkles } from "lucide-react";
 
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle, DialogTrigger } from "@/components/ui/dialog";
@@ -580,8 +580,26 @@ function moveLayerByDrop(
 }
 
 function AssetInspector({ engine, sceneSnapshot }: { readonly engine: SceneEngine; readonly sceneSnapshot: SceneEngineSnapshot }) {
+  const editorScene = useEditorScene();
+  const replaceInput = useRef<HTMLInputElement>(null);
+  const [actionError, setActionError] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
   const asset = sceneSnapshot.scene.assets.find((item) => item.id === sceneSnapshot.selectedAssetId)
     ?? sceneSnapshot.scene.assets[0];
+  const assetLayer = sceneSnapshot.scene.layers.find((layer) => layer.id === asset.layerId && layer.type === "assets");
+  const orderIndex = assetLayer?.type === "assets" ? assetLayer.assetIds.indexOf(asset.id) : -1;
+  const orderCount = assetLayer?.type === "assets" ? assetLayer.assetIds.length : 0;
+  const run = async (action: () => Promise<void> | void) => {
+    setBusy(true);
+    setActionError(null);
+    try {
+      await action();
+    } catch (cause) {
+      setActionError(cause instanceof Error ? cause.message : "Unable to complete this action");
+    } finally {
+      setBusy(false);
+    }
+  };
   return (
     <div className="p-2.5">
       <div className="grid grid-cols-2 gap-x-3 gap-y-2.5">
@@ -596,7 +614,8 @@ function AssetInspector({ engine, sceneSnapshot }: { readonly engine: SceneEngin
         <p><Kbd className="mr-1 h-4 min-w-4 rounded-none bg-violet-400/10 text-[9px] text-violet-200/75">Shift</Kbd> preserves ratio from a corner.</p>
         <p><Kbd className="mr-1 h-4 min-w-4 rounded-none bg-violet-400/10 text-[9px] text-violet-200/75">Alt</Kbd> mirrors resize around the center.</p>
         <p>Rotation captures 45° increments within a 5° window.</p>
-        <p>Asset origin snaps to the grid while the grid is visible.</p>
+        <p>Assets snap to the grid while visible and to nearby asset edges or centers while moving.</p>
+        <p><Kbd className="mr-1 h-4 min-w-4 rounded-none bg-violet-400/10 text-[9px] text-violet-200/75">⌘/Ctrl D</Kbd> duplicates · <Kbd className="mx-1 h-4 min-w-4 rounded-none bg-violet-400/10 text-[9px] text-violet-200/75">C</Kbd><Kbd className="mr-1 h-4 min-w-4 rounded-none bg-violet-400/10 text-[9px] text-violet-200/75">V</Kbd> copy/paste · arrows nudge.</p>
       </div>
       {asset.type === "video" ? (
         <>
@@ -614,10 +633,76 @@ function AssetInspector({ engine, sceneSnapshot }: { readonly engine: SceneEngin
           {asset.visible ? <Eye aria-hidden="true" /> : <EyeOff aria-hidden="true" />}
           {asset.visible ? "Hide selected asset" : "Show selected asset"}
         </Button>
-        <Button disabled variant="outline" className="h-8 text-[10px]">Replace media</Button>
+        <input
+          ref={replaceInput}
+          type="file"
+          accept="image/*,video/*"
+          className="sr-only"
+          aria-label="Replace media file"
+          onChange={(event) => {
+            const file = event.currentTarget.files?.[0];
+            event.currentTarget.value = "";
+            if (file) void run(() => editorScene?.replaceAssetMedia(asset.id, file));
+          }}
+        />
+        <Button
+          variant="outline"
+          disabled={!editorScene || busy}
+          onClick={() => replaceInput.current?.click()}
+          className="h-8 text-[10px]"
+        >
+          Replace media
+        </Button>
         <AssetCalibrationDialog asset={asset} engine={engine} />
-        <Button variant="destructive" className="col-span-2 h-8 w-full text-[10px]" onClick={() => engine.dispatch({ type: "asset.remove", assetId: asset.id })}><Trash2 aria-hidden="true" /> Delete selected asset</Button>
+        <Button
+          variant="outline"
+          disabled={!editorScene || busy}
+          onClick={() => void run(() => editorScene?.duplicateAsset(asset.id))}
+          className="h-8 text-[10px]"
+        >
+          <Copy aria-hidden="true" /> Duplicate
+        </Button>
+        <div className="grid grid-cols-2 gap-1.5">
+          <Button
+            variant="outline"
+            disabled={!editorScene || !editorScene.clipboardAsset || busy}
+            onClick={() => void run(() => editorScene?.pasteAsset())}
+            className="h-8 text-[10px]"
+          >
+            <ClipboardPaste aria-hidden="true" /> Paste
+          </Button>
+          <Button
+            variant="outline"
+            disabled={!editorScene || busy}
+            onClick={() => editorScene?.copyAsset(asset.id)}
+            className="h-8 text-[10px]"
+          >
+            <Copy aria-hidden="true" /> Copy
+          </Button>
+        </div>
+        <div className="col-span-2 grid grid-cols-2 gap-1.5">
+          <Button
+            variant="outline"
+            disabled={orderIndex <= 0}
+            onClick={() => engine.dispatch({ type: "asset.move", assetId: asset.id, toIndex: orderIndex - 1 })}
+            className="h-8 text-[10px]"
+            aria-label={`Send ${asset.name} backward`}
+          >
+            <ArrowDown aria-hidden="true" /> Backward
+          </Button>
+          <Button
+            variant="outline"
+            disabled={orderIndex < 0 || orderIndex >= orderCount - 1}
+            onClick={() => engine.dispatch({ type: "asset.move", assetId: asset.id, toIndex: orderIndex + 1 })}
+            className="h-8 text-[10px]"
+            aria-label={`Bring ${asset.name} forward`}
+          >
+            <ArrowUp aria-hidden="true" /> Forward
+          </Button>
+        </div>
+        <Button variant="destructive" disabled={busy} className="col-span-2 h-8 w-full text-[10px]" onClick={() => engine.dispatch({ type: "asset.remove", assetId: asset.id })}><Trash2 aria-hidden="true" /> Delete selected asset</Button>
       </div>
+      {actionError ? <p role="alert" className="mt-2 border border-red-300/20 bg-red-500/8 px-2 py-1.5 text-[10px] text-red-200 [overflow-wrap:anywhere]">{actionError}</p> : null}
     </div>
   );
 }

@@ -4,7 +4,7 @@ import Image from "next/image";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useEffect, useMemo, useRef, useState } from "react";
-import { ArrowLeft, ArrowRight, BookOpen, ChevronDown, Cloud, CloudCheck, CloudDownload, CloudOff, Download, FilePlus2, FolderOpen, GitFork, HardDriveDownload, Pencil, Plus, RefreshCw, Search, Sparkles, Trash2, Upload } from "lucide-react";
+import { ArrowLeft, ArrowRight, BookOpen, ChevronDown, Cloud, CloudCheck, CloudDownload, CloudOff, Copy, Download, FilePlus2, FolderOpen, GitFork, HardDriveDownload, Pencil, Plus, RefreshCw, Search, Sparkles, Trash2, Upload } from "lucide-react";
 
 import appIcon from "@/app/icon-full-dark.png";
 import { Button } from "@/components/ui/button";
@@ -544,6 +544,10 @@ export function CampaignObservatory({ campaignId, initialCreationMode = null, la
                               </span>
                             </Link>
                             <div className="pointer-events-none absolute bottom-3 right-3 z-20 flex gap-1 opacity-0 transition-opacity duration-200 group-hover:pointer-events-auto group-hover:opacity-100 group-focus-within:pointer-events-auto group-focus-within:opacity-100">
+                              <Button size="icon-sm" variant="ghost" aria-label={`Duplicate ${localScene.name}`} disabled={busy} onClick={() => void runAction(async () => {
+                                const key = await editorScene!.duplicateScene(localScene.key);
+                                router.push(sceneHref(key));
+                              })}><Copy aria-hidden="true" /></Button>
                               <Button size="icon-sm" variant="ghost" aria-label={`Export ${localScene.name}`} disabled={busy} onClick={() => void runAction(() => editorScene!.exportScene(localScene.key))}><Download aria-hidden="true" /></Button>
                               <Button size="icon-sm" variant="ghost" aria-label={`Rename ${localScene.name}`} disabled={busy} onClick={() => beginRename({ type: "scene", key: localScene.key, name: localScene.name })}><Pencil aria-hidden="true" /></Button>
                               <Button size="icon-sm" variant="ghost" className="text-red-300/70 hover:text-red-200" aria-label={`Delete ${localScene.name}`} disabled={busy} onClick={() => setDeleteTarget({ type: "scene", key: localScene.key, name: localScene.name })}><Trash2 aria-hidden="true" /></Button>

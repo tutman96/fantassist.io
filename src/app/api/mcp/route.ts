@@ -11,6 +11,8 @@ import {
   addCloudSceneAsset,
   addCloudSceneAssetFromLibrary,
   createCloudScene,
+  deleteCloudScene,
+  duplicateCloudScene,
   getCloudSceneState,
   listCloudCampaignAssets,
   resolveToolImage,
@@ -36,7 +38,8 @@ const SERVER_INSTRUCTIONS = [
   "Scene geometry conventions: a rectangle from (x1,y1) to (x2,y2) uses vertices [{x:x1,y:y1},{x:x2,y:y1},{x:x2,y:y2},{x:x1,y:y2}]. `fog` polygons conceal/hide the map on the player table; `clear` polygons punch revealed holes through fog. Walls are open or closed polylines that block light and can frame rooms, partitions, counters, or other opaque boundaries (at least 2 vertices; repeat the first point at the end to close a loop). Wall operations also support `kind` (wall, door, window, portcullis) for live play: walls always block light, doors and portcullises block light when closed and pass light when `open:true`, and windows transmit light. `visibleOnTable:false` keeps a fog/clear polygon or wall editor-only instead of showing it on the player table; default is true. Lights have a position in grid units and bright/dim radii in grid units (brightLightDistance <= dimLightDistance; one grid unit = 5 ft, so 20 ft = 4 units), with RGBA 0-255 color. Rain, embers, fireflies, cloud, acid-pool, lava-pool, ice-field, creeping-vines, underwater-caustics, and vortex effects use polygon areas; portal uses a position and circular radius; wall-of-fire uses an open polyline path. Colors are integer RGB/RGBA channels 0-255.",
   "Named geometry and stable ids: fog polygons, walls, lights, and markers support optional `name` (shown in the editor sidebar/inspector) and stable `id`. Within apply_scene_operations, add_* operations generate an id when omitted and return it; update/remove operations accept the stable id (polygonId/wallId/lightId, effectId for effects, markerId for markers) or legacy index. Prefer stable ids in follow-up batches, especially after reordering. get_scene lists layers and assets topmost-first matching the editor sidebar.",
   "Live play: scenes can include marker layers containing editor-only player indicators. Markers are never rendered on the player table; they have unique colors, positions in grid units, optional names, and a `visionEnabled` toggle. When `livePlay.active` is true, markers in visible marker layers with `visionEnabled:true` reveal line of sight up to `livePlay.visionRadius` grid units (60 ft default = 12 units) through walls and closed doors; open doors and windows transmit sight; explored areas are persisted in `scene.livePlay.explored` and remain dimly visible after markers move. Use apply_scene_operations with add_marker, update_marker, remove_marker, and update_live_play (active, visionRadius, resetExplored). Marker layers are ordinary layers and support update_layer/move_layer; hiding a marker layer disables its markers' vision contribution.",
-  "Layers and atmosphere order: get_scene layers are topmost-first; layers higher in the stack render on top (V1 layer.index is bottom-up). Use apply_scene_operations with op 'move_layer' or 'update_layer' to reorder/rename/show/hide layers. New effects layers are automatically inserted beneath the lowest fog layer so fog occludes smoke/embers/rain by default; for global weather that should show over fog, move the effects layer above the fog layer with move_layer (position:'above' relativeLayerId:fogId or 'top'). In the editor, layers can also be dragged or reordered with Arrow Up/Down. Scene appearance lives in scene.environment (also returned by get_scene): grid color/opacity and ambient light color/intensity; update it with op 'update_scene_environment'. gridColor:null selects automatic contrast inversion; ambient intensity is the unlit baseline brightness used when a fog layer contains lights (default 0.06).",
+  "Layers and atmosphere order: get_scene layers are topmost-first; layers higher in the stack render on top (V1 layer.index is bottom-up). Use apply_scene_operations with op 'move_layer' or 'update_layer' to reorder/rename/show/hide layers, and op 'add_layer' (type: assets, fog, effects, or markers; optional name/visible/position/relativeLayerId) to create an empty layer. New effects layers are automatically inserted beneath the lowest fog layer so fog occludes smoke/embers/rain by default; for global weather that should show over fog, move the effects layer above the fog layer with move_layer (position:'above' relativeLayerId:fogId or 'top'). In the editor, layers can also be dragged or reordered with Arrow Up/Down. Scene appearance lives in scene.environment (also returned by get_scene): grid color/opacity and ambient light color/intensity; update it with op 'update_scene_environment'. gridColor:null selects automatic contrast inversion; ambient intensity is the unlit baseline brightness used when a fog layer contains lights (default 0.06).",
+  "Scene configuration: use apply_scene_operations op 'update_scene_config' to rename a scene (name) or update its table/grid framing: displayGrid (bool), gridOffset ({x,y} in grid units), and gridScale (0.1-10; scales the 5-ft grid on the physical table, changing table.bounds derived from the configured display). get_scene returns the current table offset, scale, rotation, displayGrid, gridUnitFeet, and derived bounds. Scene duplication and deletion are separate campaign-level tools: duplicate_scene copies a scene (and its assets remain shared in the campaign library) under a new sceneKey; delete_scene permanently removes one scene from the cloud campaign while leaving campaign assets in the library. Renaming is also available via update_scene_config so it batches atomically with other scene edits.",
   "Previews and validation: use get_scene_preview in player mode to validate the player view, and mode:'dm' (defaults showGrid/showWalls/showLights/showFogBoundaries true) to inspect color-coded geometry overlays (walls amber, fog magenta, clear cyan, lights yellow, editor-only geometry dashed) without modifying the scene. Add showCoordinates:true to label grid axes/numbers and inspect wall alignment. Named geometry is labeled in DM previews.",
   "Large images and asset reuse: add_scene_asset accepts imageBase64 (3 MB decoded limit due to JSON request limits), imageUrl (public HTTPS, up to 50 MB), or reuseAssetId from list_campaign_assets. For larger generated battlemaps prefer prepare_scene_asset_upload to get a short-lived presigned PUT URL (up to 50 MB), HTTP PUT the raw image bytes to uploadUrl, then call complete_scene_asset_upload with placement fields. Use list_campaign_assets to search/reuse existing campaign images across scenes instead of re-uploading.",
   "Generating images for scene assets: do NOT rely on the phrase 'top-down' alone — image generators often interpret it as a 3/4 or high-angle view. Always include explicit orthographic overhead wording, for example: 'strict 100% orthographic top-down plan view, camera directly overhead pointing straight down along the vertical axis, flat 2D tactical battle map / architectural floor plan, only floors and the tops of objects are visible, walls shown only as thin top-down footprint lines with no vertical wall faces or inner wall surfaces.' Add explicit negative prompts: 'no perspective, no vanishing point, no isometric, no three-quarter or 3/4 view, no high-angle or tilted camera, no diorama, no 3D cutaway, no visible wall elevations or sides of objects, no room depth.' For battle maps, request a full-bleed flat overhead tactical map with even lighting and terrain filling the frame. Battle maps must be designed on a 5 ft x 5 ft square grid scale: make the composition width and height an exact whole number of 5-ft squares (for example 12 x 8 squares), align rooms, corridors, doors, columns, and terrain features to that 5-ft grid (standard doors about one 5-ft square wide, standard corridors about two squares wide), and keep walls and floor seams on 5-ft increments. Do NOT render any grid lines, squares, coordinates, rulers, labels, or text — Fantassist overlays its own grid. For placement in Fantassist, set the asset width and height in grid units so one 5-ft square equals one grid unit (a 12 x 8 square map uses width 12, height 8), preserving the image aspect ratio. For creatures or object tokens, request a single centered subject seen directly from above (only the top of the head and shoulders for creatures), flat 2D sprite on a plain transparent or solid background, no side profile or body; size tokens for the 5-ft grid (a Medium 1x1 creature fills one 5-ft square, a Large 2x2 creature spans two squares per side) and mention that grid occupancy in the prompt so the subject silhouette aligns to square cells. Always specify the target aspect ratio. Resolution and scale: full-scene backgrounds and table-filling battle maps should use a 16:9 aspect ratio and at least 1920x1080 (1080p; larger is fine within upload limits). Individual assets such as tokens, props, or standalone objects should be generated at about 120 pixels per 5 ft grid unit (for example 1x1 square = 120x120 px, 2x2 = 240x240 px, 3x3 = 360x360 px). Before uploading, check that walls, furniture, and creatures show only their tops, parallel lines do not converge, no vertical faces are visible, and the map scale reads as 5 ft per grid square; if not, regenerate using the explicit overhead wording, 5-ft grid scale, resolution/aspect guidance, and negative constraints.",
@@ -146,6 +149,77 @@ const handler = createMcpHandler((server) => {
   );
 
   server.registerTool(
+    "duplicate_scene",
+    {
+      title: "Duplicate scene",
+      description: "Duplicate an existing cloud-synced scene into a new scene in the same campaign and return the new sceneKey. Media assets stay shared in the campaign asset library. Optional name overrides the default '<Scene> Copy' name. Requires the campaigns:write scope.",
+      inputSchema: z.object({
+        sceneKey: z.string().describe("Source scene key from list_campaigns, get_scene, or create_scene."),
+        name: z.string().optional().describe("Optional name for the duplicated scene (1-120 characters). Defaults to a unique '<Name> Copy'."),
+      }),
+      annotations: {
+        readOnlyHint: false,
+        destructiveHint: false,
+        idempotentHint: false,
+        openWorldHint: false,
+      },
+    },
+    async ({ sceneKey, name }, ctx) => {
+      const userId = readUserId(ctx);
+      if (!userId) return toolError("Cloud sync authentication is required.");
+      const scopeError = requireWriteScope(ctx);
+      if (scopeError) return scopeError;
+      try {
+        const scene = await duplicateCloudScene({
+          store: createVercelBlobStore(),
+          userId,
+          sceneKey,
+          name,
+        });
+        const links = sceneLinks(ctx, scene);
+        return jsonResult({ scene: links.scene, ...links.fields }, links.resourceLinks);
+      } catch (error) {
+        return toolError(error);
+      }
+    }
+  );
+
+  server.registerTool(
+    "delete_scene",
+    {
+      title: "Delete scene",
+      description: "Permanently delete a scene from its cloud-synced campaign. Removes the scene blob and manifest entry; campaign assets remain in the campaign asset library. Local browsers signed in with cloud sync will reconcile the deletion. Requires the campaigns:write scope.",
+      inputSchema: z.object({
+        sceneKey: z.string().describe("Scene key from list_campaigns, get_scene, or create_scene."),
+      }),
+      annotations: {
+        readOnlyHint: false,
+        destructiveHint: true,
+        idempotentHint: false,
+        openWorldHint: false,
+      },
+    },
+    async ({ sceneKey }, ctx) => {
+      const userId = readUserId(ctx);
+      if (!userId) return toolError("Cloud sync authentication is required.");
+      const scopeError = requireWriteScope(ctx);
+      if (scopeError) return scopeError;
+      try {
+        const result = await deleteCloudScene({
+          store: createVercelBlobStore(),
+          userId,
+          sceneKey,
+        });
+        const campaignUrl = requestOrigin(ctx);
+        const links = campaignUrl ? { campaignUrl: campaignDeepLink(campaignUrl, result.campaignId) } : {};
+        return jsonResult({ ...result, ...links });
+      } catch (error) {
+        return toolError(error);
+      }
+    }
+  );
+
+  server.registerTool(
     "add_scene_asset",
     {
       title: "Add scene image asset",
@@ -248,10 +322,10 @@ const handler = createMcpHandler((server) => {
       title: "Apply batch scene operations atomically",
       description: [
         "PRIMARY AND ONLY scene-mutation tool. Always use apply_scene_operations for every scene change — even a single wall, fog polygon, light, effect, asset transform/visibility/removal, or layer rename/move — instead of expecting separate per-entity tools. Batch related changes together; individual scene-mutation tools are intentionally not exposed.",
-        "Supported operation values: add_fog_polygon, update_fog_polygon, remove_fog_polygon, add_wall, update_wall, remove_wall, add_light, update_light, remove_light, add_effect, update_effect, remove_effect, update_scene_asset, remove_scene_asset, update_layer, move_layer, update_scene_environment, add_marker, update_marker, remove_marker, update_live_play. Each operation uses the same fields and coordinate conventions documented in the parameter descriptions.",
+        "Supported operation values: add_fog_polygon, update_fog_polygon, remove_fog_polygon, add_wall, update_wall, remove_wall, add_light, update_light, remove_light, add_effect, update_effect, remove_effect, update_scene_asset, remove_scene_asset, update_layer, move_layer, update_scene_environment, add_marker, update_marker, remove_marker, update_live_play, update_scene_config, add_layer. Each operation uses the same fields and coordinate conventions documented in the parameter descriptions.",
         "All operations run sequentially against one working scene and are committed together in a single manifest/scene update; if any operation fails, no operations are persisted. Operations use named ids when provided, otherwise generated ids, and indexes refer to the state after earlier operations in the batch.",
         "Provide expectedVersion (the scene version from get_scene) for optimistic concurrency; the call rejects with the current version if the scene changed. Set dryRun:true to validate all operations and return provisional per-operation results without writing anything. Set includeScene:true to include the full final scene state (otherwise use get_scene). Set idempotencyKey (1-200 chars) to safely replay the same batch and receive the stored result with replayed:true.",
-        "Creating scenes, uploading asset media (add_scene_asset / prepare_scene_asset_upload / complete_scene_asset_upload), listing assets, and reading/previewing are the only separate tools. All geometry still uses normal scene grid coordinates (1 unit = 5 ft, not preview pixels). Requires the campaigns:write scope.",
+        "Creating, duplicating, and deleting scenes, uploading asset media (add_scene_asset / prepare_scene_asset_upload / complete_scene_asset_upload), listing assets, and reading/previewing are the only separate tools. All geometry still uses normal scene grid coordinates (1 unit = 5 ft, not preview pixels). Requires the campaigns:write scope.",
       ].join(" "),
       inputSchema: z.object({
         sceneKey: z.string().describe("Scene key from list_campaigns, get_scene, or create_scene."),
@@ -699,6 +773,21 @@ const sceneBatchOperationSchema = z.union([
     gridOpacity: z.number().min(0).max(1).optional().describe("Grid line opacity 0-1. Default 0.3 on the player table (the editor previews it at 40% strength)."),
     ambientColor: rgbColorSchema.optional().describe("Ambient light RGB color 0-255 used to tint unlit baseline light. Default white."),
     ambientIntensity: z.number().min(0).max(1).optional().describe("Unlit baseline brightness 0-1 when a fog layer contains lights. Default 0.06; 0 is pitch black outside lights."),
+  }),
+  z.object({
+    op: z.literal("update_scene_config"),
+    name: z.string().optional().describe("New scene display name (1-120 characters)."),
+    displayGrid: z.boolean().optional().describe("Whether the table grid is visible on the player table."),
+    gridOffset: scenePointSchema.optional().describe("Table grid origin in scene grid units; shifts the visible table bounds."),
+    gridScale: z.number().min(0.1).max(10).optional().describe("Grid scale (0.1-10, default 1). Larger values make each 5-ft grid unit larger on the physical table and reduce derived table.bounds."),
+  }),
+  z.object({
+    op: z.literal("add_layer"),
+    type: z.enum(["assets", "fog", "effects", "markers"]).describe("Layer type to create: assets, fog, effects, or markers."),
+    name: z.string().optional().describe("Optional layer name (1-120 characters). Defaults to the next numbered name for the type."),
+    visible: z.boolean().optional().describe("Layer visibility. Defaults to true."),
+    position: z.enum(["top", "bottom", "above", "below"]).optional().describe("Where to insert the layer in the visual stack. Defaults to top."),
+    relativeLayerId: z.string().optional().describe("Required when position is 'above' or 'below'."),
   }),
   z.object({
     op: z.literal("add_marker"),
