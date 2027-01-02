@@ -2,8 +2,8 @@ import assert from "node:assert/strict";
 import test from "node:test";
 
 import { createSampleSceneDocument, freezeSceneDocument } from "../src/engine/scene-document";
-import type { ImageAsset, SceneDocument } from "../src/engine/scene-document";
-import { createSceneEngine, snapAssetTransformToPeers } from "../src/engine/scene-engine";
+import type { ImageAsset, SceneDocument, SceneEffect } from "../src/engine/scene-document";
+import { createSceneEngine, pickSceneContextTarget, snapAssetTransformToPeers } from "../src/engine/scene-engine";
 import { decodeV1Scene, encodeV1Scene } from "../src/persistence/v1/scene-codec";
 import { patchV1SceneTransforms, projectV1Scene } from "../src/persistence/v1/scene-adapter";
 import type { V1Scene } from "../src/persistence/v1/types";
@@ -149,4 +149,70 @@ test("moving assets snaps to peer edges and centers when grid snapping is off", 
   assert.equal(snapped.transform.y, -20);
   assert.ok(Math.abs(snapped.snapPoint.x - (second.transform.x + second.transform.width - first.transform.width / 2)) < 1e-9);
   assert.equal(snapAssetTransformToPeers(scene, first, { ...first.transform, x: -40, y: -40 }), null);
+});
+
+test("context-menu picking respects layer order and picks effects, lights, polygons, and assets", () => {
+  const base = createSampleSceneDocument();
+  const fogLayer = base.layers.find((layer) => layer.type === "fog");
+  assert.ok(fogLayer && fogLayer.type === "fog");
+  const rain: SceneEffect = {
+    id: "effect/rain",
+    kind: "rain",
+    name: "Rain",
+    visible: true,
+    seed: 1,
+    color: { r: 166, g: 211, b: 255 },
+    opacity: 0.2,
+    density: 3,
+    speed: 9,
+    dropSize: 0.3,
+    vertices: [{ x: 2, y: 2 }, { x: 4, y: 2 }, { x: 4, y: 4 }, { x: 2, y: 4 }],
+  };
+  const scene = freezeSceneDocument({
+    ...base,
+    layers: [
+      ...base.layers.map((layer) => layer.id === fogLayer.id && layer.type === "fog"
+        ? {
+            ...layer,
+            lightSources: [{
+              position: { x: 15, y: 15 },
+              brightLightDistance: 2,
+              dimLightDistance: 4,
+              color: { r: 255, g: 255, b: 255, a: 255 },
+            }],
+          }
+        : layer),
+      { id: "sample/effects", name: "Effects", type: "effects", visible: true, effects: [rain] },
+    ],
+  });
+
+  assert.deepEqual(pickSceneContextTarget(scene, { x: 3, y: 3 }, 20), {
+    kind: "effect",
+    selection: { layerId: "sample/effects", effectId: rain.id },
+  });
+  assert.deepEqual(pickSceneContextTarget(scene, { x: 10, y: 10 }, 20), {
+    kind: "fog",
+    selection: { layerId: fogLayer.id, collection: "clear", polygonIndex: 0 },
+  });
+  assert.deepEqual(pickSceneContextTarget(scene, { x: 5, y: 5 }, 20), {
+    kind: "fog",
+    selection: { layerId: fogLayer.id, collection: "fog", polygonIndex: 0 },
+  });
+  assert.deepEqual(pickSceneContextTarget(scene, { x: 30, y: 15 }, 20), {
+    kind: "asset",
+    assetId: base.assets[0].id,
+  });
+  assert.deepEqual(pickSceneContextTarget(scene, { x: 15.05, y: 15.05 }, 20), {
+    kind: "light",
+    selection: { layerId: fogLayer.id, lightIndex: 0 },
+  });
+
+  const hiddenEffects = freezeSceneDocument({
+    ...scene,
+    layers: scene.layers.map((layer) => layer.type === "effects" ? { ...layer, visible: false } : layer),
+  });
+  assert.deepEqual(pickSceneContextTarget(hiddenEffects, { x: 3, y: 3 }, 20), {
+    kind: "fog",
+    selection: { layerId: fogLayer.id, collection: "fog", polygonIndex: 0 },
+  });
 });

@@ -5,8 +5,8 @@ import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from "
 import { createSceneEngine } from "@/engine/scene-engine";
 import type { SceneEngine } from "@/engine/scene-engine";
 import { createTableSession } from "@/engine/table-session";
-import { AssetContextMenu } from "@/features/editor/asset-context-menu";
-import type { AssetContextMenuRequest } from "@/features/editor/asset-context-menu";
+import type { SceneContextMenuRequest } from "@/features/editor/scene-context-menu";
+import { SceneContextMenu } from "@/features/editor/scene-context-menu";
 import { EditorToolbar } from "@/features/editor/editor-toolbar";
 import type { EditorTool, EffectTool } from "@/features/editor/editor-tool";
 import { ensureEffectsLayer, ensureFogLayer } from "@/features/editor/editor-tool";
@@ -36,7 +36,7 @@ export function GpuViewport({ profile, engine: providedEngine, mediaLoader: prov
   const [tool, setTool] = useState<EditorTool>("assets");
   const [effectTool, setEffectTool] = useState<EffectTool>("rain");
   const [effectsLayerId, setEffectsLayerId] = useState<string | null>(null);
-  const [assetMenu, setAssetMenu] = useState<AssetContextMenuRequest | null>(null);
+  const [sceneMenu, setSceneMenu] = useState<SceneContextMenuRequest | null>(null);
   const session = sharedSession ?? ownedSession;
   const [ownedEngine] = useState(createSceneEngine);
   const [ownedMediaLoader] = useState(() => {
@@ -65,17 +65,17 @@ export function GpuViewport({ profile, engine: providedEngine, mediaLoader: prov
     tableSnapshot,
     tableEditing: tool === "table",
   });
-  const closeAssetMenu = useCallback(() => setAssetMenu(null), []);
-  const openAssetContextMenu = (request: AssetContextMenuRequest) => {
-    if (!request.assetId && !editorScene?.clipboardAsset) return;
-    setAssetMenu(request);
+  const closeSceneMenu = useCallback(() => setSceneMenu(null), []);
+  const openSceneContextMenu = (request: SceneContextMenuRequest) => {
+    if (request.target.kind === "canvas" && !editorScene?.clipboardAsset) return;
+    setSceneMenu(request);
   };
   const { cursor, ...canvasEvents } = useEditorInteractions({
     assetRotation: asset?.transform.rotation ?? 0,
     canvasRef,
     engine,
     effectTool,
-    onAssetContextMenu: openAssetContextMenu,
+    onSceneContextMenu: openSceneContextMenu,
     onToolChange: setTool,
     profile,
     effectsLayerId,
@@ -139,13 +139,13 @@ export function GpuViewport({ profile, engine: providedEngine, mediaLoader: prov
             tableSnapshot={tableSnapshot}
             tool={tool}
           />
-          {assetMenu ? (
-            <AssetContextMenu
-              key={`${assetMenu.x}:${assetMenu.y}:${assetMenu.assetId ?? "canvas"}`}
-              menu={assetMenu}
+          {sceneMenu ? (
+            <SceneContextMenu
+              key={`${sceneMenu.x}:${sceneMenu.y}:${sceneMenu.target.kind}`}
+              menu={sceneMenu}
               engine={engine}
               sceneSnapshot={sceneSnapshot}
-              onClose={closeAssetMenu}
+              onClose={closeSceneMenu}
             />
           ) : null}
            <EditorGestureHints effectTool={effectTool} tool={tool} />

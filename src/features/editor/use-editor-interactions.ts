@@ -6,14 +6,14 @@ import { editorCssToGrid } from "@/engine/table-camera";
 import type { GridPoint } from "@/engine/table-camera";
 import type { AssetHandle, PreviewToken, ResizeHandle, SceneEngine, TableResizeHandle } from "@/engine/scene-engine";
 import type { FogPolygonCollection } from "@/engine/scene-engine";
-import { pickImageAsset, snapPointToGrid } from "@/engine/scene-engine";
+import { pickSceneContextTarget, snapPointToGrid } from "@/engine/scene-engine";
 import type { SceneDocument, SceneLight, SceneMarker } from "@/engine/scene-document";
 import type { TableSession } from "@/engine/table-session";
 import type { EditorTool, EffectTool } from "@/features/editor/editor-tool";
 import { ensureEffectsLayer, ensureFogLayer } from "@/features/editor/editor-tool";
 import { createDefaultEffect, editorEffectDefinition } from "@/features/editor/effect-definitions";
 import type { RenderProfile } from "@/renderer/scene-renderer";
-import type { AssetContextMenuRequest } from "@/features/editor/asset-context-menu";
+import type { SceneContextMenuRequest } from "@/features/editor/scene-context-menu";
 import { useEditorScene } from "@/features/scenes/editor-scene-context";
 
 type PointerDrag =
@@ -42,7 +42,7 @@ export function useEditorInteractions({
   canvasRef,
   engine,
   effectTool,
-  onAssetContextMenu,
+  onSceneContextMenu,
   onToolChange,
   profile,
   effectsLayerId,
@@ -53,7 +53,7 @@ export function useEditorInteractions({
   readonly canvasRef: React.RefObject<HTMLCanvasElement | null>;
   readonly engine: SceneEngine;
   readonly effectTool: EffectTool;
-  readonly onAssetContextMenu?: (request: AssetContextMenuRequest) => void;
+  readonly onSceneContextMenu?: (request: SceneContextMenuRequest) => void;
   readonly onToolChange: (tool: EditorTool) => void;
   readonly profile: RenderProfile;
   readonly effectsLayerId?: string | null;
@@ -280,14 +280,21 @@ export function useEditorInteractions({
       const snapshot = engine.getSnapshot();
       if (snapshot.previewActive) return;
       const point = pointerGrid(event, session);
-      const asset = pickImageAsset(snapshot.scene, point);
-      if (asset && snapshot.selectedAssetId !== asset.id) {
-        engine.dispatch({ type: "selection.set", assetId: asset.id });
+      const cssPixelsPerGrid = session.getSnapshot().editorCamera.cssPixelsPerGrid;
+      const pick = pickSceneContextTarget(snapshot.scene, point, cssPixelsPerGrid);
+      if (pick?.kind === "asset") {
+        if (snapshot.selectedAssetId !== pick.assetId) engine.dispatch({ type: "selection.set", assetId: pick.assetId });
+      } else if (pick?.kind === "effect") {
+        engine.dispatch({ type: "effect.selection.set", selection: pick.selection });
+      } else if (pick?.kind === "light") {
+        engine.dispatch({ type: "light.selection.set", selection: pick.selection });
+      } else if (pick?.kind === "fog") {
+        engine.dispatch({ type: "fog.selection.set", selection: pick.selection });
       }
-      onAssetContextMenu?.({
+      onSceneContextMenu?.({
         x: event.clientX,
         y: event.clientY,
-        assetId: asset?.id ?? null,
+        target: pick ?? { kind: "canvas" },
       });
     },
     onPointerLeave() {

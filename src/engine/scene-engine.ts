@@ -16,6 +16,11 @@ export interface FogPolygonSelection {
 export interface LightSelection { readonly layerId: string; readonly lightIndex: number }
 export interface EffectSelection { readonly layerId: string; readonly effectId: string }
 export interface MarkerSelection { readonly layerId: string; readonly markerIndex: number }
+export type SceneContextTarget =
+  | { readonly kind: "asset"; readonly assetId: string }
+  | { readonly kind: "effect"; readonly selection: EffectSelection }
+  | { readonly kind: "light"; readonly selection: LightSelection }
+  | { readonly kind: "fog"; readonly selection: FogPolygonSelection };
 
 export interface EngineSnapshot<TScene> {
   readonly scene: TScene;
@@ -2471,21 +2476,101 @@ export function pickImageAsset(scene: SceneDocument, pointGrid: GridPoint): Imag
     const asset = scene.assets[index];
     const layer = scene.layers.find((candidate) => candidate.id === asset.layerId);
     if (!asset.visible || !layer?.visible) continue;
-    const transform = asset.transform;
-    const centerX = transform.x + transform.width / 2;
-    const centerY = transform.y + transform.height / 2;
-    const radians = (-transform.rotation * Math.PI) / 180;
-    const cosine = Math.cos(radians);
-    const sine = Math.sin(radians);
-    const deltaX = pointGrid.x - centerX;
-    const deltaY = pointGrid.y - centerY;
-    const localX = deltaX * cosine - deltaY * sine;
-    const localY = deltaX * sine + deltaY * cosine;
-    if (Math.abs(localX) <= transform.width / 2 && Math.abs(localY) <= transform.height / 2) {
-      return asset;
+    if (pointHitsAsset(asset, pointGrid)) return asset;
+  }
+  return null;
+}
+
+function pointHitsAsset(asset: ImageAsset, pointGrid: GridPoint): boolean {
+  const transform = asset.transform;
+  const centerX = transform.x + transform.width / 2;
+  const centerY = transform.y + transform.height / 2;
+  const radians = (-transform.rotation * Math.PI) / 180;
+  const cosine = Math.cos(radians);
+  const sine = Math.sin(radians);
+  const deltaX = pointGrid.x - centerX;
+  const deltaY = pointGrid.y - centerY;
+  const localX = deltaX * cosine - deltaY * sine;
+  const localY = deltaX * sine + deltaY * cosine;
+  return Math.abs(localX) <= transform.width / 2 && Math.abs(localY) <= transform.height / 2;
+}
+
+export function pickSceneContextTarget(
+  scene: SceneDocument,
+  pointGrid: GridPoint,
+  cssPixelsPerGrid: number
+): SceneContextTarget | null {
+  if (!isFinitePoint(pointGrid) || !Number.isFinite(cssPixelsPerGrid) || cssPixelsPerGrid <= 0) return null;
+  const fogTolerance = 8 / cssPixelsPerGrid;
+  const lightTolerance = 10 / cssPixelsPerGrid;
+  for (let layerIndex = scene.layers.length - 1; layerIndex >= 0; layerIndex--) {
+    const layer = scene.layers[layerIndex];
+    if (!layer.visible) continue;
+    if (layer.type === "effects") {
+      for (let effectIndex = layer.effects.length - 1; effectIndex >= 0; effectIndex--) {
+        const effect = layer.effects[effectIndex];
+        if (!effect.visible || !pointHitsEffect(effect, pointGrid, cssPixelsPerGrid)) continue;
+        return { kind: "effect", selection: { layerId: layer.id, effectId: effect.id } };
+      }
+      continue;
+    }
+    if (layer.type === "fog") {
+      for (let lightIndex = layer.lightSources.length - 1; lightIndex >= 0; lightIndex--) {
+        const position = layer.lightSources[lightIndex].position;
+        if (Math.hypot(pointGrid.x - position.x, pointGrid.y - position.y) <= lightTolerance) {
+          return { kind: "light", selection: { layerId: layer.id, lightIndex } };
+        }
+      }
+      for (const collection of ["wall", "clear", "fog"] as const) {
+        const polygons = fogCollection(layer, collection);
+        for (let polygonIndex = polygons.length - 1; polygonIndex >= 0; polygonIndex--) {
+          if (!pointHitsFogPolygon(polygons[polygonIndex], collection, pointGrid, fogTolerance)) continue;
+          return { kind: "fog", selection: { layerId: layer.id, collection, polygonIndex } };
+        }
+      }
+      continue;
+    }
+    if (layer.type === "assets") {
+      for (let assetIndex = layer.assetIds.length - 1; assetIndex >= 0; assetIndex--) {
+        const asset = scene.assets.find((candidate) => candidate.id === layer.assetIds[assetIndex]);
+        if (!asset || !asset.visible || !pointHitsAsset(asset, pointGrid)) continue;
+        return { kind: "asset", assetId: asset.id };
+      }
     }
   }
   return null;
+}
+
+function pointHitsEffect(effect: SceneEffect, pointGrid: GridPoint, cssPixelsPerGrid: number): boolean {
+  const tolerance = 8 / cssPixelsPerGrid;
+  if (effect.kind === "portal") {
+    return Math.hypot(pointGrid.x - effect.position.x, pointGrid.y - effect.position.y) <= effect.radius + tolerance;
+  }
+  const effectTolerance = effect.kind === "wall-of-fire" ? Math.max(tolerance, effect.width / 2) : tolerance;
+  if (effectGeometryKind(effect) === "open-path") {
+    return pointNearPolyline(pointGrid, effect.vertices, effectTolerance);
+  }
+  const segmentCount = effect.vertices.length;
+  for (let vertexIndex = 0; vertexIndex < segmentCount; vertexIndex++) {
+    const next = effect.vertices[(vertexIndex + 1) % effect.vertices.length];
+    if (distanceToSegment(pointGrid, effect.vertices[vertexIndex], next) <= effectTolerance) return true;
+  }
+  return pointInPolygon(pointGrid, effect.vertices);
+}
+
+function pointHitsFogPolygon(
+  polygon: FogPolygon,
+  collection: FogPolygonCollection,
+  pointGrid: GridPoint,
+  tolerance: number
+): boolean {
+  const vertices = polygon.vertices;
+  const segmentCount = collection === "wall" ? Math.max(0, vertices.length - 1) : vertices.length;
+  for (let vertexIndex = 0; vertexIndex < segmentCount; vertexIndex++) {
+    const next = vertices[(vertexIndex + 1) % vertices.length];
+    if (distanceToSegment(pointGrid, vertices[vertexIndex], next) <= tolerance) return true;
+  }
+  return collection !== "wall" && pointInPolygon(pointGrid, vertices);
 }
 
 export function pickLight(scene: SceneDocument, pointGrid: GridPoint, cssPixelsPerGrid: number): LightSelection | null {
