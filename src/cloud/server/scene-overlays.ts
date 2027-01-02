@@ -2024,8 +2024,8 @@ class BatchSceneTransactionStore implements CloudBlobStore {
     return this.base.putJson(pathname, value);
   }
 
-  getBytes(pathname: string): Promise<{ readonly bytes: Uint8Array; readonly contentType: string } | null> {
-    return this.base.getBytes(pathname);
+  getBytes(pathname: string, options?: { readonly cache?: boolean }): Promise<{ readonly bytes: Uint8Array; readonly contentType: string } | null> {
+    return this.base.getBytes(pathname, options);
   }
 
   getJson<T>(pathname: string): Promise<T | null> {

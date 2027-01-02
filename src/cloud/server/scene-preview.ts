@@ -4,6 +4,8 @@ import path from "node:path";
 
 import { parse as parseFont } from "opentype.js";
 import sharp from "sharp";
+import { init } from "vgpu/node";
+import type { NodeGpu } from "vgpu/node";
 
 import {
   campaignAssetPath,
@@ -26,6 +28,38 @@ import type { SceneDocument, SceneLight } from "@/engine/scene-document";
 import { compileProjection, gridToTargetPx } from "@/renderer/projection";
 
 export type ScenePreviewMode = "player" | "dm";
+
+let previewGpuPromise: Promise<NodeGpu> | null = null;
+let previewRenderQueue: Promise<void> = Promise.resolve();
+
+function acquirePreviewGpu(): Promise<NodeGpu> {
+  if (!previewGpuPromise) {
+    previewGpuPromise = init({ adapter: createDawnNodeAdapter(), label: "fantassist-scene-preview" }).catch((error) => {
+      previewGpuPromise = null;
+      throw error;
+    });
+  }
+  return previewGpuPromise;
+}
+
+function withPreviewGpu<T>(task: (gpu: NodeGpu) => Promise<T>, gpuPromise?: Promise<NodeGpu>): Promise<T> {
+  const run = previewRenderQueue.then(async () => {
+    const gpu = await (gpuPromise ?? acquirePreviewGpu());
+    if (gpu.disposed) throw new Error("The shared scene preview GPU is not available");
+    return task(gpu);
+  });
+  previewRenderQueue = run.then(() => undefined, () => undefined);
+  return run;
+}
+
+/** Releases the warm preview GPU; intended for tests and graceful process shutdown. */
+export async function disposeSharedScenePreviewGpu(): Promise<void> {
+  const pending = previewGpuPromise;
+  previewGpuPromise = null;
+  if (!pending) return;
+  const gpu = await pending.catch(() => null);
+  gpu?.dispose();
+}
 
 export interface ScenePreviewResult {
   readonly png: Uint8Array;
@@ -63,11 +97,13 @@ export async function renderCloudScenePreview(input: {
   if (!isSafeCloudId(campaignId)) throw new Error("sceneKey contains an invalid campaign id");
   sceneIdFromKey(campaignId, sceneKey);
 
-  const manifest = await getUserCloudCampaignManifest(store, userId, campaignId);
+  const [manifest, sceneBytes] = await Promise.all([
+    getUserCloudCampaignManifest(store, userId, campaignId),
+    getUserCloudScene(store, userId, campaignId, sceneKey),
+  ]);
   if (!manifest) throw new Error("This campaign is not stored in the cloud");
   const sceneEntry = manifest.scenes.find((scene) => scene.key === sceneKey);
   if (!sceneEntry) throw new Error("This scene is not stored in the cloud");
-  const sceneBytes = await getUserCloudScene(store, userId, campaignId, sceneKey);
   if (!sceneBytes) throw new Error("This scene is not stored in the cloud");
   const sceneId = sceneIdFromKey(campaignId, sceneKey);
 
@@ -84,7 +120,7 @@ export async function renderCloudScenePreview(input: {
   const showCoordinates = input.showCoordinates ?? false;
   const showGrid = input.showGrid ?? (mode === "dm" ? true : document.table.displayGrid);
   const cacheKey = createHash("sha256").update(JSON.stringify({
-    renderer: "mcp-scene-preview-v3",
+    renderer: "mcp-scene-preview-v4",
     scene: sceneEntry,
     assets: manifest.assets,
     resolution: resolution.label,
@@ -96,7 +132,7 @@ export async function renderCloudScenePreview(input: {
     showCoordinates,
   })).digest("hex");
   const cachePath = campaignPreviewPath(userId, campaignId, sceneId, cacheKey);
-  const cached = await store.getBytes(cachePath);
+  const cached = await store.getBytes(cachePath, { cache: true });
   if (cached) {
     return {
       png: cached.bytes,
@@ -120,31 +156,43 @@ export async function renderCloudScenePreview(input: {
     ? 480 * 270
     : lightCount > 0 || effectCount > 0
       ? 960 * 540
-      : 1920 * 1080;
-  const renderScale = Math.max(1, Math.ceil(Math.sqrt((resolution.width * resolution.height) / maxInternalPixels)));
+      : 1280 * 720;
+  const renderScale = Math.max(1, Math.sqrt((resolution.width * resolution.height) / maxInternalPixels));
   const renderWidth = Math.max(64, Math.round(resolution.width / renderScale));
   const renderHeight = Math.max(64, Math.round(resolution.height / renderScale));
+  const display = {
+    resolutionPx: { width: renderWidth, height: renderHeight },
+    diagonalInches: DEFAULT_DISPLAY.diagonalInches,
+  };
 
   const manifestAssets = new Map(manifest.assets.map((asset) => [asset.id, asset]));
-  const uploads: MediaTextureUpload[] = [];
+  const activeAssetIds = new Set<string>();
+  for (const layer of document.layers) {
+    if (layer.type !== "assets" || !layer.visible) continue;
+    for (const assetId of layer.assetIds) activeAssetIds.add(assetId);
+  }
+  const renderProjection = compileProjection({ kind: "output", table: document.table, display }, {
+    width: renderWidth,
+    height: renderHeight,
+  });
   const maxAssetDimension = Math.min(3840, Math.max(renderWidth, renderHeight));
-  for (const asset of document.assets) {
+  const startedGpu = acquirePreviewGpu();
+  void startedGpu.catch(() => undefined);
+  const uploads = await mapWithConcurrency(document.assets, 4, async (asset): Promise<MediaTextureUpload> => {
     const entry = manifestAssets.get(asset.id);
-    if (!entry || asset.type !== "image") {
-      uploads.push(createFallbackImageUpload());
-      continue;
+    if (!asset.visible || !activeAssetIds.has(asset.id) || !entry || asset.type !== "image") {
+      return createFallbackImageUpload();
     }
     const bytes = await store.getBytes(campaignAssetPath(userId, campaignId, entry.key));
-    if (!bytes) {
-      uploads.push(createFallbackImageUpload());
-      continue;
-    }
-    uploads.push(await createImageUpload(bytes.bytes, bytes.contentType, maxAssetDimension) ?? createFallbackImageUpload());
-  }
+    if (!bytes) return createFallbackImageUpload();
+    const footprint = Math.hypot(asset.transform.width, asset.transform.height) * renderProjection.pixelsPerGrid;
+    const assetDimension = Math.min(maxAssetDimension, Math.max(32, Math.ceil(footprint * 1.25)));
+    return await createImageUpload(bytes.bytes, bytes.contentType, assetDimension) ?? createFallbackImageUpload();
+  });
 
-  const rendered = await renderHeadlessScene({
-    adapter: createDawnNodeAdapter(),
-    display: { resolutionPx: { width: renderWidth, height: renderHeight }, diagonalInches: DEFAULT_DISPLAY.diagonalInches },
+  const rendered = await withPreviewGpu((gpu) => renderHeadlessScene({
+    gpu,
+    display,
     profile: "output",
     scene: document,
     shaders: browserSceneShaders,
@@ -153,7 +201,7 @@ export async function renderCloudScenePreview(input: {
     size: [renderWidth, renderHeight],
     time: 0,
     uploads,
-  });
+  }), startedGpu);
   const overlaySvg = showWalls || showLights || showFogBoundaries || showCoordinates
     ? buildPreviewOverlaySvg({
         document,
@@ -178,7 +226,7 @@ export async function renderCloudScenePreview(input: {
       blend: "over",
     }]);
   }
-  const png = await image.png({ compressionLevel: 9, adaptiveFiltering: true }).toBuffer();
+  const png = await image.png({ compressionLevel: 6, adaptiveFiltering: true }).toBuffer();
   const pngBytes = new Uint8Array(png.buffer, png.byteOffset, png.byteLength);
   await store.putBytes(cachePath, pngBytes, "image/png", { ttlDays: 30 });
 
@@ -435,6 +483,25 @@ function escapeSvgText(value: string): string {
 
 function roundSvg(value: number): string {
   return String(Math.round(value * 100) / 100);
+}
+
+async function mapWithConcurrency<T, R>(
+  items: readonly T[],
+  concurrency: number,
+  worker: (item: T, index: number) => Promise<R>
+): Promise<R[]> {
+  const results = new Array<R>(items.length);
+  let nextIndex = 0;
+  const runners = Array.from({ length: Math.min(Math.max(concurrency, 1), items.length) }, async () => {
+    while (true) {
+      const index = nextIndex;
+      nextIndex += 1;
+      if (index >= items.length) return;
+      results[index] = await worker(items[index]!, index);
+    }
+  });
+  await Promise.all(runners);
+  return results;
 }
 
 async function createImageUpload(bytes: Uint8Array, _contentType: string, maxDimension: number): Promise<MediaTextureUpload | null> {

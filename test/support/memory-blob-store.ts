@@ -16,7 +16,10 @@ export class MemoryCloudBlobStore implements CloudBlobStore {
     await this.putBytes(pathname, new TextEncoder().encode(JSON.stringify(value)), "application/json");
   }
 
-  async getBytes(pathname: string): Promise<{ readonly bytes: Uint8Array; readonly contentType: string } | null> {
+  async getBytes(
+    pathname: string,
+    _options?: { readonly cache?: boolean }
+  ): Promise<{ readonly bytes: Uint8Array; readonly contentType: string } | null> {
     const blob = this.blobs.get(pathname);
     if (!blob) return null;
     return { bytes: Uint8Array.from(blob.bytes), contentType: blob.contentType };

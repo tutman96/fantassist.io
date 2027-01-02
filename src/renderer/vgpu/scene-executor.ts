@@ -79,6 +79,7 @@ interface AssetDrawEntry {
 }
 
 function disposeAssetEntry(entry: AssetDrawEntry): void {
+  entry.drawable.dispose();
   entry.texture.destroy();
   entry.source?.dispose();
 }
@@ -184,12 +185,42 @@ function isEmitterEntry(entry: EffectDrawEntry): entry is ParticleEffectDrawEntr
 }
 
 function disposeEffectEntry(entry: EffectDrawEntry): void {
-  entry.geometries.forEach((item) => item.destroy());
-  entry.polygonStorage.destroy();
+  entry.drawable?.dispose();
+  entry.guide?.dispose();
+  entry.handles?.dispose();
+  if (entry.family === "procedural-path") entry.glowDrawable?.dispose();
   if (isParticleEntry(entry)) {
+    entry.contextInitializer?.dispose();
     entry.contextStorage?.destroy();
     entry.emitter.dispose();
   }
+  entry.geometries.forEach((item) => item.destroy());
+  entry.polygonStorage.destroy();
+}
+
+function destroyTarget(target: Target): void {
+  (target as Target & { destroy?: () => void }).destroy?.();
+}
+
+function disposeFogEntry(entry: FogDrawEntry): void {
+  entry.fog?.dispose();
+  entry.clear?.dispose();
+  entry.fogGuide?.dispose();
+  entry.clearGuide?.dispose();
+  entry.wallGuides.forEach((guide) => guide.drawable.dispose());
+  entry.handles?.dispose();
+  entry.lightEffects.forEach((light) => {
+    light.drawable.dispose();
+    light.segmentStorage.destroy();
+  });
+  entry.lightGuides.forEach((guide) => guide.dispose());
+  entry.radianceCascadeEffects.forEach((effect) => effect.dispose());
+  entry.radianceResolveEffect?.dispose();
+  entry.wallStorage.destroy();
+  entry.lightStorage.destroy();
+  destroyTarget(entry.lightTarget);
+  destroyTarget(entry.indirectTarget);
+  entry.geometries.forEach((item) => item.destroy());
 }
 
 const EDITOR_RADIANCE_SCALE = 8;
@@ -1622,12 +1653,7 @@ export function createSceneExecutor(
       const previousEntries = fogEntries;
       fogEntries = nextEntries;
       snapshot = nextSnapshot;
-      previousEntries.flatMap((entry) => entry.geometries).forEach((item) => item.destroy());
-      previousEntries.forEach((entry) => entry.wallStorage.destroy());
-      previousEntries.forEach((entry) => entry.lightStorage.destroy());
-      previousEntries.forEach((entry) => entry.lightEffects.forEach((light) => light.segmentStorage.destroy()));
-      previousEntries.forEach((entry) => (entry.lightTarget as Target & { destroy?: () => void }).destroy?.());
-      previousEntries.forEach((entry) => (entry.indirectTarget as Target & { destroy?: () => void }).destroy?.());
+      previousEntries.forEach(disposeFogEntry);
       previousWalls.buffer.destroy();
     },
     async replaceEffects(nextSnapshot) {
@@ -2164,15 +2190,27 @@ export function createSceneExecutor(
       assetEntries = [];
       effectEntries.forEach(disposeEffectEntry);
       effectEntries = [];
-      fogEntries.forEach((entry) => {
-        entry.lightEffects.forEach((light) => light.segmentStorage.destroy());
-        (entry.lightTarget as Target & { destroy?: () => void }).destroy?.();
-      });
+      fogEntries.forEach(disposeFogEntry);
       fogEntries = [];
+      fogFeather.dispose();
+      fogComposite.dispose();
+      sceneCopy.dispose();
+      composite.dispose();
+      visionMask.dispose();
+      present.dispose();
       exploredTexture.destroy();
       visionWalls.buffer.destroy();
       visionMarkersStorage.destroy();
       sceneMarkersStorage.destroy();
+      destroyTarget(sceneA);
+      destroyTarget(sceneB);
+      destroyTarget(fogMaskTarget);
+      destroyTarget(featheredFogTarget);
+      destroyTarget(compositeTarget);
+      destroyTarget(visionMaskTarget);
+      destroyTarget(radianceCascades[0]);
+      destroyTarget(radianceCascades[1]);
+      destroyTarget(emptyIndirectLightTarget);
     },
   };
 }

@@ -504,7 +504,7 @@ const handler = createMcpHandler((server) => {
       description: "Render a PNG preview of a cloud-synced scene as viewed on the player table, or in DM/debug mode with color-coded geometry overlays to validate placement without modifying the scene. Use the scene key returned by list_campaigns. Player mode defaults showGrid to the scene's table grid setting; DM mode defaults showGrid/showWalls/showLights/showFogBoundaries to true. Overlay colors: walls amber, conceal-fog magenta, clear-fog cyan, lights yellow, coordinates white; editor-only geometry (visibleOnTable:false) is dashed. Named walls/fog polygons/lights are labeled.",
       inputSchema: z.object({
         sceneKey: z.string().describe("Scene key from list_campaigns, in campaignId/sceneId format."),
-        resolution: z.string().optional().default(DEFAULT_PREVIEW_RESOLUTION).describe("Preview resolution as WIDTHxHEIGHT. Defaults to 1920x1080."),
+        resolution: z.string().optional().default(DEFAULT_PREVIEW_RESOLUTION).describe("Preview resolution as WIDTHxHEIGHT. Defaults to 1920x1080; use 1280x720 for faster iteration when fine detail is not needed."),
         showGrid: z.boolean().optional().describe("Whether to draw the grid. Defaults to the scene's table grid setting in player mode, or true in DM mode."),
         mode: z.enum(["player", "dm"]).optional().describe("Preview mode: 'player' renders the player-table output; 'dm' enables debug geometry overlays by default. Defaults to 'player'."),
         showWalls: z.boolean().optional().describe("Draw wall polylines (amber). Defaults to true in DM mode, false in player mode."),

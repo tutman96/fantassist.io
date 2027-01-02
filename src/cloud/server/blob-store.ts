@@ -7,10 +7,15 @@ export interface CloudBlobEntry {
   readonly size: number;
 }
 
+export interface CloudBlobReadOptions {
+  /** Allow CDN caching for immutable blobs; mutable objects must keep the default origin read. */
+  readonly cache?: boolean;
+}
+
 export interface CloudBlobStore {
   putBytes(pathname: string, bytes: Uint8Array, contentType: string, options?: { readonly ttlDays?: number }): Promise<void>;
   putJson(pathname: string, value: unknown): Promise<void>;
-  getBytes(pathname: string): Promise<{ readonly bytes: Uint8Array; readonly contentType: string } | null>;
+  getBytes(pathname: string, options?: CloudBlobReadOptions): Promise<{ readonly bytes: Uint8Array; readonly contentType: string } | null>;
   getJson<T>(pathname: string): Promise<T | null>;
   list(prefix: string): Promise<readonly CloudBlobEntry[]>;
   delete(pathnames: readonly string[]): Promise<void>;
@@ -18,8 +23,11 @@ export interface CloudBlobStore {
 
 export function createVercelBlobStore(): CloudBlobStore {
   const access = blobAccess();
-  const getBytes = async (pathname: string): Promise<{ readonly bytes: Uint8Array; readonly contentType: string } | null> => {
-    const result = await get(pathname, { access, useCache: false });
+  const getBytes = async (
+    pathname: string,
+    options?: CloudBlobReadOptions
+  ): Promise<{ readonly bytes: Uint8Array; readonly contentType: string } | null> => {
+    const result = await get(pathname, { access, useCache: options?.cache ?? false });
     if (!result) return null;
     if (result.statusCode === 304 || !result.stream) return null;
     const bytes = new Uint8Array(await new Response(result.stream).arrayBuffer());

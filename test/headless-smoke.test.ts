@@ -2,7 +2,11 @@ import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
 import test from "node:test";
 
+import { init } from "vgpu/node";
+
 import { createSampleSceneDocument, freezeSceneDocument } from "../src/engine/scene-document";
+import { renderHeadlessScene as renderHeadlessSceneCore } from "../src/renderer/headless/headless-scene";
+import { loadSceneShaders } from "../scripts/load-scene-shaders";
 import type { MediaTextureUpload } from "../src/renderer/image-texture";
 import { FOG_EDGE_SPREAD_GRID } from "../src/renderer/render-plan";
 import { renderHeadlessScene } from "../scripts/render-scene";
@@ -317,4 +321,27 @@ test("each colored light keeps independent cascade reachability", { timeout: 60_
     sealedWithRed.every((channel, index) => Math.abs(channel - sealedWithoutRed[index]) <= 2),
     `an exterior red light must not borrow the interior blue light's reachability: ${sealedWithRed} versus ${sealedWithoutRed}`,
   );
+});
+
+test("headless rendering reuses a caller-owned GPU and releases per-frame resources", { timeout: 60_000 }, async () => {
+  const shaders = await loadSceneShaders();
+  const gpu = await init({ adapter: "auto", label: "shared-headless-test" });
+  try {
+    const options = {
+      gpu,
+      shaders,
+      profile: "output",
+      size: [192, 108],
+      time: 1.25,
+    } as const;
+    const first = await renderHeadlessSceneCore(options);
+    const second = await renderHeadlessSceneCore(options);
+    assert.equal(createHash("sha256").update(first.pixels).digest("hex"), createHash("sha256").update(second.pixels).digest("hex"));
+    assert.equal(gpu.disposed, false);
+    const resized = await renderHeadlessSceneCore({ ...options, size: [96, 54] });
+    assert.equal(resized.pixels.length, 96 * 54 * 4);
+    assert.equal(gpu.disposed, false);
+  } finally {
+    gpu.dispose();
+  }
 });

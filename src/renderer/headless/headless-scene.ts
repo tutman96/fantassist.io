@@ -1,6 +1,7 @@
 import { performance } from "node:perf_hooks";
 
 import { init, target } from "vgpu/node";
+import type { NodeGpu } from "vgpu/node";
 import type { VGPUAdapter } from "@vgpu/core";
 import type { NodeAdapterMode } from "@vgpu/adapter-node";
 
@@ -23,7 +24,9 @@ import { createSceneExecutor } from "@/renderer/vgpu/scene-executor";
 import type { SceneShaders } from "@/renderer/vgpu/scene-shaders";
 
 export interface HeadlessRenderOptions {
-  readonly adapter: NodeAdapterMode | VGPUAdapter;
+  readonly adapter?: NodeAdapterMode | VGPUAdapter;
+  /** Reuse an existing GPU device so repeated preview renders share pipeline caches. */
+  readonly gpu?: NodeGpu;
   readonly display?: Partial<DisplayConfiguration>;
   readonly iterations?: number;
   readonly profile: RenderProfile;
@@ -65,10 +68,12 @@ export interface HeadlessRenderResult {
 }
 
 export async function renderHeadlessScene(options: HeadlessRenderOptions): Promise<HeadlessRenderResult> {
-  const gpu = await init({ adapter: options.adapter, label: "fantassist-headless" });
+  const ownsGpu = options.gpu === undefined;
+  const gpu = options.gpu ?? await init({ adapter: options.adapter ?? "auto", label: "fantassist-headless" });
+  const output = target(gpu, { size: options.size, format: "rgba8unorm", label: "headless-output" });
+  const engine = createSceneEngine(options.scene);
+  let executor: ReturnType<typeof createSceneExecutor> | undefined;
   try {
-    const output = target(gpu, { size: options.size, format: "rgba8unorm", label: "headless-output" });
-    const engine = createSceneEngine(options.scene);
     const snapshot = engine.getSnapshot();
     const table = snapshot.scene.table ?? DEFAULT_TABLE_CAMERA;
     const display = normalizeDisplayConfiguration(options.display ?? DEFAULT_DISPLAY);
@@ -87,7 +92,7 @@ export async function renderHeadlessScene(options: HeadlessRenderOptions): Promi
         }
       : { kind: "output", table, display };
     if (options.selectSampleAsset) engine.dispatch({ type: "selection.set", assetId: SAMPLE_ASSET_ID });
-    const executor = createSceneExecutor(gpu, output, plan, options.shaders, view, engine.getSnapshot(), options.uploads);
+    executor = createSceneExecutor(gpu, output, plan, options.shaders, view, engine.getSnapshot(), options.uploads);
     const compileStart = performance.now();
     await executor.prewarm();
     const compile = performance.now() - compileStart;
@@ -132,6 +137,15 @@ export async function renderHeadlessScene(options: HeadlessRenderOptions): Promi
       },
     };
   } finally {
-    gpu.dispose();
+    try {
+      executor?.dispose();
+    } finally {
+      try {
+        (output as { destroy?: () => void }).destroy?.();
+      } finally {
+        engine.dispose();
+        if (ownsGpu) gpu.dispose();
+      }
+    }
   }
 }
