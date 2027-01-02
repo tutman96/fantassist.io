@@ -15,15 +15,17 @@ import { renderHeadlessScene } from "../scripts/render-scene";
 
 const digest = (pixels: Uint8Array) => createHash("sha256").update(pixels).digest("hex");
 
-test("spider webs shader builds radial spokes, sagging rings, gated sectors, and dew glints", async () => {
+test("spider webs shader anchors tattered fans and wispy fibers to polygon corners", async () => {
   const shader = (await loadSceneShaders()).spiderWebs.wgsl;
   assert.match(shader, /web_hash/);
+  assert.match(shader, /wrap_angle/);
+  assert.match(shader, /wedge_span/);
   assert.match(shader, /spoke_count/);
   assert.match(shader, /ring_scale/);
   assert.match(shader, /spoke_present/);
   assert.match(shader, /ring_present/);
-  assert.match(shader, /glint/);
-  assert.match(shader, /polygon_edge_distance/);
+  assert.match(shader, /fiber_energy/);
+  assert.match(shader, /sheet_energy/);
   assert.match(shader, /params\.coverage/);
   assert.match(shader, /params\.color/);
   assert.doesNotMatch(shader, /textureSampleLevel/);
@@ -36,7 +38,7 @@ const SPIDER_WEBS: SpiderWebsEffect = {
   visible: true,
   vertices: [{ x: 8, y: 6 }, { x: 22, y: 6 }, { x: 28, y: 12 }, { x: 20, y: 19 }, { x: 10, y: 17 }, { x: 6, y: 11 }],
   seed: 6241,
-  color: { r: 226, g: 236, b: 240 },
+  color: { r: 214, g: 230, b: 246 },
   opacity: 0.84,
   coverage: 0.72,
   speed: 0.22,

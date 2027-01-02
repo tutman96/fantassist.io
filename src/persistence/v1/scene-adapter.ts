@@ -153,7 +153,7 @@ export function projectV1Scene(scene: V1Scene): SceneDocument {
             ...effect.spiderWebs,
             kind: "spider-webs" as const,
             vertices: effect.spiderWebs.vertices.map((vertex) => ({ ...vertex })),
-            color: { ...(effect.spiderWebs.color ?? { r: 226, g: 236, b: 240 }) },
+            color: { ...(effect.spiderWebs.color ?? { r: 214, g: 230, b: 246 }) },
           }];
           if (effect.portal) return [{
             ...effect.portal,

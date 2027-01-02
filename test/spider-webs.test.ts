@@ -20,7 +20,7 @@ const SPIDER_WEBS: SpiderWebsEffect = {
   visible: true,
   vertices: [{ x: 2, y: 2 }, { x: 10, y: 2 }, { x: 10, y: 8 }, { x: 2, y: 8 }],
   seed: 6241,
-  color: { r: 226, g: 236, b: 240 },
+  color: { r: 214, g: 230, b: 246 },
   opacity: 0.84,
   coverage: 0.72,
   speed: 0.22,
@@ -147,7 +147,7 @@ test("MCP/cloud spider webs tools apply defaults, persist updates, validate keys
   });
   assert.equal(added.effect.kind, "spider-webs");
   assert.equal(added.effect.name, "Spider Webs");
-  assert.deepEqual(added.effect.color, { r: 226, g: 236, b: 240 });
+  assert.deepEqual(added.effect.color, { r: 214, g: 230, b: 246 });
   assert.equal(added.effect.opacity, 0.84);
   assert.equal(added.effect.coverage, 0.72);
   assert.equal(added.effect.speed, 0.22);

@@ -286,7 +286,7 @@ export const EDITOR_EFFECT_DEFINITIONS: Readonly<Record<EffectTool, EditorEffect
     ],
     create: (id, seed) => ({
       id, seed, kind: "spider-webs", name: "Spider Webs", visible: true, vertices: [],
-      color: { r: 226, g: 236, b: 240 }, opacity: 0.84, coverage: 0.72, speed: 0.22, scale: 2.6, turbulence: 0.42,
+      color: { r: 214, g: 230, b: 246 }, opacity: 0.84, coverage: 0.72, speed: 0.22, scale: 2.6, turbulence: 0.42,
     }),
   },
   portal: {
