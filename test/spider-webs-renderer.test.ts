@@ -15,7 +15,7 @@ import { renderHeadlessScene } from "../scripts/render-scene";
 
 const digest = (pixels: Uint8Array) => createHash("sha256").update(pixels).digest("hex");
 
-test("spider webs shader anchors tattered fans and wispy fibers to polygon corners", async () => {
+test("spider webs shader anchors a tattered fan and wispy fibers to the first vertex", async () => {
   const shader = (await loadSceneShaders()).spiderWebs.wgsl;
   assert.match(shader, /web_hash/);
   assert.match(shader, /wrap_angle/);
@@ -26,8 +26,7 @@ test("spider webs shader anchors tattered fans and wispy fibers to polygon corne
   assert.match(shader, /ring_present/);
   assert.match(shader, /fiber_energy/);
   assert.match(shader, /sheet_energy/);
-  assert.match(shader, /max_anchors/);
-  assert.match(shader, /vertex_rank >= max_anchors/);
+  assert.match(shader, /polygon_vertices\[0u\]/);
   assert.match(shader, /params\.coverage/);
   assert.match(shader, /params\.color/);
   assert.doesNotMatch(shader, /textureSampleLevel/);
@@ -144,6 +143,47 @@ test("spider webs supports authored color, coverage, speed, scale, and turbulenc
   const tidy = await renderHeadlessScene({ ...options, scene: updateWeb(base, { turbulence: 0.1 }) });
   const wild = await renderHeadlessScene({ ...options, scene: updateWeb(base, { turbulence: 0.95 }) });
   assert.notEqual(digest(tidy.pixels), digest(wild.pixels));
+});
+
+test("spider webs emit only from the polygon first vertex", { timeout: 60_000 }, async () => {
+  const base = createSampleSceneDocument();
+  const assets = base.layers.filter((layer) => layer.type === "assets");
+  const vertices = [{ x: 7, y: 5 }, { x: 28, y: 5 }, { x: 28, y: 18 }, { x: 7, y: 18 }];
+  const scene = freezeSceneDocument({
+    ...base,
+    layers: [
+      ...assets,
+      {
+        id: "effects",
+        name: "Effects",
+        type: "effects",
+        visible: true,
+        effects: [{ ...SPIDER_WEBS, vertices, coverage: 0.7, scale: 2.4 }],
+      },
+    ],
+  });
+  const options = { adapter: "auto", profile: "output", size: [512, 288], time: 2.2 } as const;
+  const baseline = await renderHeadlessScene({ ...options, scene: freezeSceneDocument({ ...base, layers: assets }) });
+  const rendered = await renderHeadlessScene({ ...options, scene });
+  const bounds = getTableBounds(scene.table, DEFAULT_DISPLAY);
+  const changedNear = (corner: { x: number; y: number }) => {
+    const centerX = (corner.x - bounds.left) / bounds.width * options.size[0];
+    const centerY = (corner.y - bounds.top) / bounds.height * options.size[1];
+    const radiusPx = 1.4 / bounds.width * options.size[0];
+    let changed = 0;
+    for (let y = Math.max(0, Math.floor(centerY - radiusPx)); y <= Math.min(options.size[1] - 1, Math.ceil(centerY + radiusPx)); y++) {
+      for (let x = Math.max(0, Math.floor(centerX - radiusPx)); x <= Math.min(options.size[0] - 1, Math.ceil(centerX + radiusPx)); x++) {
+        const offset = (y * options.size[0] + x) * 4;
+        if (channelDelta(rendered.pixels, baseline.pixels, offset) > 4) changed++;
+      }
+    }
+    return changed;
+  };
+  const [first, topRight, bottomRight, bottomLeft] = vertices;
+  assert.ok(changedNear(first!) > 30, `first vertex should anchor a web (${changedNear(first!)} changed pixels)`);
+  assert.equal(changedNear(topRight!), 0, "second vertex should stay clear");
+  assert.equal(changedNear(bottomRight!), 0, "third vertex should stay clear");
+  assert.equal(changedNear(bottomLeft!), 0, "fourth vertex should stay clear");
 });
 
 test("spider webs updates live parameters and fades resources in and out", { timeout: 60_000 }, async () => {
