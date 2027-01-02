@@ -847,6 +847,19 @@ test("MCP effect inputs accept every canonical effect kind and common aliases", 
     ["fire-wall", "wall-of-fire"],
     ["firefly", "fireflies"],
     ["fire-flies", "fireflies"],
+    ["snow", "rain"],
+    ["snowfall", "rain"],
+    ["snow-fall", "rain"],
+    ["blizzard", "rain"],
+    ["sleet", "rain"],
+    ["freezing-rain", "rain"],
+    ["hail", "rain"],
+    ["hailstorm", "rain"],
+    ["drizzle", "rain"],
+    ["downpour", "rain"],
+    ["storm", "rain"],
+    ["rainfall", "rain"],
+    ["precipitation", "rain"],
   ];
   for (const [kind, canonical] of aliases) {
     const added = await addCloudSceneEffect({
@@ -860,6 +873,19 @@ test("MCP effect inputs accept every canonical effect kind and common aliases", 
       assert.equal(added.effect.crust, 0.58);
       assert.equal(added.effect.minTemperature, 400);
       assert.equal(added.effect.maxTemperature, 6000);
+    }
+    if (added.effect.kind === "rain" && kind === "snow") {
+      assert.equal(added.effect.name, "Snow");
+      assert.deepEqual(added.effect.color, { r: 235, g: 243, b: 255 });
+      assert.equal(added.effect.opacity, 0.84);
+      assert.equal(added.effect.density, 1.7);
+      assert.equal(added.effect.speed, 1.4);
+      assert.equal(added.effect.dropSize, 0.8);
+    }
+    if (added.effect.kind === "rain" && kind === "hail") {
+      assert.equal(added.effect.name, "Hail");
+      assert.equal(added.effect.speed, 15);
+      assert.equal(added.effect.dropSize, 0.55);
     }
   }
 

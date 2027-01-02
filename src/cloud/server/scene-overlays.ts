@@ -55,6 +55,9 @@ export const EFFECT_KIND_ALIASES = [
   "vines", "creeping_vines", "creepingVines", "creeping-vine",
   "wall_of_fire", "wallOfFire", "fire-wall", "firewall",
   "firefly", "fire-flies", "fireFlies",
+  "snow", "snowfall", "snow-fall", "blizzard",
+  "sleet", "freezing-rain", "hail", "hailstorm",
+  "drizzle", "downpour", "storm", "rainfall", "precipitation",
 ] as const;
 export const EFFECT_KIND_INPUTS = [...EFFECT_KINDS, ...EFFECT_KIND_ALIASES] as const;
 export type EffectKindAlias = (typeof EFFECT_KIND_ALIASES)[number];
@@ -196,6 +199,40 @@ const EFFECT_DEFAULTS: Readonly<Record<EffectKind, {
   portal: { name: "Portal", color: { r: 112, g: 62, b: 255 }, opacity: 0.92, swirl: 0.7, rim: 0.55, speed: 0.35, turbulence: 0.6 },
   "wall-of-fire": { name: "Wall of Fire", color: { r: 255, g: 91, b: 24 }, opacity: 0.9, width: 1.2, intensity: 0.86, speed: 1.3, turbulence: 0.78 },
 };
+
+const PRECIPITATION_PRESETS: Readonly<Record<string, Partial<{
+  readonly name: string;
+  readonly color: V1EffectColor;
+  readonly opacity: number;
+  readonly density: number;
+  readonly speed: number;
+  readonly dropSize: number;
+}>>> = {
+  snow: { name: "Snow", color: { r: 235, g: 243, b: 255 }, opacity: 0.84, density: 1.7, speed: 1.4, dropSize: 0.8 },
+  "snow-fall": { name: "Snow", color: { r: 235, g: 243, b: 255 }, opacity: 0.84, density: 1.7, speed: 1.4, dropSize: 0.8 },
+  blizzard: { name: "Blizzard", color: { r: 226, g: 238, b: 255 }, opacity: 0.9, density: 5.5, speed: 3.2, dropSize: 0.7 },
+  sleet: { name: "Sleet", color: { r: 198, g: 220, b: 236 }, opacity: 0.66, density: 2.6, speed: 3.8, dropSize: 0.4 },
+  "freezing-rain": { name: "Freezing Rain", color: { r: 190, g: 225, b: 245 }, opacity: 0.58, density: 2.8, speed: 5.5, dropSize: 0.32 },
+  hail: { name: "Hail", color: { r: 224, g: 240, b: 255 }, opacity: 0.9, density: 1.2, speed: 15, dropSize: 0.55 },
+  hailstorm: { name: "Hailstorm", color: { r: 214, g: 235, b: 255 }, opacity: 0.92, density: 3.5, speed: 18, dropSize: 0.55 },
+  drizzle: { name: "Drizzle", color: { r: 166, g: 211, b: 255 }, opacity: 0.24, density: 1.2, speed: 4.5, dropSize: 0.16 },
+  downpour: { name: "Downpour", color: { r: 150, g: 190, b: 230 }, opacity: 0.42, density: 7, speed: 18, dropSize: 0.38 },
+  storm: { name: "Storm", color: { r: 150, g: 180, b: 215 }, opacity: 0.46, density: 8, speed: 20, dropSize: 0.4 },
+};
+
+function precipitationAliasDefaults(value: unknown): Partial<{
+  readonly name: string;
+  readonly color: V1EffectColor;
+  readonly opacity: number;
+  readonly density: number;
+  readonly speed: number;
+  readonly dropSize: number;
+}> | undefined {
+  const key = normalizedEffectKindKey(value);
+  if (!key || key === "rain" || key === "rainfall" || key === "precipitation") return undefined;
+  if (key === "snowfall") return PRECIPITATION_PRESETS.snow;
+  return PRECIPITATION_PRESETS[key];
+}
 
 export async function addCloudSceneFogPolygon(input: {
   readonly store: CloudBlobStore;
@@ -2138,7 +2175,8 @@ function normalizeNewEffect(input: EffectInput): V1Effect {
   const kind = normalizeEffectKind(input.kind);
   if (!kind) throw new Error(`Unsupported effect kind '${String(input.kind)}'`);
   validateEffectParamKeys(input, kind);
-  const defaults = EFFECT_DEFAULTS[kind];
+  const aliasDefaults = kind === "rain" ? precipitationAliasDefaults(input.kind) : undefined;
+  const defaults = aliasDefaults ? { ...EFFECT_DEFAULTS[kind], ...aliasDefaults } : EFFECT_DEFAULTS[kind];
   const id = randomUUID();
   const name = normalizeName(input.name ?? defaults.name, "Effect");
   const seed = input.seed !== undefined ? validateSeed(input.seed) : randomBytes(4).readUInt32BE(0);
@@ -2500,16 +2538,35 @@ function effectIdOf(effect: V1Effect): string | null {
   return (effect.rain ?? effect.embers ?? effect.fireflies ?? effect.cloud ?? effect.acidPool ?? effect.lavaPool ?? effect.iceField ?? effect.creepingVines ?? effect.underwaterCaustics ?? effect.vortex ?? effect.portal ?? effect.wallOfFire)?.id ?? null;
 }
 
-export function normalizeEffectKind(value: unknown): EffectKind | null {
+function normalizedEffectKindKey(value: unknown): string | null {
   if (typeof value !== "string") return null;
-  const normalized = value.trim()
+  return value.trim()
     .replace(/([a-z0-9])([A-Z])/g, "$1-$2")
     .toLowerCase()
     .replace(/[_\s]+/g, "-")
     .replace(/-+/g, "-")
     .replace(/^-|-$/g, "");
+}
+
+export function normalizeEffectKind(value: unknown): EffectKind | null {
+  const normalized = normalizedEffectKindKey(value);
+  if (!normalized) return null;
   if (isEffectKind(normalized)) return normalized;
   switch (normalized) {
+    case "snow":
+    case "snowfall":
+    case "snow-fall":
+    case "blizzard":
+    case "sleet":
+    case "freezing-rain":
+    case "hail":
+    case "hailstorm":
+    case "drizzle":
+    case "downpour":
+    case "storm":
+    case "rainfall":
+    case "precipitation":
+      return "rain";
     case "lava":
     case "lava-lake":
     case "magma":
