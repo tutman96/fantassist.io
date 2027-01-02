@@ -11,8 +11,10 @@ import type { V1Repositories } from "@/persistence/v1/repositories";
 import { applyAssetVisibilityMetadata, hydrateAssetDisplayNames, patchV1SceneTransforms, projectV1Scene } from "@/persistence/v1/scene-adapter";
 import { campaignExportFilename, prepareV1CampaignExport, sceneExportFilename } from "@/persistence/v1/campaign-export";
 import { createBlankV1SceneRecord, prepareV1SceneExport, prepareV1SceneImport } from "@/persistence/v1/scene-lifecycle";
+import { decodeV1Scene, encodeV1Scene } from "@/persistence/v1/scene-codec";
 import { SceneConflictError } from "@/persistence/v1/types";
 import type { V1Campaign, V1SceneRecord } from "@/persistence/v1/types";
+import type { ImageAsset } from "@/engine/scene-document";
 import { createBrowserMediaLoader } from "@/renderer/browser-image-loader";
 import type { MediaAssetLoader } from "@/renderer/image-texture";
 import { downloadBlob } from "./download-blob";
@@ -23,6 +25,23 @@ export interface SceneCatalogItem {
   readonly name: string;
   readonly version: number;
   readonly prototype: boolean;
+}
+
+export interface CampaignAssetItem {
+  readonly id: string;
+  readonly name: string;
+  readonly type: "image" | "video";
+  readonly intrinsicSize: { readonly width: number; readonly height: number };
+}
+
+interface AssetClipboardItem {
+  readonly mediaId: string;
+  readonly name: string;
+  readonly type: "image" | "video";
+  readonly intrinsicSize: { readonly width: number; readonly height: number };
+  readonly transform: ImageAsset["transform"];
+  readonly calibration?: ImageAsset["calibration"];
+  readonly volume?: number;
 }
 
 export type ScenePersistenceStatus = "loading" | "prototype" | "saved" | "saving" | "conflict" | "error";
@@ -48,6 +67,7 @@ interface EditorSceneContextValue {
   renameCampaign(id: string, name: string): Promise<void>;
   deleteCampaign(id: string): Promise<string | null>;
   createScene(name: string): Promise<string>;
+  duplicateScene(key: string): Promise<string>;
   renameScene(key: string, name: string): Promise<void>;
   deleteScene(key: string): Promise<void>;
   importScene(file: File): Promise<string>;
@@ -59,6 +79,13 @@ interface EditorSceneContextValue {
   createFogLayer(): void;
   createEffectsLayer(): string;
   uploadAssets(files: readonly File[], placement: { readonly centerGrid: GridPoint; readonly heightGrid: number; readonly layerId: string }): Promise<void>;
+  replaceAssetMedia(assetId: string, file: File): Promise<void>;
+  duplicateAsset(assetId: string): Promise<void>;
+  copyAsset(assetId: string): void;
+  pasteAsset(): Promise<void>;
+  clipboardAsset: AssetClipboardItem | null;
+  listCampaignAssets(): Promise<readonly CampaignAssetItem[]>;
+  insertCampaignAsset(assetId: string, placement: { readonly centerGrid: GridPoint; readonly heightGrid: number; readonly layerId: string }): Promise<void>;
 }
 
 const EditorSceneContext = createContext<EditorSceneContextValue | null>(null);
@@ -78,6 +105,7 @@ export function EditorSceneProvider({ children }: { readonly children: React.Rea
   const [mutationSeq, setMutationSeq] = useState(0);
   const [status, setStatus] = useState<ScenePersistenceStatus>("loading");
   const [error, setError] = useState<string | null>(null);
+  const [clipboardAsset, setClipboardAsset] = useState<AssetClipboardItem | null>(null);
   const activeRecord = useRef<V1SceneRecord | null>(null);
   const savedEngineRevision = useRef(0);
   const generation = useRef(0);
@@ -115,7 +143,19 @@ export function EditorSceneProvider({ children }: { readonly children: React.Rea
     if (!current) return "unchanged";
     const ownGeneration = generation.current;
     const latest = await repositories.loadScene(current.key);
-    if (!latest || latest.scene.version <= current.scene.version) return "unchanged";
+    if (!latest) {
+      if (generation.current !== ownGeneration) return "unchanged";
+      const deletedKey = current.key;
+      clearActiveScene();
+      setScenes((currentScenes) => currentScenes.filter((scene) => scene.key !== deletedKey));
+      if (displayedSceneKey === deletedKey) {
+        await repositories.putSetting("displayed_scene", null);
+        setDisplayedSceneKey("");
+      }
+      setError("This scene was deleted from the cloud.");
+      return "reloaded";
+    }
+    if (latest.scene.version <= current.scene.version) return "unchanged";
     if (generation.current !== ownGeneration) return "unchanged";
     if (engine.getSnapshot().revision > savedEngineRevision.current) {
       setStatus("conflict");
@@ -230,6 +270,24 @@ export function EditorSceneProvider({ children }: { readonly children: React.Rea
     await activateCreatedScene(record);
     return record.key;
   };
+  const duplicateScene = async (key: string) => {
+    await saveQueue.current;
+    const record = await repositories.loadScene(key);
+    if (!record) throw new Error("Scene no longer exists");
+    const existing = await repositories.listScenes(record.campaignId);
+    const name = uniqueSceneName(`${record.scene.name} Copy`, existing.map((candidate) => candidate.scene.name));
+    const newKey = `${record.campaignId}/${crypto.randomUUID()}`;
+    const clone = decodeV1Scene(encodeV1Scene(record.scene));
+    const scene = { ...clone, id: newKey, name, version: 0 };
+    const metadata = await repositories.getSceneMetadata(key);
+    const duplicate: V1SceneRecord = { key: newKey, campaignId: record.campaignId, scene };
+    await repositories.createScene(duplicate);
+    if (metadata) await repositories.putSceneMetadata(newKey, metadata);
+    markMutated();
+    await activateCreatedScene(duplicate);
+    return newKey;
+  };
+
   const renameScene = async (key: string, name: string) => {
     const trimmed = validName(name, "Scene");
     if (key === activeSceneKey && activeRecord.current?.key === key) {
@@ -384,6 +442,185 @@ export function EditorSceneProvider({ children }: { readonly children: React.Rea
       }
     }
   };
+  const replaceAssetMedia = async (assetId: string, file: File) => {
+    if (status === "conflict") throw new Error("Resolve the scene conflict before replacing media");
+    const existingRecord = activeRecord.current;
+    if (!existingRecord) throw new Error("Create a scene before replacing media");
+    const asset = engine.getSnapshot().scene.assets.find((candidate) => candidate.id === assetId);
+    if (!asset) throw new Error("Select an asset to replace its media");
+    const kind = file.type.startsWith("image/") ? "image" as const : file.type.startsWith("video/") ? "video" as const : null;
+    if (!kind) throw new Error(`Unsupported media type '${file.type || "unknown"}'. Choose an image or video file.`);
+    if (kind !== asset.type) {
+      throw new Error(`Choose a ${asset.type} file to replace this ${asset.type} asset`);
+    }
+    const dimensions = kind === "image" ? await readImageDimensions(file) : await readVideoDimensions(file);
+    const id = `${existingRecord.campaignId}/${crypto.randomUUID()}`;
+    await repositories.putAsset(id, file);
+    const replacement: ImageAsset = {
+      ...asset,
+      id,
+      mediaId: id,
+      name: asset.name,
+      intrinsicSize: dimensions,
+    };
+    const result = engine.dispatch({ type: "asset.replace", assetId, asset: replacement });
+    if (!result.ok) {
+      await repositories.removeAsset(id);
+      throw new Error(result.error);
+    }
+  };
+
+  const duplicateAsset = async (assetId: string) => {
+    if (status === "conflict") throw new Error("Resolve the scene conflict before duplicating assets");
+    const existingRecord = activeRecord.current;
+    if (!existingRecord) throw new Error("Create a scene before duplicating assets");
+    const asset = engine.getSnapshot().scene.assets.find((candidate) => candidate.id === assetId);
+    if (!asset) throw new Error("Select an asset to duplicate");
+    const file = await repositories.getAsset(asset.mediaId);
+    if (!file) throw new Error("The asset file is missing from browser storage");
+    const id = `${existingRecord.campaignId}/${crypto.randomUUID()}`;
+    await repositories.putAsset(id, file);
+    const duplicate: ImageAsset = {
+      ...asset,
+      id,
+      mediaId: id,
+      name: `${asset.name} Copy`,
+      transform: {
+        ...asset.transform,
+        x: asset.transform.x + 1,
+        y: asset.transform.y + 1,
+      },
+    };
+    const result = engine.dispatch({ type: "asset.insert", asset: duplicate });
+    if (!result.ok) {
+      await repositories.removeAsset(id);
+      throw new Error(result.error);
+    }
+  };
+
+  const copyAsset = (assetId: string) => {
+    const asset = engine.getSnapshot().scene.assets.find((candidate) => candidate.id === assetId);
+    if (!asset) return;
+    setClipboardAsset({
+      mediaId: asset.mediaId,
+      name: asset.name,
+      type: asset.type,
+      intrinsicSize: { ...asset.intrinsicSize },
+      transform: { ...asset.transform },
+      ...(asset.calibration ? { calibration: { ...asset.calibration } } : {}),
+      ...(asset.volume !== undefined ? { volume: asset.volume } : {}),
+    });
+  };
+
+  const assetLayerForInsert = (): { readonly id: string } | null => {
+    const snapshot = engine.getSnapshot();
+    const selectedAsset = snapshot.selectedAssetId
+      ? snapshot.scene.assets.find((asset) => asset.id === snapshot.selectedAssetId)
+      : undefined;
+    if (selectedAsset) return { id: selectedAsset.layerId };
+    const selectedLayer = snapshot.scene.layers.find((layer) => layer.id === snapshot.selectedLayerId && layer.type === "assets");
+    if (selectedLayer) return { id: selectedLayer.id };
+    const topAssetLayer = [...snapshot.scene.layers].reverse().find((layer) => layer.type === "assets");
+    return topAssetLayer ? { id: topAssetLayer.id } : null;
+  };
+
+  const pasteAsset = async () => {
+    if (!clipboardAsset) throw new Error("Copy an asset before pasting");
+    if (status === "conflict") throw new Error("Resolve the scene conflict before pasting assets");
+    const existingRecord = activeRecord.current;
+    if (!existingRecord) throw new Error("Create a scene before pasting assets");
+    const layer = assetLayerForInsert();
+    if (!layer) throw new Error("Add an asset layer before pasting assets");
+    const file = await repositories.getAsset(clipboardAsset.mediaId);
+    if (!file) throw new Error("The copied asset file is missing from browser storage");
+    const id = `${existingRecord.campaignId}/${crypto.randomUUID()}`;
+    await repositories.putAsset(id, file);
+    const pasted: ImageAsset = {
+      id,
+      layerId: layer.id,
+      mediaId: id,
+      name: `${clipboardAsset.name} Copy`,
+      type: clipboardAsset.type,
+      visible: true,
+      intrinsicSize: { ...clipboardAsset.intrinsicSize },
+      transform: {
+        ...clipboardAsset.transform,
+        x: clipboardAsset.transform.x + 1,
+        y: clipboardAsset.transform.y + 1,
+      },
+      ...(clipboardAsset.calibration ? { calibration: { ...clipboardAsset.calibration } } : {}),
+      ...(clipboardAsset.type === "video" && clipboardAsset.volume !== undefined ? { volume: clipboardAsset.volume } : {}),
+    };
+    const result = engine.dispatch({ type: "asset.insert", asset: pasted });
+    if (!result.ok) {
+      await repositories.removeAsset(id);
+      throw new Error(result.error);
+    }
+  };
+
+  const listCampaignAssets = async (): Promise<readonly CampaignAssetItem[]> => {
+    const campaignId = activeCampaignId;
+    if (!campaignId) return [];
+    const records = await repositories.listScenes(campaignId);
+    const items = new Map<string, CampaignAssetItem>();
+    for (const record of records) {
+      for (const layer of record.scene.layers) {
+        for (const asset of Object.values(layer.assetLayer?.assets ?? {})) {
+          if ((asset.type !== 0 && asset.type !== 1) || !asset.size || items.has(asset.id)) continue;
+          const file = await repositories.getAsset(asset.id);
+          const fallbackName = asset.id.split("/").at(-1) ?? "Asset";
+          items.set(asset.id, {
+            id: asset.id,
+            name: file?.name.replace(/\.[^.]+$/, "") || fallbackName,
+            type: asset.type === 1 ? "video" : "image",
+            intrinsicSize: { ...asset.size },
+          });
+        }
+      }
+    }
+    return [...items.values()].sort((a, b) => a.name.localeCompare(b.name));
+  };
+
+  const insertCampaignAsset = async (
+    assetId: string,
+    placement: { readonly centerGrid: GridPoint; readonly heightGrid: number; readonly layerId: string }
+  ) => {
+    if (status === "conflict") throw new Error("Resolve the scene conflict before adding assets");
+    const existingRecord = activeRecord.current;
+    if (!existingRecord) throw new Error("Create a scene before adding assets");
+    if (engine.getSnapshot().scene.assets.some((asset) => asset.id === assetId)) {
+      throw new Error("This asset is already in the current scene");
+    }
+    const layer = engine.getSnapshot().scene.layers.find((candidate) => candidate.id === placement.layerId && candidate.type === "assets");
+    if (!layer) throw new Error("This scene does not have that asset layer");
+    const items = await listCampaignAssets();
+    const item = items.find((candidate) => candidate.id === assetId);
+    if (!item) throw new Error("This campaign asset is no longer available");
+    const file = await repositories.getAsset(assetId);
+    if (!file) throw new Error("This campaign asset file is missing from browser storage");
+    const height = Math.max(0.25, placement.heightGrid);
+    const width = height * item.intrinsicSize.width / item.intrinsicSize.height;
+    const asset: ImageAsset = {
+      id: item.id,
+      layerId: layer.id,
+      mediaId: item.id,
+      name: item.name,
+      type: item.type,
+      visible: true,
+      intrinsicSize: { ...item.intrinsicSize },
+      ...(item.type === "video" ? { volume: 1 } : {}),
+      transform: {
+        x: placement.centerGrid.x - width / 2,
+        y: placement.centerGrid.y - height / 2,
+        rotation: 0,
+        width,
+        height,
+      },
+    };
+    const result = engine.dispatch({ type: "asset.insert", asset });
+    if (!result.ok) throw new Error(result.error);
+  };
+
   const createAssetLayer = () => {
     if (!activeRecord.current) throw new Error("Add an asset to create a persisted scene first");
     if (status === "conflict") throw new Error("Resolve the scene conflict before adding a layer");
@@ -535,6 +772,7 @@ export function EditorSceneProvider({ children }: { readonly children: React.Rea
       renameCampaign,
       deleteCampaign,
       createScene,
+      duplicateScene,
       renameScene,
       deleteScene,
       importScene,
@@ -546,6 +784,13 @@ export function EditorSceneProvider({ children }: { readonly children: React.Rea
       createFogLayer,
       createEffectsLayer,
       uploadAssets,
+      replaceAssetMedia,
+      duplicateAsset,
+      copyAsset,
+      pasteAsset,
+      clipboardAsset,
+      listCampaignAssets,
+      insertCampaignAsset,
     }}>
       {children}
     </EditorSceneContext>
@@ -570,6 +815,15 @@ async function removeUnreferencedAssets(
 ): Promise<void> {
   const retained = assetIds(remaining);
   await Promise.all([...assetIds(removed)].filter((id) => !retained.has(id)).map((id) => repositories.removeAsset(id)));
+}
+
+function uniqueSceneName(base: string, existing: readonly string[]): string {
+  const names = new Set(existing);
+  if (!names.has(base)) return base;
+  for (let suffix = 2; ; suffix += 1) {
+    const candidate = `${base} ${suffix}`;
+    if (!names.has(candidate)) return candidate;
+  }
 }
 
 function catalogItem(record: V1SceneRecord): SceneCatalogItem {

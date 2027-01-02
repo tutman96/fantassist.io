@@ -67,6 +67,7 @@ export interface CloudSceneState {
   readonly table: {
     readonly offset: { readonly x: number; readonly y: number };
     readonly scale: number;
+    readonly rotation: number;
     readonly displayGrid: boolean;
     readonly gridUnitFeet: 5;
     readonly bounds: {
@@ -358,6 +359,7 @@ export function buildCloudSceneState(
     table: {
       offset: { x: table?.offset?.x ?? 0, y: table?.offset?.y ?? 0 },
       scale: table?.scale ?? 1,
+      rotation: table?.rotation ?? 0,
       displayGrid: table?.displayGrid ?? false,
       gridUnitFeet: 5,
       bounds: {
@@ -610,6 +612,84 @@ export async function createCloudScene(input: {
     throw error;
   }
   return getCloudSceneState(store, userId, record.key);
+}
+
+export async function duplicateCloudScene(input: {
+  readonly store: CloudBlobStore;
+  readonly userId: string;
+  readonly sceneKey: string;
+  readonly name?: string;
+}): Promise<CloudSceneState> {
+  const { store, userId, sceneKey } = input;
+  const { manifest, sceneEntry, scene } = await loadCloudScene(store, userId, sceneKey);
+  const campaignId = manifest.campaign.id;
+  const sceneId = randomUUID();
+  const newKey = `${campaignId}/${sceneId}`;
+  const requestedName = input.name !== undefined
+    ? normalizeName(input.name, "Scene")
+    : uniqueSceneName(`${scene.name} Copy`, manifest.scenes.map((entry) => entry.name));
+  const clone = decodeV1Scene(encodeV1Scene(scene));
+  const nextScene: V1Scene = {
+    ...clone,
+    id: newKey,
+    name: requestedName,
+    version: 0,
+  };
+  const bytes = encodeV1Scene(nextScene);
+  await putUserCloudScene(store, userId, campaignId, newKey, bytes);
+  const sceneEntryNew: CloudSceneEntry = {
+    key: newKey,
+    name: requestedName,
+    version: 0,
+    size: bytes.byteLength,
+    ...(sceneEntry.assetVisibility ? { assetVisibility: sceneEntry.assetVisibility } : {}),
+  };
+  try {
+    await saveUserCloudCampaignManifest(store, userId, campaignId, {
+      ...manifest,
+      updatedAt: new Date().toISOString(),
+      scenes: [...manifest.scenes, sceneEntryNew],
+    }, { expectedUpdatedAt: manifest.updatedAt });
+  } catch (error) {
+    await store.delete([campaignScenePath(userId, campaignId, sceneId)]).catch(() => undefined);
+    throw error;
+  }
+  return getCloudSceneState(store, userId, newKey);
+}
+
+export async function deleteCloudScene(input: {
+  readonly store: CloudBlobStore;
+  readonly userId: string;
+  readonly sceneKey: string;
+}): Promise<{
+  readonly deleted: true;
+  readonly sceneKey: string;
+  readonly campaignId: string;
+  readonly sceneName: string;
+}> {
+  const { store, userId, sceneKey } = input;
+  const { manifest, sceneEntry } = await loadCloudScene(store, userId, sceneKey);
+  const campaignId = manifest.campaign.id;
+  await saveUserCloudCampaignManifest(store, userId, campaignId, {
+    ...manifest,
+    updatedAt: new Date().toISOString(),
+    scenes: manifest.scenes.filter((entry) => entry.key !== sceneKey),
+  }, { expectedUpdatedAt: manifest.updatedAt });
+  return {
+    deleted: true,
+    sceneKey,
+    campaignId,
+    sceneName: sceneEntry.name,
+  };
+}
+
+function uniqueSceneName(base: string, existing: readonly string[]): string {
+  const names = new Set(existing);
+  if (!names.has(base)) return base;
+  for (let suffix = 2; ; suffix += 1) {
+    const candidate = `${base} ${suffix}`;
+    if (!names.has(candidate)) return candidate;
+  }
 }
 
 export async function addCloudSceneAsset(input: {

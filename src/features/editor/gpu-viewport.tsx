@@ -1,10 +1,12 @@
 "use client";
 
-import { useEffect, useRef, useState, useSyncExternalStore } from "react";
+import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from "react";
 
 import { createSceneEngine } from "@/engine/scene-engine";
 import type { SceneEngine } from "@/engine/scene-engine";
 import { createTableSession } from "@/engine/table-session";
+import { AssetContextMenu } from "@/features/editor/asset-context-menu";
+import type { AssetContextMenuRequest } from "@/features/editor/asset-context-menu";
 import { EditorToolbar } from "@/features/editor/editor-toolbar";
 import type { EditorTool, EffectTool } from "@/features/editor/editor-tool";
 import { ensureEffectsLayer, ensureFogLayer } from "@/features/editor/editor-tool";
@@ -34,6 +36,7 @@ export function GpuViewport({ profile, engine: providedEngine, mediaLoader: prov
   const [tool, setTool] = useState<EditorTool>("assets");
   const [effectTool, setEffectTool] = useState<EffectTool>("rain");
   const [effectsLayerId, setEffectsLayerId] = useState<string | null>(null);
+  const [assetMenu, setAssetMenu] = useState<AssetContextMenuRequest | null>(null);
   const session = sharedSession ?? ownedSession;
   const [ownedEngine] = useState(createSceneEngine);
   const [ownedMediaLoader] = useState(() => {
@@ -62,11 +65,17 @@ export function GpuViewport({ profile, engine: providedEngine, mediaLoader: prov
     tableSnapshot,
     tableEditing: tool === "table",
   });
+  const closeAssetMenu = useCallback(() => setAssetMenu(null), []);
+  const openAssetContextMenu = (request: AssetContextMenuRequest) => {
+    if (!request.assetId && !editorScene?.clipboardAsset) return;
+    setAssetMenu(request);
+  };
   const { cursor, ...canvasEvents } = useEditorInteractions({
     assetRotation: asset?.transform.rotation ?? 0,
     canvasRef,
     engine,
     effectTool,
+    onAssetContextMenu: openAssetContextMenu,
     onToolChange: setTool,
     profile,
     effectsLayerId,
@@ -130,6 +139,15 @@ export function GpuViewport({ profile, engine: providedEngine, mediaLoader: prov
             tableSnapshot={tableSnapshot}
             tool={tool}
           />
+          {assetMenu ? (
+            <AssetContextMenu
+              key={`${assetMenu.x}:${assetMenu.y}:${assetMenu.assetId ?? "canvas"}`}
+              menu={assetMenu}
+              engine={engine}
+              sceneSnapshot={sceneSnapshot}
+              onClose={closeAssetMenu}
+            />
+          ) : null}
            <EditorGestureHints effectTool={effectTool} tool={tool} />
           {status === "ready" ? (
             <CameraStatus sceneSnapshot={sceneSnapshot} tableSnapshot={tableSnapshot} />

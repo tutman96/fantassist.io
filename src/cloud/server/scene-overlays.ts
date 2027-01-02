@@ -20,6 +20,7 @@ import type {
   V1Vector,
 } from "../../persistence/v1/types";
 import { isOpenableObstruction, markerPaletteColor } from "../../engine/scene-document";
+import { MAX_TABLE_SCALE, MIN_TABLE_SCALE } from "../../engine/table-camera";
 import type { ObstructionKind, SceneEnvironment } from "../../engine/scene-document";
 import { getUserCloudCampaignManifest, saveUserCloudCampaignManifest } from "./campaigns";
 import { persistSceneEnvironment, projectSceneEnvironment } from "../../persistence/v1/scene-environment";
@@ -823,6 +824,128 @@ export async function updateCloudSceneEnvironment(input: {
   };
 }
 
+export async function updateCloudSceneConfig(input: {
+  readonly store: CloudBlobStore;
+  readonly userId: string;
+  readonly sceneKey: string;
+  readonly name?: string;
+  readonly displayGrid?: boolean;
+  readonly gridOffset?: GridPointInput;
+  readonly gridScale?: number;
+}): Promise<{
+  readonly scene: CloudSceneState;
+  readonly name: string;
+  readonly table: CloudSceneState["table"];
+}> {
+  if (
+    input.name === undefined &&
+    input.displayGrid === undefined &&
+    input.gridOffset === undefined &&
+    input.gridScale === undefined
+  ) {
+    throw new Error("Provide at least one of name, displayGrid, gridOffset, or gridScale");
+  }
+  if (input.displayGrid !== undefined && typeof input.displayGrid !== "boolean") {
+    throw new Error("displayGrid must be a boolean");
+  }
+  if (
+    input.gridScale !== undefined &&
+    (!Number.isFinite(input.gridScale) || input.gridScale < MIN_TABLE_SCALE || input.gridScale > MAX_TABLE_SCALE)
+  ) {
+    throw new Error(`gridScale must be between ${MIN_TABLE_SCALE} and ${MAX_TABLE_SCALE}`);
+  }
+  const { manifest, sceneEntry, scene } = await loadCloudScene(input.store, input.userId, input.sceneKey);
+  const currentTable = scene.table;
+  const name = input.name !== undefined ? normalizeName(input.name, "Scene") : scene.name;
+  const offset = input.gridOffset !== undefined
+    ? normalizePoint(input.gridOffset, "gridOffset")
+    : currentTable?.offset ? copyVector(currentTable.offset) : { x: 0, y: 0 };
+  const table = {
+    displayGrid: input.displayGrid ?? currentTable?.displayGrid ?? false,
+    offset,
+    rotation: currentTable?.rotation ?? 0,
+    scale: input.gridScale ?? currentTable?.scale ?? 1,
+  };
+  const nextScene: V1Scene = {
+    ...scene,
+    name,
+    version: scene.version + 1,
+    table,
+  };
+  await persistCloudSceneMutation(input.store, input.userId, manifest, nextScene, sceneEntry.assetVisibility, []);
+  const state = await getCloudSceneState(input.store, input.userId, input.sceneKey);
+  return { scene: state, name: state.sceneName, table: state.table };
+}
+
+export async function addCloudSceneLayer(input: {
+  readonly store: CloudBlobStore;
+  readonly userId: string;
+  readonly sceneKey: string;
+  readonly type: "assets" | "fog" | "effects" | "markers";
+  readonly name?: string;
+  readonly visible?: boolean;
+  readonly position?: "top" | "bottom" | "above" | "below";
+  readonly relativeLayerId?: string;
+}): Promise<{
+  readonly scene: CloudSceneState;
+  readonly layerId: string;
+  readonly layerIndex: number;
+  readonly visualOrder: readonly string[];
+}> {
+  const layerType = input.type;
+  if (!["assets", "fog", "effects", "markers"].includes(layerType)) {
+    throw new Error("Layer type must be assets, fog, effects, or markers");
+  }
+  if (input.visible !== undefined && typeof input.visible !== "boolean") {
+    throw new Error("visible must be a boolean");
+  }
+  const position = input.position ?? "top";
+  if (!["top", "bottom", "above", "below"].includes(position)) {
+    throw new Error("Layer position must be top, bottom, above, or below");
+  }
+  if ((position === "above" || position === "below") && !input.relativeLayerId) {
+    throw new Error(`relativeLayerId is required when position is '${position}'`);
+  }
+  const { manifest, sceneEntry, scene } = await loadCloudScene(input.store, input.userId, input.sceneKey);
+  const counts: Record<string, number> = { assets: 0, fog: 0, effects: 0, markers: 0 };
+  for (const layer of scene.layers) {
+    if (layer.assetLayer) counts.assets += 1;
+    else if (layer.fogLayer) counts.fog += 1;
+    else if (layer.effectsLayer) counts.effects += 1;
+    else if (layer.markerLayer) counts.markers += 1;
+  }
+  const baseName = layerType === "assets" ? "Assets" : layerType === "fog" ? "Fog" : layerType === "effects" ? "Effects" : "Players";
+  const name = input.name !== undefined ? normalizeName(input.name, "Layer") : `${baseName} ${counts[layerType] + 1}`;
+  const visible = input.visible ?? true;
+  const layerId = randomUUID();
+  const layer: V1Layer = layerType === "assets"
+    ? { assetLayer: { id: layerId, name, visible, type: 0, assets: {} } }
+    : layerType === "fog"
+      ? { fogLayer: { id: layerId, name, visible, type: 1, lightSources: [], obstructionPolygons: [], fogPolygons: [], fogClearPolygons: [] } }
+      : layerType === "effects"
+        ? { effectsLayer: { id: layerId, name, visible, type: 3, effects: [] } }
+        : { markerLayer: { id: layerId, name, visible, type: 4, markers: [] } };
+  let insertIndex: number;
+  if (position === "bottom") {
+    insertIndex = 0;
+  } else if (position === "top") {
+    insertIndex = scene.layers.length;
+  } else {
+    const relativeIndex = scene.layers.findIndex((candidate) => layerIdOf(candidate) === input.relativeLayerId);
+    if (relativeIndex < 0) throw new Error(`Unknown layer '${input.relativeLayerId}'`);
+    insertIndex = position === "above" ? relativeIndex + 1 : relativeIndex;
+  }
+  const layers = [...scene.layers.slice(0, insertIndex), layer, ...scene.layers.slice(insertIndex)];
+  const nextScene: V1Scene = { ...scene, version: scene.version + 1, layers };
+  await persistCloudSceneMutation(input.store, input.userId, manifest, nextScene, sceneEntry.assetVisibility, []);
+  return {
+    scene: await getCloudSceneState(input.store, input.userId, input.sceneKey),
+    layerId,
+    layerIndex: insertIndex,
+    visualOrder: layers.map(layerIdOf).reverse(),
+  };
+}
+
 export async function updateCloudSceneLivePlay(input: {
   readonly store: CloudBlobStore;
   readonly userId: string;
@@ -1331,6 +1454,21 @@ export type SceneBatchOperation =
       readonly active?: boolean;
       readonly visionRadius?: number;
       readonly resetExplored?: boolean;
+    }
+  | {
+      readonly op: "update_scene_config";
+      readonly name?: string;
+      readonly displayGrid?: boolean;
+      readonly gridOffset?: GridPointInput;
+      readonly gridScale?: number;
+    }
+  | {
+      readonly op: "add_layer";
+      readonly type: "assets" | "fog" | "effects" | "markers";
+      readonly name?: string;
+      readonly visible?: boolean;
+      readonly position?: "top" | "bottom" | "above" | "below";
+      readonly relativeLayerId?: string;
     };
 
 export class SceneOperationError extends Error {
@@ -1711,6 +1849,23 @@ async function applyBatchOperation(input: {
         active: operation.active,
         visionRadius: operation.visionRadius,
         resetExplored: operation.resetExplored,
+      }));
+    case "update_scene_config":
+      return reducerResult(await updateCloudSceneConfig({
+        ...base,
+        name: operation.name,
+        displayGrid: operation.displayGrid,
+        gridOffset: operation.gridOffset,
+        gridScale: operation.gridScale,
+      }));
+    case "add_layer":
+      return reducerResult(await addCloudSceneLayer({
+        ...base,
+        type: operation.type,
+        name: operation.name,
+        visible: operation.visible,
+        position: operation.position,
+        relativeLayerId: operation.relativeLayerId,
       }));
   }
 }

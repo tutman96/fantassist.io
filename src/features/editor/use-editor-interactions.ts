@@ -6,13 +6,15 @@ import { editorCssToGrid } from "@/engine/table-camera";
 import type { GridPoint } from "@/engine/table-camera";
 import type { AssetHandle, PreviewToken, ResizeHandle, SceneEngine, TableResizeHandle } from "@/engine/scene-engine";
 import type { FogPolygonCollection } from "@/engine/scene-engine";
-import { snapPointToGrid } from "@/engine/scene-engine";
+import { pickImageAsset, snapPointToGrid } from "@/engine/scene-engine";
 import type { SceneDocument, SceneLight, SceneMarker } from "@/engine/scene-document";
 import type { TableSession } from "@/engine/table-session";
 import type { EditorTool, EffectTool } from "@/features/editor/editor-tool";
 import { ensureEffectsLayer, ensureFogLayer } from "@/features/editor/editor-tool";
 import { createDefaultEffect, editorEffectDefinition } from "@/features/editor/effect-definitions";
 import type { RenderProfile } from "@/renderer/scene-renderer";
+import type { AssetContextMenuRequest } from "@/features/editor/asset-context-menu";
+import { useEditorScene } from "@/features/scenes/editor-scene-context";
 
 type PointerDrag =
   | { readonly kind: "camera"; readonly x: number; readonly y: number; readonly pointerId: number }
@@ -40,6 +42,7 @@ export function useEditorInteractions({
   canvasRef,
   engine,
   effectTool,
+  onAssetContextMenu,
   onToolChange,
   profile,
   effectsLayerId,
@@ -50,6 +53,7 @@ export function useEditorInteractions({
   readonly canvasRef: React.RefObject<HTMLCanvasElement | null>;
   readonly engine: SceneEngine;
   readonly effectTool: EffectTool;
+  readonly onAssetContextMenu?: (request: AssetContextMenuRequest) => void;
   readonly onToolChange: (tool: EditorTool) => void;
   readonly profile: RenderProfile;
   readonly effectsLayerId?: string | null;
@@ -67,6 +71,11 @@ export function useEditorInteractions({
   const touchPoints = useRef(new Map<number, GridPoint>());
   const touchGesture = useRef<TouchGesture | null>(null);
   const multiTouchActive = useRef(false);
+  const editorScene = useEditorScene();
+  const editorSceneRef = useRef(editorScene);
+  useEffect(() => {
+    editorSceneRef.current = editorScene;
+  }, [editorScene]);
 
   const beginLivePlayDrag = (event: React.PointerEvent<HTMLCanvasElement>) => {
     const snapshot = engine.getSnapshot();
@@ -143,6 +152,40 @@ export function useEditorInteractions({
           event.preventDefault();
           const result = engine.commitEffect(effectDraft.current);
           if (result.ok) effectDraft.current = null;
+        }
+      }
+      if (!interactive && (event.metaKey || event.ctrlKey) && !event.shiftKey && !event.altKey) {
+        const key = event.key.toLowerCase();
+        const snapshot = engine.getSnapshot();
+        if (key === "c" && snapshot.selectedAssetId) {
+          event.preventDefault();
+          editorSceneRef.current?.copyAsset(snapshot.selectedAssetId);
+        } else if (key === "v" && editorSceneRef.current?.clipboardAsset) {
+          event.preventDefault();
+          void editorSceneRef.current.pasteAsset().catch((cause: unknown) => console.error(cause));
+        } else if (key === "d" && snapshot.selectedAssetId) {
+          event.preventDefault();
+          void editorSceneRef.current?.duplicateAsset(snapshot.selectedAssetId).catch((cause: unknown) => console.error(cause));
+        }
+      }
+      if (!interactive && !event.metaKey && !event.ctrlKey && !event.altKey && !isTextInput(event.target)) {
+        const snapshot = engine.getSnapshot();
+        const asset = snapshot.selectedAssetId
+          ? snapshot.scene.assets.find((candidate) => candidate.id === snapshot.selectedAssetId)
+          : undefined;
+        const delta = event.key === "ArrowLeft" ? { x: -1, y: 0 }
+          : event.key === "ArrowRight" ? { x: 1, y: 0 }
+            : event.key === "ArrowUp" ? { x: 0, y: -1 }
+              : event.key === "ArrowDown" ? { x: 0, y: 1 }
+                : null;
+        if (asset && delta) {
+          event.preventDefault();
+          const step = event.shiftKey ? 1 : 0.25;
+          engine.dispatch({
+            type: "asset.transform",
+            assetId: asset.id,
+            transform: { ...asset.transform, x: asset.transform.x + delta.x * step, y: asset.transform.y + delta.y * step },
+          });
         }
       }
       if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === "z" && !interactive) {
@@ -233,6 +276,19 @@ export function useEditorInteractions({
         : cursorForHandle(hoveredHandle, assetRotation),
     onContextMenu(event: React.MouseEvent<HTMLCanvasElement>) {
       event.preventDefault();
+      if (profile !== "editor") return;
+      const snapshot = engine.getSnapshot();
+      if (snapshot.previewActive) return;
+      const point = pointerGrid(event, session);
+      const asset = pickImageAsset(snapshot.scene, point);
+      if (asset && snapshot.selectedAssetId !== asset.id) {
+        engine.dispatch({ type: "selection.set", assetId: asset.id });
+      }
+      onAssetContextMenu?.({
+        x: event.clientX,
+        y: event.clientY,
+        assetId: asset?.id ?? null,
+      });
     },
     onPointerLeave() {
       if (!drag.current) {
@@ -556,6 +612,10 @@ export function useEditorInteractions({
       }
     },
   };
+}
+
+function isTextInput(target: EventTarget | null): boolean {
+  return target instanceof HTMLElement && Boolean(target.closest("input, textarea, select, [contenteditable='true']"));
 }
 
 function pickMarker(

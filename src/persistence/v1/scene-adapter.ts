@@ -509,32 +509,30 @@ function synchronizeAssets(
   sourceAssets: Readonly<Record<string, import("./types").V1Asset>>,
   mediaAssets: ReadonlyMap<string, SceneDocument["assets"][number]>
 ) {
-  const entries = Object.entries(sourceAssets).flatMap(([key, asset]) => {
-    if (asset.type !== 0 && asset.type !== 1) return [[key, asset] as const];
-    const media = mediaAssets.get(asset.id);
-    if (!media) return [];
-    const source = asset.type === 1 ? withoutV1Fields(asset, ["volume", "calibration"]) : asset;
-    return [[key, {
-      ...source,
-      size: media.intrinsicSize,
-      transform: { ...media.transform },
-      ...(asset.type === 1
-        ? media.calibration ? { calibration: { ...media.calibration } } : {}
-        : { calibration: media.calibration ? { ...media.calibration } : undefined }),
-      ...(asset.type === 1 && media.volume !== undefined ? { volume: media.volume } : {}),
-    }] as const];
-  });
-  const existingIds = new Set(Object.values(sourceAssets).map((asset) => asset.id));
+  const sourceEntries = Object.entries(sourceAssets);
+  const sourceById = new Map(sourceEntries.map(([key, asset]) => [asset.id, { key, asset }]));
+  const entries = new Map<string, import("./types").V1Asset>();
   for (const media of mediaAssets.values()) {
-    if (media.layerId !== layerId || existingIds.has(media.id)) continue;
-    entries.push([media.id, {
+    if (media.layerId !== layerId) continue;
+    const sourceEntry = sourceById.get(media.id);
+    const key = sourceEntry?.key ?? media.id;
+    const source = sourceEntry?.asset;
+    const base = source ? withoutV1Fields(source, source.type === 1 ? ["volume", "calibration"] : ["calibration"]) : undefined;
+    entries.set(key, {
+      ...(base ?? {}),
       id: media.id,
       type: media.type === "video" ? 1 : 0,
       size: { ...media.intrinsicSize },
       transform: { ...media.transform },
       ...(media.calibration ? { calibration: { ...media.calibration } } : {}),
       ...(media.type === "video" && media.volume !== undefined ? { volume: media.volume } : {}),
-    }]);
+    });
+  }
+  for (const [key, asset] of sourceEntries) {
+    if (entries.has(key)) continue;
+    if (mediaAssets.has(asset.id)) continue;
+    if (asset.type === 0 || asset.type === 1) continue;
+    entries.set(key, asset);
   }
   return Object.fromEntries(entries);
 }
