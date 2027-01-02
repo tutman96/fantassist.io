@@ -13,6 +13,7 @@ import fogHandle from "./shaders/fog-handle.wgsl";
 import lightAccumulation from "./shaders/light-accumulation.wgsl";
 import lightGuide from "./shaders/light-guide.wgsl";
 import present from "./shaders/present.wgsl";
+import visionMask from "./shaders/vision-mask.wgsl";
 import radianceCascade from "./shaders/radiance-cascade.wgsl";
 import radianceResolve from "./shaders/radiance-resolve.wgsl";
 import rain from "./shaders/rain.wgsl";
@@ -41,6 +42,7 @@ export const browserSceneShaders = {
   },
   assets,
   composite,
+  visionMask,
   fogMask,
   fogComposite,
   fogFeather,

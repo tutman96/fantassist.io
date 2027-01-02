@@ -340,11 +340,17 @@ function fogKey(snapshot: SceneEngineSnapshot): string {
     snapshot.selectedFogPolygon?.polygonIndex ?? -1,
     ...snapshot.scene.layers.flatMap((layer) => layer.type === "fog" ? [
     layer.id,
+    layer.visible ? "1" : "0",
     ...layer.fogPolygons.flatMap((polygon) => [polygon.visibleOnTable ? "1" : "0", ...polygon.vertices.flatMap((vertex) => [vertex.x, vertex.y])]),
     "/",
     ...layer.fogClearPolygons.flatMap((polygon) => [polygon.visibleOnTable ? "1" : "0", ...polygon.vertices.flatMap((vertex) => [vertex.x, vertex.y])]),
     "/walls/",
-    ...layer.obstructionPolygons.flatMap((polygon) => [polygon.visibleOnTable ? "1" : "0", ...polygon.vertices.flatMap((vertex) => [vertex.x, vertex.y])]),
+    ...layer.obstructionPolygons.flatMap((polygon) => [
+      polygon.visibleOnTable ? "1" : "0",
+      polygon.kind ?? "wall",
+      polygon.open ? "1" : "0",
+      ...polygon.vertices.flatMap((vertex) => [vertex.x, vertex.y]),
+    ]),
     "/lights/",
     layer.lightSources.length,
     ] : []),

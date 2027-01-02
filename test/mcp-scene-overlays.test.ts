@@ -614,3 +614,193 @@ test("MCP update_scene_environment persists scene environment in the V1 proto an
   );
   assert.equal((await getCloudSceneState(store, USER_ID, sceneKey)).version, versionBeforeFailure);
 });
+
+test("MCP wall operations persist door and window kinds with live open state", async () => {
+  const { store, sceneKey } = await seedScene();
+  const added = await addCloudSceneWall({
+    store,
+    userId: USER_ID,
+    sceneKey,
+    name: "East Door",
+    kind: "door",
+    vertices: [{ x: 4, y: 4 }, { x: 4, y: 8 }],
+  });
+  assert.equal(added.wall.obstructionKind, "door");
+  assert.equal(added.wall.open, false);
+  let state = await getCloudSceneState(store, USER_ID, sceneKey);
+  let fog = state.layers.find((layer) => layer.type === "fog");
+  assert.ok(fog && fog.type === "fog");
+  assert.equal(fog.walls[0]?.obstructionKind, "door");
+  assert.equal(fog.walls[0]?.open, false);
+  let persisted = decodeV1Scene((await getUserCloudScene(store, USER_ID, CAMPAIGN_ID, sceneKey))!);
+  let persistedWall = persisted.layers.find((layer) => layer.fogLayer)?.fogLayer?.obstructionPolygons[0];
+  assert.equal(persistedWall?.obstructionKind, 1);
+  assert.equal(persistedWall?.open, undefined);
+
+  const opened = await updateCloudSceneWall({
+    store,
+    userId: USER_ID,
+    sceneKey,
+    wallId: added.wall.id!,
+    open: true,
+  });
+  assert.equal(opened.wall.open, true);
+  assert.equal(opened.scene.version, 2);
+  persisted = decodeV1Scene((await getUserCloudScene(store, USER_ID, CAMPAIGN_ID, sceneKey))!);
+  persistedWall = persisted.layers.find((layer) => layer.fogLayer)?.fogLayer?.obstructionPolygons[0];
+  assert.equal(persistedWall?.open, true);
+
+  const closed = await updateCloudSceneWall({
+    store,
+    userId: USER_ID,
+    sceneKey,
+    wallId: added.wall.id!,
+    open: false,
+  });
+  assert.equal(closed.wall.open, false);
+  persisted = decodeV1Scene((await getUserCloudScene(store, USER_ID, CAMPAIGN_ID, sceneKey))!);
+  persistedWall = persisted.layers.find((layer) => layer.fogLayer)?.fogLayer?.obstructionPolygons[0];
+  assert.equal(persistedWall?.open, undefined);
+
+  const window = await addCloudSceneWall({
+    store,
+    userId: USER_ID,
+    sceneKey,
+    kind: "window",
+    vertices: [{ x: 8, y: 4 }, { x: 8, y: 8 }],
+  });
+  assert.equal(window.wall.obstructionKind, "window");
+  assert.equal(window.wall.open, false);
+  await assert.rejects(
+    () => addCloudSceneWall({
+      store,
+      userId: USER_ID,
+      sceneKey,
+      kind: "window",
+      open: true,
+      vertices: [{ x: 10, y: 4 }, { x: 10, y: 8 }],
+    }),
+    /Only doors and portcullises can be open/
+  );
+  await assert.rejects(
+    () => updateCloudSceneWall({
+      store,
+      userId: USER_ID,
+      sceneKey,
+      wallId: window.wall.id!,
+      open: true,
+    }),
+    /Only doors and portcullises can be open/
+  );
+
+  const batch = await applyCloudSceneOperations({
+    store,
+    userId: USER_ID,
+    sceneKey,
+    includeScene: true,
+    operations: [
+      {
+        op: "add_wall",
+        id: "gate-1",
+        kind: "portcullis",
+        open: true,
+        vertices: [{ x: 12, y: 4 }, { x: 12, y: 8 }],
+      },
+      { op: "update_wall", wallId: "gate-1", open: false },
+    ],
+  });
+  state = batch.scene as Awaited<ReturnType<typeof getCloudSceneState>>;
+  fog = state.layers.find((layer) => layer.type === "fog");
+  assert.ok(fog && fog.type === "fog");
+  const gate = fog.walls.find((wall) => wall.id === "gate-1");
+  assert.equal(gate?.obstructionKind, "portcullis");
+  assert.equal(gate?.open, false);
+});
+
+test("MCP markers and live play persist unique-colored vision indicators and explored state", async () => {
+  const { store, sceneKey } = await seedScene();
+  const added = await applyCloudSceneOperations({
+    store,
+    userId: USER_ID,
+    sceneKey,
+    includeScene: true,
+    operations: [
+      { op: "update_live_play", active: true, visionRadius: 5 },
+      { op: "add_marker", id: "marker-a", name: "Aria", position: { x: 5, y: 5 } },
+      { op: "add_marker", id: "marker-b", name: "Borin", position: { x: 30, y: 15 }, visionEnabled: false },
+    ],
+  });
+  let state = added.scene as Awaited<ReturnType<typeof getCloudSceneState>>;
+  const markerLayer = state.layers.find((layer) => layer.type === "markers");
+  assert.ok(markerLayer && markerLayer.type === "markers");
+  assert.equal(markerLayer.markers.length, 2);
+  assert.equal(markerLayer.markers[0].name, "Aria");
+  assert.deepEqual(markerLayer.markers[0].position, { x: 5, y: 5 });
+  assert.equal(markerLayer.markers[0].visionEnabled, true);
+  assert.equal(markerLayer.markers[1].visionEnabled, false);
+  assert.notDeepEqual(markerLayer.markers[0].color, markerLayer.markers[1].color);
+  assert.equal(state.livePlay.active, true);
+  assert.equal(state.livePlay.visionRadius, 5);
+  assert.equal(state.livePlay.visionRadiusFeet, 25);
+  assert.ok(state.livePlay.explored && state.livePlay.explored.revealedCells > 0);
+  const revealedWithOneMarker = state.livePlay.explored!.revealedCells;
+
+  const enabled = await applyCloudSceneOperations({
+    store,
+    userId: USER_ID,
+    sceneKey,
+    includeScene: true,
+    operations: [{ op: "update_marker", markerId: "marker-b", visionEnabled: true, color: { r: 250, g: 120, b: 30 } }],
+  });
+  state = enabled.scene as Awaited<ReturnType<typeof getCloudSceneState>>;
+  const updatedLayer = state.layers.find((layer) => layer.type === "markers");
+  assert.ok(updatedLayer && updatedLayer.type === "markers");
+  assert.equal(updatedLayer.markers[1].visionEnabled, true);
+  assert.deepEqual(updatedLayer.markers[1].color, { r: 250, g: 120, b: 30 });
+  assert.ok(state.livePlay.explored && state.livePlay.explored.revealedCells > revealedWithOneMarker);
+
+  const persisted = decodeV1Scene((await getUserCloudScene(store, USER_ID, CAMPAIGN_ID, sceneKey))!);
+  const persistedLayer = persisted.layers.find((layer) => layer.markerLayer)?.markerLayer;
+  assert.equal(persistedLayer?.markers.length, 2);
+  assert.equal(persistedLayer?.markers[0].visionEnabled, true);
+  assert.equal(persisted.livePlay?.active, true);
+  assert.equal(persisted.livePlay?.visionRadius, 5);
+  assert.ok((persisted.livePlay?.explored?.cells.length ?? 0) > 0);
+
+  const cleared = await applyCloudSceneOperations({
+    store,
+    userId: USER_ID,
+    sceneKey,
+    includeScene: true,
+    operations: [
+      { op: "update_live_play", active: false },
+      { op: "update_live_play", resetExplored: true },
+      { op: "remove_marker", markerId: "marker-b" },
+    ],
+  });
+  state = cleared.scene as Awaited<ReturnType<typeof getCloudSceneState>>;
+  const remainingLayer = state.layers.find((layer) => layer.type === "markers");
+  assert.ok(remainingLayer && remainingLayer.type === "markers");
+  assert.deepEqual(remainingLayer.markers.map((marker) => marker.id), ["marker-a"]);
+  assert.equal(state.livePlay.active, false);
+  assert.equal(state.livePlay.explored, null);
+
+  await assert.rejects(
+    () => applyCloudSceneOperations({
+      store,
+      userId: USER_ID,
+      sceneKey,
+      operations: [{ op: "update_live_play", visionRadius: 500 }],
+    }),
+    /visionRadius must be greater than 0 and at most 100/
+  );
+  await assert.rejects(
+    () => applyCloudSceneOperations({
+      store,
+      userId: USER_ID,
+      sceneKey,
+      operations: [{ op: "add_marker", position: { x: Number.NaN, y: 1 } }],
+    }),
+    /finite numbers/
+  );
+});

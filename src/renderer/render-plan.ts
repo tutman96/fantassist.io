@@ -32,7 +32,7 @@ export function compileSceneLayerOperations(scene: SceneDocument): readonly Scen
       operations.push({ type: "assets", layerId: layer.id, assetIds: layer.assetIds });
     } else if (layer.type === "fog") {
       operations.push({ type: "fog", layerId: layer.id });
-    } else {
+    } else if (layer.type === "effects") {
       operations.push({ type: "effects", layerId: layer.id, effectIds: layer.effects.map((effect) => effect.id) });
     }
   }

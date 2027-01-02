@@ -7,7 +7,7 @@ import type { GridPoint } from "@/engine/table-camera";
 import type { AssetHandle, PreviewToken, ResizeHandle, SceneEngine, TableResizeHandle } from "@/engine/scene-engine";
 import type { FogPolygonCollection } from "@/engine/scene-engine";
 import { snapPointToGrid } from "@/engine/scene-engine";
-import type { SceneLight } from "@/engine/scene-document";
+import type { SceneDocument, SceneLight, SceneMarker } from "@/engine/scene-document";
 import type { TableSession } from "@/engine/table-session";
 import type { EditorTool, EffectTool } from "@/features/editor/editor-tool";
 import { ensureEffectsLayer, ensureFogLayer } from "@/features/editor/editor-tool";
@@ -20,6 +20,14 @@ type PointerDrag =
   | { readonly kind: "light"; readonly pointerId: number; readonly token: PreviewToken }
   | { readonly kind: "fog-edit"; readonly pointerId: number; readonly token: PreviewToken }
   | { readonly kind: "effect-edit"; readonly pointerId: number; readonly token: PreviewToken }
+  | {
+      readonly kind: "live";
+      readonly pointerId: number;
+      readonly token: PreviewToken;
+      readonly layerId: string;
+      readonly markerIndex: number;
+      readonly grabOffset: GridPoint;
+    }
   | { readonly kind: "table"; readonly pointerId: number; readonly token: PreviewToken };
 
 interface TouchGesture {
@@ -60,6 +68,37 @@ export function useEditorInteractions({
   const touchGesture = useRef<TouchGesture | null>(null);
   const multiTouchActive = useRef(false);
 
+  const beginLivePlayDrag = (event: React.PointerEvent<HTMLCanvasElement>) => {
+    const snapshot = engine.getSnapshot();
+    if (snapshot.previewActive) return;
+    const point = pointerGrid(event, session);
+    const picked = pickMarker(snapshot.scene, point, session.getSnapshot().editorCamera.cssPixelsPerGrid);
+    if (!picked) {
+      if (snapshot.selectedMarker) engine.dispatch({ type: "marker.selection.set", selection: null });
+      return;
+    }
+    engine.dispatch({
+      type: "marker.selection.set",
+      selection: { layerId: picked.layerId, markerIndex: picked.markerIndex },
+    });
+    const token = engine.beginPreview({
+      type: "marker.update",
+      layerId: picked.layerId,
+      markerIndex: picked.markerIndex,
+      marker: picked.marker,
+    });
+    drag.current = {
+      kind: "live",
+      pointerId: event.pointerId,
+      token,
+      layerId: picked.layerId,
+      markerIndex: picked.markerIndex,
+      grabOffset: { x: point.x - picked.marker.position.x, y: point.y - picked.marker.position.y },
+    };
+    event.preventDefault();
+    event.currentTarget.setPointerCapture(event.pointerId);
+  };
+
   useEffect(() => {
     const handleKeyDown = (event: KeyboardEvent) => {
       const target = event.target instanceof HTMLElement ? event.target : null;
@@ -84,7 +123,7 @@ export function useEditorInteractions({
           engine.cancelPreview(lightDraft.current.token);
           lightDraft.current = null;
         }
-        if (drag.current?.kind === "asset" || drag.current?.kind === "light" || drag.current?.kind === "fog-edit" || drag.current?.kind === "effect-edit" || drag.current?.kind === "table") {
+        if (drag.current?.kind === "asset" || drag.current?.kind === "light" || drag.current?.kind === "fog-edit" || drag.current?.kind === "effect-edit" || drag.current?.kind === "live" || drag.current?.kind === "table") {
           engine.cancelPreview(drag.current.token);
           drag.current = null;
         }
@@ -189,7 +228,7 @@ export function useEditorInteractions({
   return {
     cursor: tool === "table"
       ? cursorForTableHandle(tableHandle)
-      : isGeometryDrawingTool(tool) || tool === "light"
+      : isGeometryDrawingTool(tool) || tool === "light" || tool === "live"
         ? "crosshair"
         : cursorForHandle(hoveredHandle, assetRotation),
     onContextMenu(event: React.MouseEvent<HTMLCanvasElement>) {
@@ -215,7 +254,7 @@ export function useEditorInteractions({
         touchPoints.current.set(event.pointerId, { x: event.clientX, y: event.clientY });
         if (touchPoints.current.size >= 2) {
           multiTouchActive.current = true;
-          if (drag.current?.kind === "asset" || drag.current?.kind === "light" || drag.current?.kind === "fog-edit" || drag.current?.kind === "effect-edit" || drag.current?.kind === "table") engine.cancelPreview(drag.current.token);
+          if (drag.current?.kind === "asset" || drag.current?.kind === "light" || drag.current?.kind === "fog-edit" || drag.current?.kind === "effect-edit" || drag.current?.kind === "live" || drag.current?.kind === "table") engine.cancelPreview(drag.current.token);
           drag.current = null;
           touchGesture.current = readTouchGesture(touchPoints.current);
           return;
@@ -245,6 +284,10 @@ export function useEditorInteractions({
         if (tool === "light") {
           const point = pointerGrid(event, session);
           commitLightPlacement(engine, lightDraft, point);
+          return;
+        }
+        if (tool === "live") {
+          beginLivePlayDrag(event);
           return;
         }
         if (tool === "assets") {
@@ -309,6 +352,10 @@ export function useEditorInteractions({
           const point = pointerGrid(event, session);
           commitLightPlacement(engine, lightDraft, point);
           event.preventDefault();
+          return;
+        }
+        if (tool === "live") {
+          beginLivePlayDrag(event);
           return;
         }
         if (tool === "assets") {
@@ -386,6 +433,9 @@ export function useEditorInteractions({
             current.editorCamera.cssPixelsPerGrid,
             current.display
           ));
+        } else if (tool === "live") {
+          setTableHandle(null);
+          setHoveredHandle(null);
         } else {
           setTableHandle(null);
           setHoveredHandle(engine.getAssetInteractionHandle(
@@ -435,7 +485,27 @@ export function useEditorInteractions({
         engine.updateFogSelectionInteraction(previous.token, pointerGrid(event, session));
       } else if (previous.kind === "effect-edit") {
         engine.updateEffectSelectionInteraction(previous.token, pointerGrid(event, session));
-      } else {
+      } else if (previous.kind === "live") {
+        const snapshot = engine.getSnapshot();
+        const layer = snapshot.scene.layers.find((candidate) => candidate.id === previous.layerId);
+        if (!layer || layer.type !== "markers") return;
+        const marker = layer.markers[previous.markerIndex];
+        if (!marker) return;
+        const pointer = pointerGrid(event, session);
+        const raw = {
+          x: pointer.x - previous.grabOffset.x,
+          y: pointer.y - previous.grabOffset.y,
+        };
+        const position = snapshot.scene.table.displayGrid
+          ? { x: Math.floor(raw.x) + 0.5, y: Math.floor(raw.y) + 0.5 }
+          : raw;
+        engine.updatePreview(previous.token, {
+          type: "marker.update",
+          layerId: previous.layerId,
+          markerIndex: previous.markerIndex,
+          marker: { ...marker, position },
+        });
+      } else if (previous.kind === "table") {
         const bounds = event.currentTarget.getBoundingClientRect();
         const current = session.getSnapshot();
         engine.updateTableInteraction(
@@ -460,7 +530,7 @@ export function useEditorInteractions({
       }
       const current = drag.current;
       if (!current || current.pointerId !== event.pointerId) return;
-      if (current.kind === "asset" || current.kind === "light" || current.kind === "fog-edit" || current.kind === "effect-edit" || current.kind === "table") engine.commitPreview(current.token);
+      if (current.kind === "asset" || current.kind === "light" || current.kind === "fog-edit" || current.kind === "effect-edit" || current.kind === "live" || current.kind === "table") engine.commitPreview(current.token);
       drag.current = null;
     },
     onPointerCancel(event: React.PointerEvent<HTMLCanvasElement>) {
@@ -469,7 +539,7 @@ export function useEditorInteractions({
         touchGesture.current = readTouchGesture(touchPoints.current);
         if (touchPoints.current.size === 0) multiTouchActive.current = false;
       }
-      if ((drag.current?.kind === "asset" || drag.current?.kind === "light" || drag.current?.kind === "fog-edit" || drag.current?.kind === "effect-edit" || drag.current?.kind === "table") && drag.current.pointerId === event.pointerId) {
+      if ((drag.current?.kind === "asset" || drag.current?.kind === "light" || drag.current?.kind === "fog-edit" || drag.current?.kind === "effect-edit" || drag.current?.kind === "live" || drag.current?.kind === "table") && drag.current.pointerId === event.pointerId) {
         engine.cancelPreview(drag.current.token);
       }
       drag.current = null;
@@ -486,6 +556,27 @@ export function useEditorInteractions({
       }
     },
   };
+}
+
+function pickMarker(
+  scene: SceneDocument,
+  point: GridPoint,
+  cssPixelsPerGrid: number
+): { readonly layerId: string; readonly markerIndex: number; readonly marker: SceneMarker } | null {
+  const threshold = Math.max(0.5, 12 / Math.max(cssPixelsPerGrid, 1));
+  let best: { readonly layerId: string; readonly markerIndex: number; readonly marker: SceneMarker; readonly distance: number } | null = null;
+  for (const layer of scene.layers) {
+    if (layer.type !== "markers" || !layer.visible) continue;
+    for (let markerIndex = 0; markerIndex < layer.markers.length; markerIndex += 1) {
+      const marker = layer.markers[markerIndex];
+      const distance = Math.hypot(point.x - marker.position.x, point.y - marker.position.y);
+      if (distance > threshold) continue;
+      if (!best || distance < best.distance) {
+        best = { layerId: layer.id, markerIndex, marker, distance };
+      }
+    }
+  }
+  return best ? { layerId: best.layerId, markerIndex: best.markerIndex, marker: best.marker } : null;
 }
 
 function pointerGrid(

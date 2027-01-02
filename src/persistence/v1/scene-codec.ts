@@ -4,7 +4,9 @@ import type { V1Scene, V1SceneExport, V1SceneExportFile } from "./types";
 
 const SOURCE = `
 syntax = "proto3";
-message Scene { string id = 1; string name = 2; uint64 version = 3; TableOptions table = 4; repeated Layer layers = 5; SceneEnvironment environment = 6; }
+message Scene { string id = 1; string name = 2; uint64 version = 3; TableOptions table = 4; repeated Layer layers = 5; SceneEnvironment environment = 6; LivePlayState livePlay = 7; }
+message LivePlayState { bool active = 1; optional double visionRadius = 2; ExploredMask explored = 3; }
+message ExploredMask { sint32 originX = 1; sint32 originY = 2; uint32 columns = 3; uint32 rows = 4; bytes cells = 5; }
 message TableOptions { bool displayGrid = 1; Vector2d offset = 2; double rotation = 3; double scale = 4; }
 message SceneEnvironment { GridAppearance grid = 1; AmbientLight ambient = 2; }
 message GridAppearance {
@@ -21,8 +23,16 @@ message Vector2d { double x = 1; double y = 2; }
 message Size { double width = 1; double height = 2; }
 message Layer {
   reserved 3;
-  oneof layerType { AssetLayer assetLayer = 1; FogLayer fogLayer = 2; EffectsLayer effectsLayer = 4; }
-  enum LayerType { ASSETS = 0; FOG = 1; reserved 2; EFFECTS = 3; }
+  oneof layerType { AssetLayer assetLayer = 1; FogLayer fogLayer = 2; EffectsLayer effectsLayer = 4; MarkerLayer markerLayer = 5; }
+  enum LayerType { ASSETS = 0; FOG = 1; reserved 2; EFFECTS = 3; MARKERS = 4; }
+}
+message MarkerLayer {
+  string id = 1; string name = 3; bool visible = 4; Layer.LayerType type = 5; repeated Marker markers = 6;
+  message Marker {
+    string id = 1; string name = 2; Vector2d position = 3;
+    optional Color color = 4; optional bool visionEnabled = 5;
+    message Color { uint32 r = 1; uint32 g = 2; uint32 b = 3; }
+  }
 }
 message AssetLayer {
   string id = 1; string name = 3; bool visible = 4; Layer.LayerType type = 5; map<string, Asset> assets = 6;
@@ -47,8 +57,10 @@ message FogLayer {
   repeated Polygon obstructionPolygons = 7; repeated Polygon fogPolygons = 8; repeated Polygon fogClearPolygons = 9;
   message Polygon {
     enum PolygonType { FOG = 0; FOG_CLEAR = 1; LIGHT_OBSTRUCTION = 2; }
+    enum ObstructionKind { WALL = 0; DOOR = 1; WINDOW = 2; PORTCULLIS = 3; }
     PolygonType type = 1; repeated Vector2d verticies = 2; bool visibleOnTable = 3;
     string id = 4; string name = 5;
+    optional ObstructionKind obstructionKind = 6; optional bool open = 7;
   }
 }
 message EffectsLayer {
@@ -156,6 +168,7 @@ export function decodeV1Scene(bytes: Uint8Array): V1Scene {
     objects: true,
     enums: Number,
     longs: Number,
+    bytes: Uint8Array,
   }) as Record<string, unknown>;
   return normalizeScene(value);
 }
@@ -216,6 +229,7 @@ function normalizeScene(value: Record<string, unknown>): V1Scene {
   const version = number(value.version);
   const table = record(value.table);
   const environment = record(value.environment);
+  const livePlay = record(value.livePlay);
   if (!Number.isSafeInteger(version) || version < 0) throw new Error("Scene version must be a nonnegative safe integer");
   return {
     id: string(value.id),
@@ -223,11 +237,17 @@ function normalizeScene(value: Record<string, unknown>): V1Scene {
     version,
     ...(table ? { table: normalizeTable(table) } : {}),
     ...(environment ? { environment: normalizeEnvironment(environment) } : {}),
+    ...(livePlay ? { livePlay: normalizeLivePlay(livePlay) } : {}),
     layers: array(value.layers)
       .map(record)
       .filter((layer): layer is Record<string, unknown> => layer !== null)
       .map(normalizeLayer)
-      .filter((layer) => layer.assetLayer !== undefined || layer.fogLayer !== undefined || layer.effectsLayer !== undefined),
+      .filter((layer) =>
+        layer.assetLayer !== undefined ||
+        layer.fogLayer !== undefined ||
+        layer.effectsLayer !== undefined ||
+        layer.markerLayer !== undefined
+      ),
   };
 }
 
@@ -270,11 +290,65 @@ function rgbColor(value: Record<string, unknown>) {
   return { r: number(value.r), g: number(value.g), b: number(value.b) };
 }
 
+function normalizeLivePlay(value: Record<string, unknown>) {
+  const explored = record(value.explored);
+  const normalizedExplored = explored ? normalizeExploredMask(explored) : null;
+  return {
+    active: boolean(value.active),
+    ...(has(value, "visionRadius") ? { visionRadius: number(value.visionRadius) } : {}),
+    ...(normalizedExplored ? { explored: normalizedExplored } : {}),
+  };
+}
+
+function normalizeExploredMask(value: Record<string, unknown>) {
+  const columns = number(value.columns);
+  const rows = number(value.rows);
+  const cellsValue = value.cells;
+  const cells = cellsValue instanceof Uint8Array ? Uint8Array.from(cellsValue) : null;
+  if (
+    !cells ||
+    !Number.isInteger(columns) ||
+    !Number.isInteger(rows) ||
+    columns <= 0 ||
+    rows <= 0 ||
+    columns * rows > 4_000_000 ||
+    columns * rows !== cells.length
+  ) return null;
+  return {
+    originX: number(value.originX),
+    originY: number(value.originY),
+    columns,
+    rows,
+    cells,
+  };
+}
+
 function normalizeLayer(value: Record<string, unknown>) {
   const assetLayer = record(value.assetLayer);
   const fogLayer = record(value.fogLayer);
   const effectsLayer = record(value.effectsLayer);
+  const markerLayer = record(value.markerLayer);
   return {
+    ...(markerLayer ? { markerLayer: {
+      id: string(markerLayer.id),
+      name: string(markerLayer.name),
+      visible: boolean(markerLayer.visible),
+      type: number(markerLayer.type),
+      markers: array(markerLayer.markers).map((item) => {
+        const marker = record(item) ?? {};
+        const position = record(marker.position);
+        const color = record(marker.color);
+        const id = string(marker.id);
+        const name = string(marker.name);
+        return {
+          ...(id ? { id } : {}),
+          ...(name ? { name } : {}),
+          ...(position ? { position: vector(position) } : {}),
+          ...(color ? { color: { r: number(color.r), g: number(color.g), b: number(color.b) } } : {}),
+          ...(has(marker, "visionEnabled") ? { visionEnabled: boolean(marker.visionEnabled) } : {}),
+        };
+      }),
+    } } : {}),
     ...(assetLayer ? { assetLayer: {
       id: string(assetLayer.id),
       name: string(assetLayer.name),
@@ -463,6 +537,8 @@ function polygons(value: unknown) {
       type: number(polygon.type),
       verticies: array(polygon.verticies).map((point) => vector(record(point) ?? {})),
       visibleOnTable: boolean(polygon.visibleOnTable),
+      ...(has(polygon, "obstructionKind") ? { obstructionKind: number(polygon.obstructionKind) } : {}),
+      ...(has(polygon, "open") ? { open: boolean(polygon.open) } : {}),
     };
   });
 }

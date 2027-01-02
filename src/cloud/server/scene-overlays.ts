@@ -13,13 +13,18 @@ import type {
   V1FogLayer,
   V1Layer,
   V1LightSource,
+  V1Marker,
+  V1MarkerLayer,
   V1Polygon,
   V1Scene,
   V1Vector,
 } from "../../persistence/v1/types";
-import type { SceneEnvironment } from "../../engine/scene-document";
+import { isOpenableObstruction, markerPaletteColor } from "../../engine/scene-document";
+import type { ObstructionKind, SceneEnvironment } from "../../engine/scene-document";
 import { getUserCloudCampaignManifest, saveUserCloudCampaignManifest } from "./campaigns";
 import { persistSceneEnvironment, projectSceneEnvironment } from "../../persistence/v1/scene-environment";
+import { persistLivePlayState, projectLivePlayState } from "../../persistence/v1/scene-live-play";
+import { isObstructionKind, persistObstructionKind, projectObstructionKind } from "../../persistence/v1/scene-obstruction";
 import type { CloudBlobEntry, CloudBlobStore } from "./blob-store";
 import {
   getCloudSceneState,
@@ -29,6 +34,7 @@ import {
   updateCloudSceneAssetTransform,
   type CloudEffectState,
   type CloudLightState,
+  type CloudMarkerState,
   type CloudPolygonState,
   type CloudSceneState,
 } from "./scene-editing";
@@ -339,6 +345,8 @@ export async function addCloudSceneWall(input: {
   readonly sceneKey: string;
   readonly vertices: readonly GridPointInput[];
   readonly visibleOnTable?: boolean;
+  readonly kind?: ObstructionKind;
+  readonly open?: boolean;
   readonly layerId?: string;
   readonly index?: number;
   readonly id?: string;
@@ -351,17 +359,22 @@ export async function addCloudSceneWall(input: {
 }> {
   const { manifest, sceneEntry, scene } = await loadCloudScene(input.store, input.userId, input.sceneKey);
   const vertices = normalizeOpenPath(input.vertices, "Wall", true);
+  const kind = normalizeObstructionKind(input.kind);
+  const open = normalizeObstructionOpen(kind, input.open);
   const ensured = ensureFogLayer(scene, input.layerId);
   const existing = ensured.layer.obstructionPolygons;
   const insertionIndex = resolveInsertIndex(input.index, existing.length);
   const id = normalizeEntityId(input.id, collectSceneEntityIds(scene), "Wall");
   const name = normalizeOptionalEntityName(input.name, "Wall");
+  const obstructionKind = persistObstructionKind(kind);
   const wall: V1Polygon = {
     id,
     ...(name ? { name } : {}),
     type: 2,
     verticies: vertices,
     visibleOnTable: input.visibleOnTable ?? true,
+    ...(obstructionKind !== undefined ? { obstructionKind } : {}),
+    ...(open ? { open: true } : {}),
   };
   const updatedLayer: V1FogLayer = {
     ...ensured.layer,
@@ -380,6 +393,8 @@ export async function addCloudSceneWall(input: {
       layerId: updatedLayer.id,
       vertices: vertices.map(copyVector),
       visibleOnTable: wall.visibleOnTable,
+      obstructionKind: kind,
+      open,
     },
   };
 }
@@ -394,14 +409,22 @@ export async function updateCloudSceneWall(input: {
   readonly vertices?: readonly GridPointInput[];
   readonly visibleOnTable?: boolean;
   readonly name?: string;
+  readonly kind?: ObstructionKind;
+  readonly open?: boolean;
 }): Promise<{
   readonly scene: CloudSceneState;
   readonly layerId: string;
   readonly wallIndex: number;
   readonly wall: CloudPolygonState;
 }> {
-  if (input.vertices === undefined && input.visibleOnTable === undefined && input.name === undefined) {
-    throw new Error("Provide at least one of vertices, visibleOnTable, or name");
+  if (
+    input.vertices === undefined &&
+    input.visibleOnTable === undefined &&
+    input.name === undefined &&
+    input.kind === undefined &&
+    input.open === undefined
+  ) {
+    throw new Error("Provide at least one of vertices, visibleOnTable, name, kind, or open");
   }
   const { manifest, sceneEntry, scene } = await loadCloudScene(input.store, input.userId, input.sceneKey);
   const ensured = ensureFogLayer(scene, input.layerId);
@@ -414,13 +437,25 @@ export async function updateCloudSceneWall(input: {
     items: existing,
   });
   const current = existing[wallIndex]!;
+  const currentKind = projectObstructionKind(current.obstructionKind);
+  const kind = input.kind !== undefined ? normalizeObstructionKind(input.kind) : currentKind;
+  if (input.open === true && !isOpenableObstruction(kind)) {
+    throw new Error("Only doors and portcullises can be open");
+  }
+  if (input.open !== undefined && typeof input.open !== "boolean") {
+    throw new Error("open must be a boolean");
+  }
+  const open = isOpenableObstruction(kind) ? (input.open ?? current.open === true) : false;
   const nextName = input.name !== undefined ? normalizeOptionalEntityName(input.name, "Wall") : current.name;
+  const obstructionKind = persistObstructionKind(kind);
   const wall: V1Polygon = {
     ...(current.id ? { id: current.id } : {}),
     ...(nextName ? { name: nextName } : {}),
     type: 2,
     verticies: input.vertices !== undefined ? normalizeOpenPath(input.vertices, "Wall", true) : current.verticies.map(copyVector),
     visibleOnTable: input.visibleOnTable ?? current.visibleOnTable,
+    ...(obstructionKind !== undefined ? { obstructionKind } : {}),
+    ...(open ? { open: true } : {}),
   };
   const updatedLayer: V1FogLayer = {
     ...ensured.layer,
@@ -439,8 +474,24 @@ export async function updateCloudSceneWall(input: {
       layerId: updatedLayer.id,
       vertices: wall.verticies.map(copyVector),
       visibleOnTable: wall.visibleOnTable,
+      obstructionKind: kind,
+      open,
     },
   };
+}
+
+function normalizeObstructionKind(value: ObstructionKind | undefined): ObstructionKind {
+  if (value === undefined) return "wall";
+  if (!isObstructionKind(value)) throw new Error("Wall kind must be wall, door, window, or portcullis");
+  return value;
+}
+
+function normalizeObstructionOpen(kind: ObstructionKind, value: boolean | undefined): boolean {
+  if (value !== undefined && typeof value !== "boolean") throw new Error("open must be a boolean");
+  if (value === true && !isOpenableObstruction(kind)) {
+    throw new Error("Only doors and portcullises can be open");
+  }
+  return isOpenableObstruction(kind) && value === true;
 }
 
 export async function removeCloudSceneWall(input: {
@@ -772,6 +823,249 @@ export async function updateCloudSceneEnvironment(input: {
   };
 }
 
+export async function updateCloudSceneLivePlay(input: {
+  readonly store: CloudBlobStore;
+  readonly userId: string;
+  readonly sceneKey: string;
+  readonly active?: boolean;
+  readonly visionRadius?: number;
+  readonly resetExplored?: boolean;
+}): Promise<{
+  readonly scene: CloudSceneState;
+  readonly livePlay: CloudSceneState["livePlay"];
+}> {
+  if (input.active === undefined && input.visionRadius === undefined && input.resetExplored === undefined) {
+    throw new Error("Provide at least one of active, visionRadius, or resetExplored");
+  }
+  if (input.active !== undefined && typeof input.active !== "boolean") throw new Error("active must be a boolean");
+  if (input.visionRadius !== undefined && (!Number.isFinite(input.visionRadius) || input.visionRadius <= 0 || input.visionRadius > 100)) {
+    throw new Error("visionRadius must be greater than 0 and at most 100 grid units");
+  }
+  if (input.resetExplored !== undefined && typeof input.resetExplored !== "boolean") {
+    throw new Error("resetExplored must be a boolean");
+  }
+  const { manifest, sceneEntry, scene } = await loadCloudScene(input.store, input.userId, input.sceneKey);
+  const current = projectLivePlayState(scene.livePlay);
+  const next = {
+    ...current,
+    ...(input.active !== undefined ? { active: input.active } : {}),
+    ...(input.visionRadius !== undefined ? { visionRadius: input.visionRadius } : {}),
+    ...(input.resetExplored ? { explored: undefined } : {}),
+  };
+  const nextScene: V1Scene = {
+    ...scene,
+    version: scene.version + 1,
+    livePlay: persistLivePlayState(next),
+  };
+  await persistCloudSceneMutation(input.store, input.userId, manifest, nextScene, sceneEntry.assetVisibility, []);
+  const state = await getCloudSceneState(input.store, input.userId, input.sceneKey);
+  return { scene: state, livePlay: state.livePlay };
+}
+
+export async function addCloudSceneMarker(input: {
+  readonly store: CloudBlobStore;
+  readonly userId: string;
+  readonly sceneKey: string;
+  readonly position: GridPointInput;
+  readonly name?: string;
+  readonly color?: RgbColorInput;
+  readonly visionEnabled?: boolean;
+  readonly layerId?: string;
+  readonly index?: number;
+  readonly id?: string;
+}): Promise<{
+  readonly scene: CloudSceneState;
+  readonly layerId: string;
+  readonly markerIndex: number;
+  readonly marker: CloudMarkerState;
+}> {
+  if (input.visionEnabled !== undefined && typeof input.visionEnabled !== "boolean") {
+    throw new Error("visionEnabled must be a boolean");
+  }
+  const position = normalizePoint(input.position, "Marker position");
+  const { manifest, sceneEntry, scene } = await loadCloudScene(input.store, input.userId, input.sceneKey);
+  const ensured = ensureMarkerLayer(scene, input.layerId);
+  const existing = ensured.layer.markers;
+  const insertionIndex = resolveInsertIndex(input.index, existing.length);
+  const totalMarkers = scene.layers.reduce((count, layer) => count + (layer.markerLayer?.markers.length ?? 0), 0);
+  const id = normalizeEntityId(input.id, collectSceneEntityIds(scene), "Marker");
+  const name = input.name !== undefined ? normalizeMarkerName(input.name) : `Player ${totalMarkers + 1}`;
+  const color = input.color !== undefined ? normalizeRgbColor(input.color, "Marker color") : markerPaletteColor(totalMarkers);
+  const marker: V1Marker = {
+    id,
+    name,
+    position,
+    color: { r: color.r, g: color.g, b: color.b },
+    visionEnabled: input.visionEnabled ?? true,
+  };
+  const updatedLayer: V1MarkerLayer = {
+    ...ensured.layer,
+    markers: [...existing.slice(0, insertionIndex), marker, ...existing.slice(insertionIndex)],
+  };
+  const nextScene = withVersionAndLayer(scene, ensured.scene, ensured.layerIndex, updatedLayer);
+  await persistCloudSceneMutation(input.store, input.userId, manifest, nextScene, sceneEntry.assetVisibility, []);
+  return {
+    scene: await getCloudSceneState(input.store, input.userId, input.sceneKey),
+    layerId: updatedLayer.id,
+    markerIndex: insertionIndex,
+    marker: cloudMarkerState(marker, updatedLayer.id, insertionIndex),
+  };
+}
+
+export async function updateCloudSceneMarker(input: {
+  readonly store: CloudBlobStore;
+  readonly userId: string;
+  readonly sceneKey: string;
+  readonly layerId?: string;
+  readonly markerIndex?: number;
+  readonly markerId?: string;
+  readonly name?: string;
+  readonly position?: GridPointInput;
+  readonly color?: RgbColorInput;
+  readonly visionEnabled?: boolean;
+}): Promise<{
+  readonly scene: CloudSceneState;
+  readonly layerId: string;
+  readonly markerIndex: number;
+  readonly marker: CloudMarkerState;
+}> {
+  if (
+    input.name === undefined &&
+    input.position === undefined &&
+    input.color === undefined &&
+    input.visionEnabled === undefined
+  ) {
+    throw new Error("Provide at least one of name, position, color, or visionEnabled");
+  }
+  if (input.visionEnabled !== undefined && typeof input.visionEnabled !== "boolean") {
+    throw new Error("visionEnabled must be a boolean");
+  }
+  const { manifest, sceneEntry, scene } = await loadCloudScene(input.store, input.userId, input.sceneKey);
+  const located = locateMarker(scene, input.markerId, input.markerIndex, input.layerId);
+  const current = located.layer.markers[located.markerIndex]!;
+  const currentColor = current.color ? { r: current.color.r, g: current.color.g, b: current.color.b } : markerPaletteColor(located.markerIndex);
+  const color = input.color !== undefined ? normalizeRgbColor(input.color, "Marker color") : currentColor;
+  const marker: V1Marker = {
+    ...(current.id ? { id: current.id } : {}),
+    name: input.name !== undefined ? normalizeMarkerName(input.name) : current.name ?? `Player ${located.markerIndex + 1}`,
+    position: input.position !== undefined ? normalizePoint(input.position, "Marker position") : current.position ? copyVector(current.position) : { x: 0, y: 0 },
+    color: { r: color.r, g: color.g, b: color.b },
+    visionEnabled: input.visionEnabled !== undefined ? input.visionEnabled : current.visionEnabled !== false,
+  };
+  const updatedLayer: V1MarkerLayer = {
+    ...located.layer,
+    markers: located.layer.markers.map((candidate, index) => index === located.markerIndex ? marker : candidate),
+  };
+  const nextScene = withVersionAndLayer(scene, scene, located.layerIndex, updatedLayer);
+  await persistCloudSceneMutation(input.store, input.userId, manifest, nextScene, sceneEntry.assetVisibility, []);
+  return {
+    scene: await getCloudSceneState(input.store, input.userId, input.sceneKey),
+    layerId: updatedLayer.id,
+    markerIndex: located.markerIndex,
+    marker: cloudMarkerState(marker, updatedLayer.id, located.markerIndex),
+  };
+}
+
+export async function removeCloudSceneMarker(input: {
+  readonly store: CloudBlobStore;
+  readonly userId: string;
+  readonly sceneKey: string;
+  readonly layerId?: string;
+  readonly markerIndex?: number;
+  readonly markerId?: string;
+}): Promise<{
+  readonly scene: CloudSceneState;
+  readonly layerId: string;
+  readonly removedMarkerId: string | null;
+}> {
+  const { manifest, sceneEntry, scene } = await loadCloudScene(input.store, input.userId, input.sceneKey);
+  const located = locateMarker(scene, input.markerId, input.markerIndex, input.layerId);
+  const removed = located.layer.markers[located.markerIndex]!;
+  const updatedLayer: V1MarkerLayer = {
+    ...located.layer,
+    markers: located.layer.markers.filter((_, index) => index !== located.markerIndex),
+  };
+  const nextScene = withVersionAndLayer(scene, scene, located.layerIndex, updatedLayer);
+  await persistCloudSceneMutation(input.store, input.userId, manifest, nextScene, sceneEntry.assetVisibility, []);
+  return {
+    scene: await getCloudSceneState(input.store, input.userId, input.sceneKey),
+    layerId: updatedLayer.id,
+    removedMarkerId: removed.id ?? null,
+  };
+}
+
+function ensureMarkerLayer(scene: V1Scene, requestedLayerId: string | undefined): {
+  readonly scene: V1Scene;
+  readonly layerIndex: number;
+  readonly layer: V1MarkerLayer;
+} {
+  if (requestedLayerId !== undefined) {
+    const layerIndex = scene.layers.findIndex((candidate) => candidate.markerLayer?.id === requestedLayerId);
+    if (layerIndex < 0) throw new Error(`Unknown marker layer '${requestedLayerId}'`);
+    return { scene, layerIndex, layer: scene.layers[layerIndex]!.markerLayer! };
+  }
+  const existingIndex = findLastLayerIndex(scene, (layer) => layer.markerLayer !== undefined);
+  if (existingIndex >= 0) {
+    return { scene, layerIndex: existingIndex, layer: scene.layers[existingIndex]!.markerLayer! };
+  }
+  const markers: V1MarkerLayer = {
+    id: randomUUID(),
+    name: "Players",
+    visible: true,
+    type: 4,
+    markers: [],
+  };
+  return {
+    scene: { ...scene, layers: [...scene.layers, { markerLayer: markers }] },
+    layerIndex: scene.layers.length,
+    layer: markers,
+  };
+}
+
+function locateMarker(
+  scene: V1Scene,
+  markerId: string | undefined,
+  markerIndex: number | undefined,
+  requestedLayerId: string | undefined
+): { readonly layerIndex: number; readonly layer: V1MarkerLayer; readonly markerIndex: number } {
+  const layers = scene.layers.flatMap((layer, layerIndex) =>
+    layer.markerLayer && (requestedLayerId === undefined || layer.markerLayer.id === requestedLayerId)
+      ? [{ layerIndex, layer: layer.markerLayer }]
+      : []
+  );
+  if (requestedLayerId !== undefined && layers.length === 0) {
+    throw new Error(`Unknown marker layer '${requestedLayerId}'`);
+  }
+  for (const entry of layers) {
+    if (markerId !== undefined) {
+      const index = entry.layer.markers.findIndex((marker) => marker.id === markerId);
+      if (index >= 0) return { layerIndex: entry.layerIndex, layer: entry.layer, markerIndex: index };
+    } else if (markerIndex !== undefined) {
+      if (markerIndex >= 0 && markerIndex < entry.layer.markers.length) {
+        return { layerIndex: entry.layerIndex, layer: entry.layer, markerIndex };
+      }
+      if (requestedLayerId !== undefined) break;
+    }
+  }
+  throw new Error(markerId !== undefined ? `Unknown marker '${markerId}'` : `Unknown marker '${markerIndex ?? -1}'`);
+}
+
+function normalizeMarkerName(value: string): string {
+  return normalizeName(value, "Marker");
+}
+
+function cloudMarkerState(marker: V1Marker, layerId: string, index: number): CloudMarkerState {
+  const color = marker.color ?? markerPaletteColor(index);
+  return {
+    index,
+    id: marker.id ?? `marker-${index + 1}`,
+    name: marker.name ?? `Player ${index + 1}`,
+    position: { x: marker.position?.x ?? 0, y: marker.position?.y ?? 0 },
+    color: { r: color.r, g: color.g, b: color.b },
+    visionEnabled: marker.visionEnabled !== false,
+  };
+}
+
 export async function updateCloudSceneLayer(input: {
   readonly store: CloudBlobStore;
   readonly userId: string;
@@ -862,21 +1156,22 @@ function locateLayer(scene: V1Scene, layerId: string): { readonly index: number;
 }
 
 function layerIdOf(layer: V1Layer): string {
-  return layer.assetLayer?.id ?? layer.fogLayer?.id ?? layer.effectsLayer?.id ?? "";
+  return layer.assetLayer?.id ?? layer.fogLayer?.id ?? layer.effectsLayer?.id ?? layer.markerLayer?.id ?? "";
 }
 
 function layerNameOf(layer: V1Layer): string {
-  return layer.assetLayer?.name ?? layer.fogLayer?.name ?? layer.effectsLayer?.name ?? "Layer";
+  return layer.assetLayer?.name ?? layer.fogLayer?.name ?? layer.effectsLayer?.name ?? layer.markerLayer?.name ?? "Layer";
 }
 
 function layerVisibleOf(layer: V1Layer): boolean {
-  return layer.assetLayer?.visible ?? layer.fogLayer?.visible ?? layer.effectsLayer?.visible ?? true;
+  return layer.assetLayer?.visible ?? layer.fogLayer?.visible ?? layer.effectsLayer?.visible ?? layer.markerLayer?.visible ?? true;
 }
 
 function withLayerNameAndVisibility(layer: V1Layer, name: string, visible: boolean): V1Layer {
   if (layer.assetLayer) return { assetLayer: { ...layer.assetLayer, name, visible } };
   if (layer.fogLayer) return { fogLayer: { ...layer.fogLayer, name, visible } };
   if (layer.effectsLayer) return { effectsLayer: { ...layer.effectsLayer, name, visible } };
+  if (layer.markerLayer) return { markerLayer: { ...layer.markerLayer, name, visible } };
   throw new Error("Unsupported layer");
 }
 
@@ -912,6 +1207,8 @@ export type SceneBatchOperation =
       readonly op: "add_wall";
       readonly vertices: readonly GridPointInput[];
       readonly visibleOnTable?: boolean;
+      readonly kind?: ObstructionKind;
+      readonly open?: boolean;
       readonly layerId?: string;
       readonly index?: number;
       readonly id?: string;
@@ -925,6 +1222,8 @@ export type SceneBatchOperation =
       readonly vertices?: readonly GridPointInput[];
       readonly visibleOnTable?: boolean;
       readonly name?: string;
+      readonly kind?: ObstructionKind;
+      readonly open?: boolean;
     }
   | {
       readonly op: "remove_wall";
@@ -1000,6 +1299,38 @@ export type SceneBatchOperation =
       readonly gridOpacity?: number;
       readonly ambientColor?: RgbColorInput;
       readonly ambientIntensity?: number;
+    }
+  | {
+      readonly op: "add_marker";
+      readonly position: GridPointInput;
+      readonly name?: string;
+      readonly color?: RgbColorInput;
+      readonly visionEnabled?: boolean;
+      readonly layerId?: string;
+      readonly index?: number;
+      readonly id?: string;
+    }
+  | {
+      readonly op: "update_marker";
+      readonly layerId?: string;
+      readonly markerIndex?: number;
+      readonly markerId?: string;
+      readonly name?: string;
+      readonly position?: GridPointInput;
+      readonly color?: RgbColorInput;
+      readonly visionEnabled?: boolean;
+    }
+  | {
+      readonly op: "remove_marker";
+      readonly layerId?: string;
+      readonly markerIndex?: number;
+      readonly markerId?: string;
+    }
+  | {
+      readonly op: "update_live_play";
+      readonly active?: boolean;
+      readonly visionRadius?: number;
+      readonly resetExplored?: boolean;
     };
 
 export class SceneOperationError extends Error {
@@ -1174,6 +1505,8 @@ async function applyBatchOperation(input: {
         ...base,
         vertices: operation.vertices,
         visibleOnTable: operation.visibleOnTable,
+        kind: operation.kind,
+        open: operation.open,
         layerId: operation.layerId,
         index: operation.index,
         id: operation.id,
@@ -1188,6 +1521,8 @@ async function applyBatchOperation(input: {
         vertices: operation.vertices,
         visibleOnTable: operation.visibleOnTable,
         name: operation.name,
+        kind: operation.kind,
+        open: operation.open,
       }));
     case "remove_wall":
       return reducerResult(await removeCloudSceneWall({
@@ -1340,6 +1675,42 @@ async function applyBatchOperation(input: {
         gridOpacity: operation.gridOpacity,
         ambientColor: operation.ambientColor,
         ambientIntensity: operation.ambientIntensity,
+      }));
+    case "add_marker":
+      return reducerResult(await addCloudSceneMarker({
+        ...base,
+        position: operation.position,
+        name: operation.name,
+        color: operation.color,
+        visionEnabled: operation.visionEnabled,
+        layerId: operation.layerId,
+        index: operation.index,
+        id: operation.id,
+      }));
+    case "update_marker":
+      return reducerResult(await updateCloudSceneMarker({
+        ...base,
+        layerId: operation.layerId,
+        markerIndex: operation.markerIndex,
+        markerId: operation.markerId,
+        name: operation.name,
+        position: operation.position,
+        color: operation.color,
+        visionEnabled: operation.visionEnabled,
+      }));
+    case "remove_marker":
+      return reducerResult(await removeCloudSceneMarker({
+        ...base,
+        layerId: operation.layerId,
+        markerIndex: operation.markerIndex,
+        markerId: operation.markerId,
+      }));
+    case "update_live_play":
+      return reducerResult(await updateCloudSceneLivePlay({
+        ...base,
+        active: operation.active,
+        visionRadius: operation.visionRadius,
+        resetExplored: operation.resetExplored,
       }));
   }
 }
@@ -1500,10 +1871,18 @@ function locateEffect(scene: V1Scene, effectId: string, requestedLayerId: string
   return null;
 }
 
-function withVersionAndLayer(scene: V1Scene, baseScene: V1Scene, layerIndex: number, layer: V1Layer["fogLayer"] | V1Layer["effectsLayer"]): V1Scene {
+function withVersionAndLayer(
+  scene: V1Scene,
+  baseScene: V1Scene,
+  layerIndex: number,
+  layer: V1Layer["fogLayer"] | V1Layer["effectsLayer"] | V1MarkerLayer
+): V1Scene {
   const layers = baseScene.layers.map((candidate, index) => {
     if (index !== layerIndex) return candidate;
-    return layer && "effects" in layer ? { effectsLayer: layer } : { fogLayer: layer as V1FogLayer };
+    if (!layer) return candidate;
+    if ("effects" in layer) return { effectsLayer: layer };
+    if ("markers" in layer) return { markerLayer: layer };
+    return { fogLayer: layer as V1FogLayer };
   });
   return { ...baseScene, version: scene.version + 1, layers };
 }

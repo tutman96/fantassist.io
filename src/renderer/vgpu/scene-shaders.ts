@@ -12,6 +12,7 @@ export interface SceneShaders {
   readonly lightAccumulation: ShaderSource;
   readonly lightGuide: ShaderSource;
   readonly composite: ShaderSource;
+  readonly visionMask: ShaderSource;
   readonly present: ShaderSource;
   readonly radianceCascade: ShaderSource;
   readonly radianceResolve: ShaderSource;

@@ -1,5 +1,6 @@
-import { createSampleSceneDocument, freezeSceneDocument, freezeSceneEnvironment, isValidRgbColor, normalizeSceneEnvironment } from "./scene-document";
-import type { AssetCalibration, AssetTransform, FogPolygon, ImageAsset, SceneDocument, SceneEffect, SceneEnvironment, SceneLayer, SceneLight } from "./scene-document";
+import { MAX_EXPLORED_MASK_CELLS, MAX_VISION_RADIUS, OBSTRUCTION_KINDS, createSampleSceneDocument, freezeLivePlayState, freezeSceneDocument, freezeSceneEnvironment, isOpenableObstruction, isValidRgbColor, normalizeLivePlayState, normalizeSceneEnvironment } from "./scene-document";
+import type { AssetCalibration, AssetTransform, FogPolygon, ImageAsset, LivePlayState, SceneDocument, SceneEffect, SceneEnvironment, SceneLayer, SceneLight, SceneMarker } from "./scene-document";
+import { revealExplored } from "./live-play-vision";
 import { getTableBounds, MAX_TABLE_SCALE, MIN_TABLE_SCALE } from "./table-camera";
 import type { DisplayConfiguration, GridBounds, GridPoint, TableCamera } from "./table-camera";
 
@@ -14,6 +15,7 @@ export interface FogPolygonSelection {
 }
 export interface LightSelection { readonly layerId: string; readonly lightIndex: number }
 export interface EffectSelection { readonly layerId: string; readonly effectId: string }
+export interface MarkerSelection { readonly layerId: string; readonly markerIndex: number }
 
 export interface EngineSnapshot<TScene> {
   readonly scene: TScene;
@@ -28,6 +30,7 @@ export interface SceneEngineSnapshot extends EngineSnapshot<SceneDocument> {
   readonly selectedFogPolygon: FogPolygonSelection | null;
   readonly selectedLight: LightSelection | null;
   readonly selectedEffect: EffectSelection | null;
+  readonly selectedMarker: MarkerSelection | null;
   readonly previewActive: boolean;
   readonly fogDrawingActive: boolean;
   readonly effectDrawingActive: boolean;
@@ -43,6 +46,7 @@ export interface SceneEngineSnapshot extends EngineSnapshot<SceneDocument> {
 export type SceneCommand =
   | { readonly type: "scene.rename"; readonly name: string }
   | { readonly type: "scene.environment.update"; readonly environment: SceneEnvironment }
+  | { readonly type: "scene.livePlay.update"; readonly livePlay: LivePlayState }
   | {
       readonly type: "asset.transform";
       readonly assetId: string;
@@ -94,12 +98,16 @@ export type SceneCommand =
   | { readonly type: "effect.update"; readonly layerId: string; readonly effectId: string; readonly effect: SceneEffect }
   | { readonly type: "effect.remove"; readonly layerId: string; readonly effectId: string }
   | { readonly type: "effect.selection.set"; readonly selection: EffectSelection | null }
+  | { readonly type: "marker.insert"; readonly layerId: string; readonly marker: SceneMarker; readonly index?: number }
+  | { readonly type: "marker.update"; readonly layerId: string; readonly markerIndex: number; readonly marker: SceneMarker }
+  | { readonly type: "marker.remove"; readonly layerId: string; readonly markerIndex: number }
+  | { readonly type: "marker.selection.set"; readonly selection: MarkerSelection | null }
   | { readonly type: "fog.layer.select"; readonly layerId: string | null }
   | { readonly type: "fog.selection.set"; readonly selection: FogPolygonSelection | null }
   | { readonly type: "selection.set"; readonly assetId: string | null };
 
 export type PreviewCommand = Extract<SceneCommand, {
-  readonly type: "asset.transform" | "table.camera" | "scene.environment.update" | "fog.polygon.insert" | "fog.polygon.update" | "fog.walls.update" | "light.insert" | "light.update" | "effect.insert" | "effect.update";
+  readonly type: "asset.transform" | "table.camera" | "scene.environment.update" | "scene.livePlay.update" | "fog.polygon.insert" | "fog.polygon.update" | "fog.walls.update" | "light.insert" | "light.update" | "effect.insert" | "effect.update" | "marker.update";
 }>;
 export interface PreviewToken {
   readonly id: number;
@@ -172,6 +180,7 @@ export interface SceneEngine {
 type HistoryEntry =
   | { readonly kind: "scene-rename"; readonly before: string; readonly after: string }
   | { readonly kind: "scene-environment"; readonly before: SceneEnvironment; readonly after: SceneEnvironment }
+  | { readonly kind: "live-play"; readonly before: LivePlayState; readonly after: LivePlayState }
   | { readonly kind: "layer-rename"; readonly layerId: string; readonly before: string; readonly after: string }
   | { readonly kind: "transform"; readonly assetId: string; readonly before: AssetTransform; readonly after: AssetTransform }
   | {
@@ -218,6 +227,13 @@ type HistoryEntry =
       readonly index: number;
       readonly before?: SceneEffect;
       readonly after?: SceneEffect;
+    }
+  | {
+      readonly kind: "marker";
+      readonly layerId: string;
+      readonly index: number;
+      readonly before?: SceneMarker;
+      readonly after?: SceneMarker;
     };
 
 interface ActivePreview {
@@ -287,6 +303,7 @@ export function createSceneEngine(initialScene = createSampleSceneDocument()): S
   let selectedFogPolygon: FogPolygonSelection | null = null;
   let selectedLight: LightSelection | null = null;
   let selectedEffect: EffectSelection | null = null;
+  let selectedMarker: MarkerSelection | null = null;
   let hoverFogCursorPoint: GridPoint | null = null;
   let hoverFogCursorCollection: FogPolygonCollection | null = null;
   let hoverEffectCursorPoint: GridPoint | null = null;
@@ -294,6 +311,7 @@ export function createSceneEngine(initialScene = createSampleSceneDocument()): S
   let preview: ActivePreview | undefined;
   let tokenSequence = 0;
   let disposed = false;
+  let suppressReveal = false;
   let undoStack: HistoryEntry[] = [];
   let redoStack: HistoryEntry[] = [];
   const listeners = new Set<EngineListener>();
@@ -315,6 +333,7 @@ export function createSceneEngine(initialScene = createSampleSceneDocument()): S
       selectedFogPolygon,
       selectedLight,
       selectedEffect,
+      selectedMarker,
       previewActive: preview !== undefined,
       fogDrawingActive: preview?.fogDrawing !== undefined,
       effectDrawingActive: preview?.effectDrawing !== undefined,
@@ -334,6 +353,9 @@ export function createSceneEngine(initialScene = createSampleSceneDocument()): S
 
   function publish(invalidation: RendererInvalidation) {
     if (disposed) return;
+    if (!suppressReveal && invalidation === "all" && !preview && committedScene.livePlay.active) {
+      committedScene = revealExplored(committedScene);
+    }
     presentationRevision++;
     snapshot = buildSnapshot(invalidation);
     for (const listener of listeners) listener();
@@ -394,6 +416,28 @@ export function createSceneEngine(initialScene = createSampleSceneDocument()): S
     }
     revision++;
     committedScene = applyEnvironment(committedScene, environment, revision);
+    publish("all");
+    return { ok: true, changed: true, revision };
+  }
+
+  function livePlayResult(
+    command: Extract<SceneCommand, { readonly type: "scene.livePlay.update" }>,
+    recordHistory: boolean,
+    publishUnchanged = false
+  ): CommandResult {
+    const error = validateLivePlay(command.livePlay);
+    if (error) return { ok: false, error, revision };
+    const livePlay = freezeLivePlayState(normalizeLivePlayState(command.livePlay));
+    if (sameLivePlay(committedScene.livePlay, livePlay)) {
+      if (publishUnchanged) publish("all");
+      return { ok: true, changed: false, revision };
+    }
+    if (recordHistory) {
+      undoStack = [...undoStack, { kind: "live-play", before: committedScene.livePlay, after: livePlay }];
+      redoStack = [];
+    }
+    revision++;
+    committedScene = applyLivePlay(committedScene, livePlay, revision);
     publish("all");
     return { ok: true, changed: true, revision };
   }
@@ -515,6 +559,7 @@ export function createSceneEngine(initialScene = createSampleSceneDocument()): S
       selectedAssetId = null;
       selectedLight = null;
       selectedEffect = null;
+      selectedMarker = null;
       publish("all");
       return { ok: true, changed: true, revision };
     }
@@ -588,6 +633,7 @@ export function createSceneEngine(initialScene = createSampleSceneDocument()): S
       selectedAssetId = null;
       selectedLight = null;
       selectedEffect = null;
+      selectedMarker = null;
     } else if (selectedFogPolygon?.layerId === layer.id && selectedFogPolygon.collection === "wall" && selectedFogPolygon.polygonIndex >= command.polygons.length) {
       selectedFogPolygon = null;
     }
@@ -617,6 +663,7 @@ export function createSceneEngine(initialScene = createSampleSceneDocument()): S
       selectedFogPolygon = null;
       selectedLayerId = layer.id;
       selectedEffect = null;
+      selectedMarker = null;
       publish("all");
       return { ok: true, changed: true, revision };
     }
@@ -684,6 +731,7 @@ export function createSceneEngine(initialScene = createSampleSceneDocument()): S
       selectedLayerId = layer.id;
       selectedFogPolygon = null;
       selectedLight = null;
+      selectedMarker = null;
       publish("all");
       return { ok: true, changed: true, revision };
     }
@@ -720,6 +768,75 @@ export function createSceneEngine(initialScene = createSampleSceneDocument()): S
     return { ok: true, changed: true, revision };
   }
 
+  function markerResult(
+    command: Extract<SceneCommand, { readonly type: "marker.insert" | "marker.update" | "marker.remove" }>,
+    recordHistory: boolean,
+    publishUnchanged = false
+  ): CommandResult {
+    const layer = committedScene.layers.find((candidate) => candidate.id === command.layerId);
+    if (!layer || layer.type !== "markers") {
+      return { ok: false, error: `Unknown marker layer '${command.layerId}'`, revision };
+    }
+    if (command.type === "marker.insert") {
+      const error = validateMarker(command.marker);
+      if (error) return { ok: false, error, revision };
+      if (findMarker(committedScene, command.marker.id)) {
+        return { ok: false, error: `Marker '${command.marker.id}' already exists`, revision };
+      }
+      const index = Math.min(layer.markers.length, Math.max(0, command.index ?? layer.markers.length));
+      if (recordHistory) {
+        undoStack = [...undoStack, { kind: "marker", layerId: layer.id, index, after: command.marker }];
+        redoStack = [];
+      }
+      revision++;
+      committedScene = applyMarker(committedScene, layer.id, index, command.marker, revision, true);
+      selectedMarker = { layerId: layer.id, markerIndex: index };
+      selectedAssetId = null;
+      selectedFogPolygon = null;
+      selectedLight = null;
+      selectedEffect = null;
+      selectedLayerId = layer.id;
+      publish("all");
+      return { ok: true, changed: true, revision };
+    }
+    if (command.markerIndex < 0 || command.markerIndex >= layer.markers.length) {
+      return { ok: false, error: `Unknown marker '${command.markerIndex}'`, revision };
+    }
+    const before = layer.markers[command.markerIndex];
+    if (command.type === "marker.update") {
+      const error = validateMarker(command.marker);
+      if (error) return { ok: false, error, revision };
+      if (command.marker.id !== before.id) return { ok: false, error: "Marker ID cannot be changed", revision };
+      if (sameMarker(before, command.marker)) {
+        if (publishUnchanged) publish("all");
+        return { ok: true, changed: false, revision };
+      }
+      if (recordHistory) {
+        undoStack = [...undoStack, { kind: "marker", layerId: layer.id, index: command.markerIndex, before, after: command.marker }];
+        redoStack = [];
+      }
+      revision++;
+      committedScene = applyMarker(committedScene, layer.id, command.markerIndex, command.marker, revision);
+      publish("all");
+      return { ok: true, changed: true, revision };
+    }
+    if (recordHistory) {
+      undoStack = [...undoStack, { kind: "marker", layerId: layer.id, index: command.markerIndex, before }];
+      redoStack = [];
+    }
+    revision++;
+    committedScene = applyMarker(committedScene, layer.id, command.markerIndex, undefined, revision);
+    if (selectedMarker?.layerId === layer.id) {
+      selectedMarker = selectedMarker.markerIndex === command.markerIndex
+        ? null
+        : selectedMarker.markerIndex > command.markerIndex
+          ? { ...selectedMarker, markerIndex: selectedMarker.markerIndex - 1 }
+          : selectedMarker;
+    }
+    publish("all");
+    return { ok: true, changed: true, revision };
+  }
+
   const engine: SceneEngine = {
     getSnapshot: () => snapshot,
     getCommittedSnapshot: () => Object.freeze({ scene: committedScene, revision }),
@@ -732,6 +849,7 @@ export function createSceneEngine(initialScene = createSampleSceneDocument()): S
       if (disposed) return { ok: false, error: "Scene engine is disposed", revision };
       if (command.type === "scene.rename") return sceneNameResult(command.name, true);
       if (command.type === "scene.environment.update") return environmentResult(command, true);
+      if (command.type === "scene.livePlay.update") return livePlayResult(command, true);
       if (command.type === "layer.rename") return layerNameResult(command.layerId, command.name, true);
       if (command.type === "asset.transform") return transformResult(command, true);
       if (command.type === "asset.calibration") {
@@ -764,6 +882,32 @@ export function createSceneEngine(initialScene = createSampleSceneDocument()): S
       if (command.type === "effect.insert" || command.type === "effect.update" || command.type === "effect.remove") {
         return effectResult(command, true);
       }
+      if (command.type === "marker.insert" || command.type === "marker.update" || command.type === "marker.remove") {
+        return markerResult(command, true);
+      }
+      if (command.type === "marker.selection.set") {
+        if (command.selection) {
+          const layer = committedScene.layers.find((candidate) => candidate.id === command.selection?.layerId);
+          if (layer?.type !== "markers" || !layer.markers[command.selection.markerIndex]) {
+            return { ok: false, error: "Unknown marker selection", revision };
+          }
+        }
+        if (
+          sameMarkerSelection(selectedMarker, command.selection) &&
+          selectedAssetId === null &&
+          selectedFogPolygon === null &&
+          selectedLight === null &&
+          selectedEffect === null
+        ) return { ok: true, changed: false, revision };
+        selectedMarker = command.selection ? Object.freeze({ ...command.selection }) : null;
+        selectedLayerId = command.selection?.layerId ?? selectedLayerId;
+        selectedAssetId = null;
+        selectedFogPolygon = null;
+        selectedLight = null;
+        selectedEffect = null;
+        publish("editor");
+        return { ok: true, changed: true, revision };
+      }
       if (command.type === "asset.insert") {
         if (findAsset(committedScene, command.asset.id)) {
           return { ok: false, error: `Asset '${command.asset.id}' already exists`, revision };
@@ -784,6 +928,7 @@ export function createSceneEngine(initialScene = createSampleSceneDocument()): S
         selectedFogPolygon = null;
         selectedLight = null;
         selectedEffect = null;
+        selectedMarker = null;
         publish("all");
         return { ok: true, changed: true, revision };
       }
@@ -820,7 +965,9 @@ export function createSceneEngine(initialScene = createSampleSceneDocument()): S
           ? command.layer.assetIds.length > 0
           : command.layer.type === "fog"
             ? command.layer.assetIds.length > 0 || command.layer.fogPolygons.length > 0 || command.layer.fogClearPolygons.length > 0 || command.layer.obstructionPolygons.length > 0 || command.layer.lightSources.length > 0
-            : command.layer.effects.length > 0;
+            : command.layer.type === "markers"
+              ? command.layer.markers.length > 0
+              : command.layer.effects.length > 0;
         if (nonEmpty) {
           return { ok: false, error: "Only empty layers can be inserted", revision };
         }
@@ -839,7 +986,7 @@ export function createSceneEngine(initialScene = createSampleSceneDocument()): S
         const index = committedScene.layers.findIndex((layer) => layer.id === command.layerId);
         if (index < 0) return { ok: false, error: `Unknown layer '${command.layerId}'`, revision };
         const layer = committedScene.layers[index];
-        const assetIds = layer.type === "effects" ? [] : layer.assetIds;
+        const assetIds = layer.type === "effects" || layer.type === "markers" ? [] : layer.assetIds;
         const assets = assetIds.flatMap((id) => {
           const asset = findAsset(committedScene, id);
           return asset ? [asset] : [];
@@ -853,6 +1000,7 @@ export function createSceneEngine(initialScene = createSampleSceneDocument()): S
         if (selectedFogPolygon?.layerId === layer.id) selectedFogPolygon = null;
         if (selectedLight?.layerId === layer.id) selectedLight = null;
         if (selectedEffect?.layerId === layer.id) selectedEffect = null;
+        if (selectedMarker?.layerId === layer.id) selectedMarker = null;
         publish("all");
         return { ok: true, changed: true, revision };
       }
@@ -889,12 +1037,14 @@ export function createSceneEngine(initialScene = createSampleSceneDocument()): S
           && selectedFogPolygon === null
           && selectedLight === null
           && selectedEffect === null
+          && selectedMarker === null
         ) return { ok: true, changed: false, revision };
         selectedLayerId = command.layerId;
         selectedAssetId = null;
         selectedFogPolygon = null;
         selectedLight = null;
         selectedEffect = null;
+        selectedMarker = null;
         publish("editor");
         return { ok: true, changed: true, revision };
       }
@@ -902,12 +1052,13 @@ export function createSceneEngine(initialScene = createSampleSceneDocument()): S
         if (command.layerId !== null && !committedScene.layers.some((layer) => layer.id === command.layerId && layer.type === "fog")) {
           return { ok: false, error: `Unknown fog layer '${command.layerId}'`, revision };
         }
-        if (selectedLayerId === command.layerId && selectedAssetId === null && selectedFogPolygon === null && selectedLight === null && selectedEffect === null) return { ok: true, changed: false, revision };
+        if (selectedLayerId === command.layerId && selectedAssetId === null && selectedFogPolygon === null && selectedLight === null && selectedEffect === null && selectedMarker === null) return { ok: true, changed: false, revision };
         selectedLayerId = command.layerId;
         selectedFogPolygon = null;
         selectedAssetId = null;
         selectedLight = null;
         selectedEffect = null;
+        selectedMarker = null;
         publish("editor");
         return { ok: true, changed: true, revision };
       }
@@ -919,7 +1070,7 @@ export function createSceneEngine(initialScene = createSampleSceneDocument()): S
             : undefined;
           if (!polygon) return { ok: false, error: "Unknown fog polygon selection", revision };
         }
-        if (sameFogSelection(selectedFogPolygon, command.selection) && selectedAssetId === null && selectedLight === null) {
+        if (sameFogSelection(selectedFogPolygon, command.selection) && selectedAssetId === null && selectedLight === null && selectedMarker === null) {
           return { ok: true, changed: false, revision };
         }
         selectedFogPolygon = command.selection;
@@ -927,6 +1078,7 @@ export function createSceneEngine(initialScene = createSampleSceneDocument()): S
         selectedAssetId = null;
         selectedLight = null;
         selectedEffect = null;
+        selectedMarker = null;
         publish("editor");
         return { ok: true, changed: true, revision };
       }
@@ -937,7 +1089,7 @@ export function createSceneEngine(initialScene = createSampleSceneDocument()): S
             return { ok: false, error: "Unknown light selection", revision };
           }
         }
-        if (sameLightSelection(selectedLight, command.selection) && selectedAssetId === null && selectedFogPolygon === null) {
+        if (sameLightSelection(selectedLight, command.selection) && selectedAssetId === null && selectedFogPolygon === null && selectedMarker === null) {
           return { ok: true, changed: false, revision };
         }
         selectedLight = command.selection;
@@ -945,6 +1097,7 @@ export function createSceneEngine(initialScene = createSampleSceneDocument()): S
         selectedAssetId = null;
         selectedFogPolygon = null;
         selectedEffect = null;
+        selectedMarker = null;
         publish("editor");
         return { ok: true, changed: true, revision };
       }
@@ -953,7 +1106,7 @@ export function createSceneEngine(initialScene = createSampleSceneDocument()): S
           const effect = effectBySelection(committedScene, command.selection);
           if (!effect) return { ok: false, error: "Unknown effect selection", revision };
         }
-        if (sameEffectSelection(selectedEffect, command.selection) && selectedAssetId === null && selectedFogPolygon === null && selectedLight === null) {
+        if (sameEffectSelection(selectedEffect, command.selection) && selectedAssetId === null && selectedFogPolygon === null && selectedLight === null && selectedMarker === null) {
           return { ok: true, changed: false, revision };
         }
         selectedEffect = command.selection ? Object.freeze({ ...command.selection }) : null;
@@ -961,13 +1114,14 @@ export function createSceneEngine(initialScene = createSampleSceneDocument()): S
         selectedLayerId = command.selection?.layerId ?? selectedLayerId;
         selectedFogPolygon = null;
         selectedLight = null;
+        selectedMarker = null;
         publish("editor");
         return { ok: true, changed: true, revision };
       }
       if (command.assetId !== null && !findAsset(committedScene, command.assetId)) {
         return { ok: false, error: `Unknown asset '${command.assetId}'`, revision };
       }
-      if (selectedAssetId === command.assetId && selectedFogPolygon === null && selectedLight === null) {
+      if (selectedAssetId === command.assetId && selectedFogPolygon === null && selectedLight === null && selectedMarker === null) {
         return { ok: true, changed: false, revision };
       }
       const selectedAsset = command.assetId !== null ? findAsset(committedScene, command.assetId) : undefined;
@@ -976,6 +1130,7 @@ export function createSceneEngine(initialScene = createSampleSceneDocument()): S
       selectedFogPolygon = null;
       selectedLight = null;
       selectedEffect = null;
+      selectedMarker = null;
       publish("editor");
       return { ok: true, changed: true, revision };
     },
@@ -988,6 +1143,10 @@ export function createSceneEngine(initialScene = createSampleSceneDocument()): S
           ? validateTable(command.table)
           : command.type === "scene.environment.update"
             ? validateEnvironment(command.environment)
+          : command.type === "scene.livePlay.update"
+            ? validateLivePlay(command.livePlay)
+          : command.type === "marker.update"
+            ? validateMarker(command.marker)
           : command.type === "light.insert" || command.type === "light.update"
             ? validateLight(command.light)
             : command.type === "effect.insert" || command.type === "effect.update"
@@ -1011,6 +1170,11 @@ export function createSceneEngine(initialScene = createSampleSceneDocument()): S
           throw new Error("Unknown effect");
         }
       }
+      if (command.type === "marker.update") {
+        const layer = committedScene.layers.find((candidate) => candidate.id === command.layerId);
+        if (layer?.type !== "markers" || !layer.markers[command.markerIndex]) throw new Error("Unknown marker");
+        if (layer.markers[command.markerIndex].id !== command.marker.id) throw new Error("Marker ID cannot be changed");
+      }
       if (error) throw new Error(error);
       const token = Object.freeze({ id: ++tokenSequence });
       preview = {
@@ -1019,7 +1183,9 @@ export function createSceneEngine(initialScene = createSampleSceneDocument()): S
           ? { type: "table.camera", table: freezeTable(command.table) }
           : command.type === "scene.environment.update"
             ? { type: "scene.environment.update", environment: freezeSceneEnvironment(normalizeSceneEnvironment(command.environment)) }
-            : command,
+            : command.type === "scene.livePlay.update"
+              ? { type: "scene.livePlay.update", livePlay: freezeLivePlayState(normalizeLivePlayState(command.livePlay)) }
+              : command,
       };
       publish("editor");
       return token;
@@ -1036,6 +1202,18 @@ export function createSceneEngine(initialScene = createSampleSceneDocument()): S
       } else if (command.type === "scene.environment.update") {
         if (validateEnvironment(command.environment)) return;
         preview.command = { type: "scene.environment.update", environment: freezeSceneEnvironment(normalizeSceneEnvironment(command.environment)) };
+      } else if (command.type === "scene.livePlay.update") {
+        if (validateLivePlay(command.livePlay)) return;
+        preview.command = { type: "scene.livePlay.update", livePlay: freezeLivePlayState(normalizeLivePlayState(command.livePlay)) };
+      } else if (command.type === "marker.update") {
+        if (
+          preview.command.type !== "marker.update" ||
+          preview.command.layerId !== command.layerId ||
+          preview.command.markerIndex !== command.markerIndex ||
+          validateMarker(command.marker) ||
+          preview.command.marker.id !== command.marker.id
+        ) return;
+        preview.command = command;
       } else if (command.type === "light.insert" || command.type === "light.update") {
         if (preview.command.type !== command.type || preview.command.layerId !== command.layerId || validateLight(command.light)) return;
         if (command.type === "light.update" && (preview.command.type !== "light.update" || preview.command.lightIndex !== command.lightIndex)) return;
@@ -1071,6 +1249,8 @@ export function createSceneEngine(initialScene = createSampleSceneDocument()): S
       if (command.type === "asset.transform") return transformResult(command, true, true);
       if (command.type === "table.camera") return tableResult(command, true, true);
       if (command.type === "scene.environment.update") return environmentResult(command, true, true);
+      if (command.type === "scene.livePlay.update") return livePlayResult(command, true, true);
+      if (command.type === "marker.update") return markerResult(command, true, true);
       if (command.type === "light.insert" || command.type === "light.update") return lightResult(command, true, true);
       if (command.type === "effect.insert" || command.type === "effect.update") return effectResult(command, true, true);
       if (command.type === "fog.walls.update") return wallResult(command, true, true);
@@ -1754,6 +1934,9 @@ export function createSceneEngine(initialScene = createSampleSceneDocument()): S
       if (entry.kind === "scene-environment") {
         return environmentResult({ type: "scene.environment.update", environment: entry.before }, false);
       }
+      if (entry.kind === "live-play") {
+        return livePlayResult({ type: "scene.livePlay.update", livePlay: entry.before }, false);
+      }
       if (entry.kind === "layer-rename") return layerNameResult(entry.layerId, entry.before, false);
       if (entry.kind === "remove") {
         revision++;
@@ -1761,6 +1944,9 @@ export function createSceneEngine(initialScene = createSampleSceneDocument()): S
         selectedAssetId = entry.asset.id;
         selectedLayerId = entry.asset.layerId;
         selectedFogPolygon = null;
+        selectedLight = null;
+        selectedEffect = null;
+        selectedMarker = null;
         publish("all");
         return { ok: true, changed: true, revision };
       }
@@ -1821,6 +2007,13 @@ export function createSceneEngine(initialScene = createSampleSceneDocument()): S
             : { type: "effect.insert", layerId: entry.layerId, index: entry.index, effect: entry.before }
           : { type: "effect.remove", layerId: entry.layerId, effectId: entry.effectId }, false);
       }
+      if (entry.kind === "marker") {
+        return markerResult(entry.before
+          ? entry.after
+            ? { type: "marker.update", layerId: entry.layerId, markerIndex: entry.index, marker: entry.before }
+            : { type: "marker.insert", layerId: entry.layerId, index: entry.index, marker: entry.before }
+          : { type: "marker.remove", layerId: entry.layerId, markerIndex: entry.index }, false);
+      }
       if (entry.kind === "calibration") {
         return calibrationResult(entry.assetId, entry.before.calibration, entry.before.transform, false);
       }
@@ -1849,6 +2042,9 @@ export function createSceneEngine(initialScene = createSampleSceneDocument()): S
       if (entry.kind === "scene-environment") {
         return environmentResult({ type: "scene.environment.update", environment: entry.after }, false);
       }
+      if (entry.kind === "live-play") {
+        return livePlayResult({ type: "scene.livePlay.update", livePlay: entry.after }, false);
+      }
       if (entry.kind === "layer-rename") return layerNameResult(entry.layerId, entry.after, false);
       if (entry.kind === "remove") {
         revision++;
@@ -1866,11 +2062,12 @@ export function createSceneEngine(initialScene = createSampleSceneDocument()): S
       if (entry.kind === "remove-layer") {
         revision++;
         committedScene = applyLayerDelete(committedScene, entry.layer.id, revision);
-        if (selectedAssetId && entry.layer.type !== "effects" && entry.layer.assetIds.includes(selectedAssetId)) selectedAssetId = null;
+        if (selectedAssetId && entry.layer.type !== "effects" && entry.layer.type !== "markers" && entry.layer.assetIds.includes(selectedAssetId)) selectedAssetId = null;
         if (selectedLayerId === entry.layer.id) selectedLayerId = null;
         if (selectedFogPolygon?.layerId === entry.layer.id) selectedFogPolygon = null;
         if (selectedLight?.layerId === entry.layer.id) selectedLight = null;
         if (selectedEffect?.layerId === entry.layer.id) selectedEffect = null;
+        if (selectedMarker?.layerId === entry.layer.id) selectedMarker = null;
         publish("all");
         return { ok: true, changed: true, revision };
       }
@@ -1924,6 +2121,13 @@ export function createSceneEngine(initialScene = createSampleSceneDocument()): S
             : { type: "effect.insert", layerId: entry.layerId, index: entry.index, effect: entry.after }
           : { type: "effect.remove", layerId: entry.layerId, effectId: entry.effectId }, false);
       }
+      if (entry.kind === "marker") {
+        return markerResult(entry.after
+          ? entry.before
+            ? { type: "marker.update", layerId: entry.layerId, markerIndex: entry.index, marker: entry.after }
+            : { type: "marker.insert", layerId: entry.layerId, index: entry.index, marker: entry.after }
+          : { type: "marker.remove", layerId: entry.layerId, markerIndex: entry.index }, false);
+      }
       if (entry.kind === "calibration") {
         return calibrationResult(entry.assetId, entry.after.calibration, entry.after.transform, false);
       }
@@ -1944,13 +2148,16 @@ export function createSceneEngine(initialScene = createSampleSceneDocument()): S
       selectedFogPolygon = null;
       selectedLight = null;
       selectedEffect = null;
+      selectedMarker = null;
       hoverFogCursorPoint = null;
       hoverFogCursorCollection = null;
       hoverGridSnapPoint = null;
       preview = undefined;
       undoStack = [];
       redoStack = [];
+      suppressReveal = true;
       publish("all");
+      suppressReveal = false;
     },
     dispose() {
       disposed = true;
@@ -2314,6 +2521,9 @@ function applyPreview(scene: SceneDocument, command: PreviewCommand, version: nu
   if (command.type === "scene.environment.update") {
     return applyEnvironment(scene, freezeSceneEnvironment(normalizeSceneEnvironment(command.environment)), version);
   }
+  if (command.type === "scene.livePlay.update") {
+    return applyLivePlay(scene, freezeLivePlayState(normalizeLivePlayState(command.livePlay)), version);
+  }
   if (command.type === "light.insert") return applyLight(scene, command.layerId, command.index ?? lightCollectionById(scene, command.layerId).length, command.light, version, true);
   if (command.type === "light.update") return applyLight(scene, command.layerId, command.lightIndex, command.light, version);
   if (command.type === "effect.insert") return applyEffect(scene, command.layerId, command.index ?? effectCollectionById(scene, command.layerId).length, command.effect, version, true);
@@ -2321,6 +2531,7 @@ function applyPreview(scene: SceneDocument, command: PreviewCommand, version: nu
     const index = effectCollectionById(scene, command.layerId).findIndex((effect) => effect.id === command.effectId);
     return applyEffect(scene, command.layerId, index, command.effect, version);
   }
+  if (command.type === "marker.update") return applyMarker(scene, command.layerId, command.markerIndex, command.marker, version);
   if (command.type === "fog.walls.update") return applyWallPolygons(scene, command.layerId, command.polygons, version);
   return applyFogPolygon(
     scene,
@@ -2354,6 +2565,31 @@ function applyEffect(
         else effects[index] = effect;
       } else effects.splice(index, 1);
       return { ...layer, effects };
+    }),
+  });
+}
+
+function applyMarker(
+  scene: SceneDocument,
+  layerId: string,
+  index: number,
+  marker: SceneMarker | undefined,
+  version: number,
+  insert = false
+): SceneDocument {
+  return freezeSceneDocument({
+    ...scene,
+    version,
+    layers: scene.layers.map((layer) => {
+      if (layer.id !== layerId || layer.type !== "markers") return layer;
+      const markers = [...layer.markers];
+      if (marker) {
+        if (insert) markers.splice(index, 0, marker);
+        else markers[index] = marker;
+      } else {
+        markers.splice(index, 1);
+      }
+      return { ...layer, markers };
     }),
   });
 }
@@ -2456,6 +2692,10 @@ function applyEnvironment(scene: SceneDocument, environment: SceneEnvironment, v
   return freezeSceneDocument({ ...scene, version, environment });
 }
 
+function applyLivePlay(scene: SceneDocument, livePlay: LivePlayState, version: number): SceneDocument {
+  return freezeSceneDocument({ ...scene, version, livePlay });
+}
+
 function applyInsert(scene: SceneDocument, asset: ImageAsset, version: number): SceneDocument {
   const layers = scene.layers.map((layer) => layer.id === asset.layerId && layer.type === "assets"
     ? { ...layer, assetIds: [...layer.assetIds, asset.id] }
@@ -2519,7 +2759,7 @@ function applyLayerRemove(scene: SceneDocument, layerId: string, version: number
 
 function applyLayerDelete(scene: SceneDocument, layerId: string, version: number): SceneDocument {
   const layer = scene.layers.find((candidate) => candidate.id === layerId);
-  const removedIds = new Set(layer && layer.type !== "effects" ? layer.assetIds : []);
+  const removedIds = new Set(layer && layer.type !== "effects" && layer.type !== "markers" ? layer.assetIds : []);
   return freezeSceneDocument({
     ...scene,
     version,
@@ -3034,6 +3274,7 @@ function effectGeometryKind(effect: SceneEffect): "polygon" | "open-path" | "poi
 function isLayerEmpty(layer: SceneLayer): boolean {
   if (layer.type === "assets") return layer.assetIds.length === 0;
   if (layer.type === "effects") return layer.effects.length === 0;
+  if (layer.type === "markers") return layer.markers.length === 0;
   return layer.assetIds.length === 0 && layer.fogPolygons.length === 0 &&
     layer.fogClearPolygons.length === 0 && layer.obstructionPolygons.length === 0 && layer.lightSources.length === 0;
 }
@@ -3050,7 +3291,7 @@ function orderAssets(
   layers: readonly SceneLayer[],
   assetsById: ReadonlyMap<string, ImageAsset>
 ): ImageAsset[] {
-  return layers.flatMap((layer) => (layer.type === "effects" ? [] : layer.assetIds).flatMap((assetId) => {
+  return layers.flatMap((layer) => (layer.type === "effects" || layer.type === "markers" ? [] : layer.assetIds).flatMap((assetId) => {
     const asset = assetsById.get(assetId);
     return asset ? [asset] : [];
   }));
@@ -3100,6 +3341,14 @@ function validateTable(table: TableCamera): string | null {
 function validateFogPolygon(polygon: FogPolygon, collection: FogPolygonCollection, preview = false): string | null {
   if (typeof polygon.visibleOnTable !== "boolean") return "Fog visibility must be a boolean";
   if (!polygon.vertices.every(isFinitePoint)) return "Fog vertices must contain finite numbers";
+  if (collection === "wall") {
+    const kind = polygon.kind ?? "wall";
+    if (!(OBSTRUCTION_KINDS as readonly string[]).includes(kind)) return "Unknown obstruction kind";
+    if (polygon.open !== undefined && typeof polygon.open !== "boolean") return "Obstruction open state must be a boolean";
+    if (polygon.open && !isOpenableObstruction(kind)) return "Only doors and portcullises can be open";
+  } else if (polygon.kind !== undefined || polygon.open !== undefined) {
+    return "Only walls support obstruction kind and open state";
+  }
   const minimum = collection === "wall" ? 2 : 3;
   if (!preview && dedupeClosingVertex(polygon.vertices).length < minimum) {
     return collection === "wall" ? "Walls require at least two vertices" : "Fog polygons require at least three vertices";
@@ -3110,6 +3359,8 @@ function validateFogPolygon(polygon: FogPolygon, collection: FogPolygonCollectio
 function sameFogPolygon(left: FogPolygon, right: FogPolygon): boolean {
   return left.id === right.id && left.name === right.name &&
     left.visibleOnTable === right.visibleOnTable &&
+    (left.kind ?? "wall") === (right.kind ?? "wall") &&
+    (left.open ?? false) === (right.open ?? false) &&
     left.vertices.length === right.vertices.length &&
     left.vertices.every((vertex, index) => samePoint(vertex, right.vertices[index]));
 }
@@ -3176,6 +3427,88 @@ function sameEnvironment(left: SceneEnvironment, right: SceneEnvironment): boole
     sameRgb(left.ambient.color, right.ambient.color) &&
     left.ambient.intensity === right.ambient.intensity
   );
+}
+
+function validateLivePlay(livePlay: LivePlayState): string | null {
+  if (!livePlay || typeof livePlay !== "object") return "Live play state is required";
+  if (typeof livePlay.active !== "boolean") return "Live play active state must be a boolean";
+  if (!Number.isFinite(livePlay.visionRadius) || livePlay.visionRadius <= 0 || livePlay.visionRadius > MAX_VISION_RADIUS) {
+    return `Vision radius must be greater than 0 and at most ${MAX_VISION_RADIUS} grid units`;
+  }
+  if (livePlay.explored !== undefined) {
+    const explored = livePlay.explored;
+    if (!(explored.cells instanceof Uint8Array)) return "Explored mask cells must be bytes";
+    if (!Number.isInteger(explored.originX) || !Number.isInteger(explored.originY)) {
+      return "Explored mask origin must be an integer grid coordinate";
+    }
+    if (!Number.isInteger(explored.columns) || !Number.isInteger(explored.rows) || explored.columns <= 0 || explored.rows <= 0) {
+      return "Explored mask dimensions must be positive integers";
+    }
+    if (explored.columns * explored.rows > MAX_EXPLORED_MASK_CELLS) return "Explored mask is too large";
+    if (explored.columns * explored.rows !== explored.cells.length) {
+      return "Explored mask cell count does not match its dimensions";
+    }
+  }
+  return null;
+}
+
+function validateMarker(marker: SceneMarker): string | null {
+  if (!marker || typeof marker !== "object") return "Marker is required";
+  if (typeof marker.id !== "string" || marker.id.trim().length === 0 || marker.id.length > 128) {
+    return "Marker id must be a non-empty string of at most 128 characters";
+  }
+  if (typeof marker.name !== "string" || marker.name.trim().length === 0 || marker.name.length > 120) {
+    return "Marker name must be 1 to 120 characters";
+  }
+  if (!marker.position || !isFinitePoint(marker.position)) return "Marker position must contain finite numbers";
+  if (!isValidRgbColor(marker.color)) return "Marker color must be RGB integers from 0 to 255";
+  if (typeof marker.visionEnabled !== "boolean") return "Marker vision state must be a boolean";
+  return null;
+}
+
+function sameMarker(left: SceneMarker, right: SceneMarker): boolean {
+  return (
+    left.id === right.id &&
+    left.name === right.name &&
+    left.position.x === right.position.x &&
+    left.position.y === right.position.y &&
+    left.color.r === right.color.r &&
+    left.color.g === right.color.g &&
+    left.color.b === right.color.b &&
+    left.visionEnabled === right.visionEnabled
+  );
+}
+
+function sameMarkerSelection(left: MarkerSelection | null, right: MarkerSelection | null): boolean {
+  return left === right || Boolean(left && right && left.layerId === right.layerId && left.markerIndex === right.markerIndex);
+}
+
+function findMarker(scene: SceneDocument, markerId: string): SceneMarker | undefined {
+  for (const layer of scene.layers) {
+    if (layer.type !== "markers") continue;
+    const marker = layer.markers.find((candidate) => candidate.id === markerId);
+    if (marker) return marker;
+  }
+  return undefined;
+}
+
+function sameLivePlay(left: LivePlayState, right: LivePlayState): boolean {
+  if (
+    left.active !== right.active ||
+    left.visionRadius !== right.visionRadius
+  ) return false;
+  if (!left.explored || !right.explored) return left.explored === right.explored;
+  if (
+    left.explored.originX !== right.explored.originX ||
+    left.explored.originY !== right.explored.originY ||
+    left.explored.columns !== right.explored.columns ||
+    left.explored.rows !== right.explored.rows ||
+    left.explored.cells.length !== right.explored.cells.length
+  ) return false;
+  for (let index = 0; index < left.explored.cells.length; index += 1) {
+    if (left.explored.cells[index] !== right.explored.cells[index]) return false;
+  }
+  return true;
 }
 
 function sameTransform(left: AssetTransform, right: AssetTransform): boolean {
