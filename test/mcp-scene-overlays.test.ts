@@ -804,3 +804,76 @@ test("MCP markers and live play persist unique-colored vision indicators and exp
     /finite numbers/
   );
 });
+
+test("MCP effect inputs accept every canonical effect kind and common aliases", async () => {
+  const { store, sceneKey } = await seedScene();
+  const polygon = [{ x: 2, y: 2 }, { x: 6, y: 2 }, { x: 6, y: 6 }, { x: 2, y: 6 }];
+  const path = [{ x: 2, y: 2 }, { x: 6, y: 2 }];
+  const canonicalKinds = [
+    "rain", "embers", "fireflies", "cloud", "acid-pool", "lava-pool", "ice-field",
+    "creeping-vines", "underwater-caustics", "vortex", "portal", "wall-of-fire",
+  ] as const;
+  for (const kind of canonicalKinds) {
+    const added = await addCloudSceneEffect({
+      store,
+      userId: USER_ID,
+      sceneKey,
+      effect: kind === "portal"
+        ? { kind, position: { x: 4, y: 4 } }
+        : kind === "wall-of-fire"
+          ? { kind, vertices: path }
+          : { kind, vertices: polygon },
+    });
+    assert.equal(added.effect.kind, kind);
+  }
+
+  const aliases: readonly (readonly [string, string])[] = [
+    ["water-caustics", "underwater-caustics"],
+    ["caustics", "underwater-caustics"],
+    ["waterCaustics", "underwater-caustics"],
+    ["water_caustics", "underwater-caustics"],
+    ["lava", "lava-pool"],
+    ["lava_pool", "lava-pool"],
+    ["lavaPool", "lava-pool"],
+    ["magma", "lava-pool"],
+    ["acid", "acid-pool"],
+    ["acid_pool", "acid-pool"],
+    ["ice", "ice-field"],
+    ["ice_field", "ice-field"],
+    ["vines", "creeping-vines"],
+    ["creeping_vines", "creeping-vines"],
+    ["wall_of_fire", "wall-of-fire"],
+    ["wallOfFire", "wall-of-fire"],
+    ["fire-wall", "wall-of-fire"],
+    ["firefly", "fireflies"],
+    ["fire-flies", "fireflies"],
+  ];
+  for (const [kind, canonical] of aliases) {
+    const added = await addCloudSceneEffect({
+      store,
+      userId: USER_ID,
+      sceneKey,
+      effect: canonical === "wall-of-fire" ? { kind, vertices: path } : { kind, vertices: polygon },
+    });
+    assert.equal(added.effect.kind, canonical);
+    if (added.effect.kind === "lava-pool") {
+      assert.equal(added.effect.crust, 0.58);
+      assert.equal(added.effect.minTemperature, 400);
+      assert.equal(added.effect.maxTemperature, 6000);
+    }
+  }
+
+  const state = await getCloudSceneState(store, USER_ID, sceneKey);
+  const effectsLayer = state.layers.find((layer) => layer.type === "effects");
+  assert.ok(effectsLayer && effectsLayer.type === "effects");
+  assert.equal(effectsLayer.effects.length, canonicalKinds.length + aliases.length);
+  await assert.rejects(
+    () => addCloudSceneEffect({
+      store,
+      userId: USER_ID,
+      sceneKey,
+      effect: { kind: "lava-lamp", vertices: polygon },
+    }),
+    /Unsupported effect kind 'lava-lamp'/
+  );
+});

@@ -41,8 +41,23 @@ import {
 } from "./scene-editing";
 
 export type FogPolygonCollection = "fog" | "clear";
-export type EffectKind = "rain" | "embers" | "fireflies" | "cloud" | "acid-pool" | "lava-pool" | "ice-field" | "creeping-vines" | "underwater-caustics" | "vortex" | "portal" | "wall-of-fire";
-export type EffectKindInput = EffectKind | "water-caustics" | "caustics";
+export const EFFECT_KINDS = [
+  "rain", "embers", "fireflies", "cloud", "acid-pool", "lava-pool", "ice-field",
+  "creeping-vines", "underwater-caustics", "vortex", "portal", "wall-of-fire",
+] as const;
+export type EffectKind = (typeof EFFECT_KINDS)[number];
+export const EFFECT_KIND_ALIASES = [
+  "water-caustics", "caustics", "water_caustics", "waterCaustics", "underwater_caustics", "underwaterCaustics",
+  "lava", "lava_pool", "lavaPool", "lava-lake", "magma", "magma-pool", "magma_pool", "magmaPool",
+  "acid", "acid_pool", "acidPool",
+  "ice", "ice_field", "iceField",
+  "vines", "creeping_vines", "creepingVines", "creeping-vine",
+  "wall_of_fire", "wallOfFire", "fire-wall", "firewall",
+  "firefly", "fire-flies", "fireFlies",
+] as const;
+export const EFFECT_KIND_INPUTS = [...EFFECT_KINDS, ...EFFECT_KIND_ALIASES] as const;
+export type EffectKindAlias = (typeof EFFECT_KIND_ALIASES)[number];
+export type EffectKindInput = EffectKind | EffectKindAlias | (string & {});
 
 export interface GridPointInput {
   readonly x: number;
@@ -2447,13 +2462,45 @@ function effectIdOf(effect: V1Effect): string | null {
   return (effect.rain ?? effect.embers ?? effect.fireflies ?? effect.cloud ?? effect.acidPool ?? effect.lavaPool ?? effect.iceField ?? effect.creepingVines ?? effect.underwaterCaustics ?? effect.vortex ?? effect.portal ?? effect.wallOfFire)?.id ?? null;
 }
 
-function normalizeEffectKind(value: unknown): EffectKind | null {
-  if (value === "water-caustics" || value === "caustics") return "underwater-caustics";
-  return isEffectKind(value) ? value : null;
+export function normalizeEffectKind(value: unknown): EffectKind | null {
+  if (typeof value !== "string") return null;
+  const normalized = value.trim()
+    .replace(/([a-z0-9])([A-Z])/g, "$1-$2")
+    .toLowerCase()
+    .replace(/[_\s]+/g, "-")
+    .replace(/-+/g, "-")
+    .replace(/^-|-$/g, "");
+  if (isEffectKind(normalized)) return normalized;
+  switch (normalized) {
+    case "lava":
+    case "lava-lake":
+    case "magma":
+    case "magma-pool":
+      return "lava-pool";
+    case "acid":
+      return "acid-pool";
+    case "ice":
+      return "ice-field";
+    case "vines":
+    case "creeping-vine":
+      return "creeping-vines";
+    case "water":
+    case "water-caustics":
+    case "caustics":
+      return "underwater-caustics";
+    case "fire-wall":
+    case "firewall":
+      return "wall-of-fire";
+    case "firefly":
+    case "fire-flies":
+      return "fireflies";
+    default:
+      return null;
+  }
 }
 
 function isEffectKind(value: unknown): value is EffectKind {
-  return value === "rain" || value === "embers" || value === "fireflies" || value === "cloud" || value === "acid-pool" || value === "lava-pool" || value === "ice-field" || value === "creeping-vines" || value === "underwater-caustics" || value === "vortex" || value === "portal" || value === "wall-of-fire";
+  return typeof value === "string" && (EFFECT_KINDS as readonly string[]).includes(value);
 }
 
 function findEffectState(state: CloudSceneState, layerId: string, effectId: string): CloudEffectState {
