@@ -42,6 +42,7 @@ import {
 
 export type FogPolygonCollection = "fog" | "clear";
 export type EffectKind = "rain" | "embers" | "fireflies" | "cloud" | "acid-pool" | "lava-pool" | "ice-field" | "creeping-vines" | "underwater-caustics" | "vortex" | "portal" | "wall-of-fire";
+export type EffectKindInput = EffectKind | "water-caustics" | "caustics";
 
 export interface GridPointInput {
   readonly x: number;
@@ -66,7 +67,7 @@ export interface LightInput {
 }
 
 export interface EffectInput {
-  readonly kind: EffectKind;
+  readonly kind: EffectKindInput;
   readonly vertices?: readonly GridPointInput[];
   readonly position?: GridPointInput;
   readonly name?: string;
@@ -2081,8 +2082,8 @@ function lightStateFor(layerId: string, index: number, light: V1LightSource): Cl
 }
 
 function normalizeNewEffect(input: EffectInput): V1Effect {
-  const kind = input.kind;
-  if (!isEffectKind(kind)) throw new Error(`Unsupported effect kind '${String(kind)}'`);
+  const kind = normalizeEffectKind(input.kind);
+  if (!kind) throw new Error(`Unsupported effect kind '${String(input.kind)}'`);
   validateEffectParamKeys(input, kind);
   const defaults = EFFECT_DEFAULTS[kind];
   const id = randomUUID();
@@ -2444,6 +2445,11 @@ function effectKindOf(effect: V1Effect): EffectKind | null {
 
 function effectIdOf(effect: V1Effect): string | null {
   return (effect.rain ?? effect.embers ?? effect.fireflies ?? effect.cloud ?? effect.acidPool ?? effect.lavaPool ?? effect.iceField ?? effect.creepingVines ?? effect.underwaterCaustics ?? effect.vortex ?? effect.portal ?? effect.wallOfFire)?.id ?? null;
+}
+
+function normalizeEffectKind(value: unknown): EffectKind | null {
+  if (value === "water-caustics" || value === "caustics") return "underwater-caustics";
+  return isEffectKind(value) ? value : null;
 }
 
 function isEffectKind(value: unknown): value is EffectKind {

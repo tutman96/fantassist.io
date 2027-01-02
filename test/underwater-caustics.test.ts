@@ -210,3 +210,32 @@ test("MCP/cloud underwater caustics tools apply defaults, persist updates, valid
   assert.ok(effectsLayer && effectsLayer.type === "effects");
   assert.deepEqual(effectsLayer.effects, []);
 });
+
+test("MCP/cloud effect inputs accept water-caustics and caustics aliases", async () => {
+  const userId = "caustics-alias-user";
+  const campaignId = "caustics-alias-campaign";
+  const store = new MemoryCloudBlobStore();
+  await saveUserCloudCampaignManifest(store, userId, campaignId, {
+    schema: CLOUD_MANIFEST_SCHEMA,
+    campaign: { id: campaignId, name: "Alias Caustics Campaign" },
+    updatedAt: "2026-12-27T12:00:00.000Z",
+    scenes: [],
+    assets: [],
+  });
+  const created = await createCloudScene({ store, userId, campaignId, name: "Fountain Court" });
+  const vertices = [{ x: 4, y: 3 }, { x: 8, y: 3 }, { x: 8, y: 7 }, { x: 4, y: 7 }];
+  for (const kind of ["water-caustics", "caustics"] as const) {
+    const added = await addCloudSceneEffect({
+      store,
+      userId,
+      sceneKey: created.sceneKey,
+      effect: { kind, name: `Fountain ${kind}`, vertices },
+    });
+    assert.equal(added.effect.kind, "underwater-caustics");
+    assert.equal(added.effect.intensity, 0.72);
+    assert.equal(added.effect.speed, 0.32);
+    assert.equal(added.effect.scale, 3.2);
+    assert.equal(added.effect.turbulence, 0.62);
+    await removeCloudSceneEffect({ store, userId, sceneKey: created.sceneKey, effectId: added.effect.id });
+  }
+});
