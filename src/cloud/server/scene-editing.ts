@@ -163,6 +163,7 @@ export type CloudEffectState =
   | (CloudEffectStateBase & { readonly kind: "creeping-vines"; readonly growth: number; readonly speed: number; readonly scale: number; readonly turbulence: number })
   | (CloudEffectStateBase & { readonly kind: "underwater-caustics"; readonly intensity: number; readonly speed: number; readonly scale: number; readonly turbulence: number })
   | (CloudEffectStateBase & { readonly kind: "heat-shimmer"; readonly intensity: number; readonly speed: number; readonly scale: number; readonly turbulence: number })
+  | (CloudEffectStateBase & { readonly kind: "rgb-shift"; readonly intensity: number; readonly speed: number; readonly scale: number; readonly turbulence: number })
   | (CloudEffectStateBase & { readonly kind: "vortex"; readonly swirl: number; readonly speed: number; readonly eyeSize: number; readonly clockwise: boolean; readonly turbulence: number })
   | { readonly layerId: string; readonly id: string; readonly name: string; readonly visible: boolean; readonly seed: number; readonly color: { readonly r: number; readonly g: number; readonly b: number }; readonly opacity: number; readonly kind: "portal"; readonly position: { readonly x: number; readonly y: number }; readonly radius: number; readonly swirl: number; readonly rim: number; readonly speed: number; readonly turbulence: number }
   | (CloudEffectStateBase & { readonly kind: "wall-of-fire"; readonly width: number; readonly intensity: number; readonly speed: number; readonly turbulence: number });
@@ -307,7 +308,7 @@ export function buildCloudSceneState(
         name: layer.effectsLayer?.name ?? "Effects",
         type: "effects" as const,
         visible: layer.effectsLayer?.visible ?? true,
-        effects: (layer.effectsLayer?.effects ?? []).flatMap((effect) => {
+        effects: [...(layer.effectsLayer?.effects ?? [])].reverse().flatMap((effect) => {
           const projected = effectState(effect, layer.effectsLayer?.id ?? `layer-${index}`);
           return projected ? [projected] : [];
         }),
@@ -448,7 +449,7 @@ function fogLayerState(layer: V1FogLayer, index: number): CloudSceneLayerState {
 }
 
 function effectState(effect: V1Effect, layerId: string): CloudEffectState | null {
-  const base = effect.rain ?? effect.embers ?? effect.fireflies ?? effect.cloud ?? effect.acidPool ?? effect.lavaPool ?? effect.iceField ?? effect.creepingVines ?? effect.underwaterCaustics ?? effect.heatShimmer ?? effect.vortex ?? effect.portal ?? effect.wallOfFire;
+  const base = effect.rain ?? effect.embers ?? effect.fireflies ?? effect.cloud ?? effect.acidPool ?? effect.lavaPool ?? effect.iceField ?? effect.creepingVines ?? effect.underwaterCaustics ?? effect.heatShimmer ?? effect.rgbShift ?? effect.vortex ?? effect.portal ?? effect.wallOfFire;
   if (!base) return null;
   const baseCommon = {
     layerId,
@@ -475,7 +476,7 @@ function effectState(effect: V1Effect, layerId: string): CloudEffectState | null
       turbulence: effect.portal.turbulence,
     };
   }
-  const polygonBase = effect.rain ?? effect.embers ?? effect.fireflies ?? effect.cloud ?? effect.acidPool ?? effect.lavaPool ?? effect.iceField ?? effect.creepingVines ?? effect.underwaterCaustics ?? effect.heatShimmer ?? effect.vortex ?? effect.wallOfFire;
+  const polygonBase = effect.rain ?? effect.embers ?? effect.fireflies ?? effect.cloud ?? effect.acidPool ?? effect.lavaPool ?? effect.iceField ?? effect.creepingVines ?? effect.underwaterCaustics ?? effect.heatShimmer ?? effect.rgbShift ?? effect.vortex ?? effect.wallOfFire;
   if (!polygonBase) return null;
   const common = {
     ...baseCommon,
@@ -560,6 +561,16 @@ function effectState(effect: V1Effect, layerId: string): CloudEffectState | null
       speed: effect.heatShimmer.speed,
       scale: effect.heatShimmer.scale,
       turbulence: effect.heatShimmer.turbulence,
+    };
+  }
+  if (effect.rgbShift) {
+    return {
+      ...common,
+      kind: "rgb-shift",
+      intensity: effect.rgbShift.intensity,
+      speed: effect.rgbShift.speed,
+      scale: effect.rgbShift.scale,
+      turbulence: effect.rgbShift.turbulence,
     };
   }
   if (effect.vortex) {

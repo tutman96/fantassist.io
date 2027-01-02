@@ -137,6 +137,12 @@ export function projectV1Scene(scene: V1Scene): SceneDocument {
             vertices: effect.heatShimmer.vertices.map((vertex) => ({ ...vertex })),
             color: { ...(effect.heatShimmer.color ?? { r: 255, g: 255, b: 255 }) },
           }];
+          if (effect.rgbShift) return [{
+            ...effect.rgbShift,
+            kind: "rgb-shift" as const,
+            vertices: effect.rgbShift.vertices.map((vertex) => ({ ...vertex })),
+            color: { ...(effect.rgbShift.color ?? { r: 255, g: 255, b: 255 }) },
+          }];
           if (effect.portal) return [{
             ...effect.portal,
             kind: "portal" as const,
@@ -449,6 +455,15 @@ function persistEffects(effects: readonly PersistableSceneEffect[]) {
         } };
       case "heat-shimmer":
         return { heatShimmer: {
+          ...common,
+          vertices,
+          intensity: effect.intensity,
+          speed: effect.speed,
+          scale: effect.scale,
+          turbulence: effect.turbulence,
+        } };
+      case "rgb-shift":
+        return { rgbShift: {
           ...common,
           vertices,
           intensity: effect.intensity,

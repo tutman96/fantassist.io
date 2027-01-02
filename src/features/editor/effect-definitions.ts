@@ -237,6 +237,23 @@ export const EDITOR_EFFECT_DEFINITIONS: Readonly<Record<EffectTool, EditorEffect
       color: { r: 255, g: 232, b: 196 }, opacity: 0.82, intensity: 0.62, speed: 0.42, scale: 2.4, turbulence: 0.68,
     }),
   },
+  "rgb-shift": {
+    kind: "rgb-shift",
+    label: "RGB Shift",
+    iconClassName: "size-3 text-fuchsia-200/85",
+    geometry: "polygon",
+    geometryNoun: "area",
+    controls: [
+      effectControl("Channel separation", 0, 100, 1, 0, "%", (effect) => effect.kind === "rgb-shift" ? effect.intensity * 100 : 0, (effect, intensity) => effect.kind === "rgb-shift" ? { ...effect, intensity: intensity / 100 } : effect),
+      effectControl("Glitch rate", 0.02, 2.5, 0.02, 2, "", (effect) => effect.kind === "rgb-shift" ? effect.speed : 0, (effect, speed) => effect.kind === "rgb-shift" ? { ...effect, speed } : effect),
+      effectControl("Band scale", 0.25, 12, 0.25, 2, " grid", (effect) => effect.kind === "rgb-shift" ? effect.scale : 0, (effect, scale) => effect.kind === "rgb-shift" ? { ...effect, scale } : effect),
+      effectControl("Chaos", 0, 100, 1, 0, "%", (effect) => effect.kind === "rgb-shift" ? effect.turbulence * 100 : 0, (effect, turbulence) => effect.kind === "rgb-shift" ? { ...effect, turbulence: turbulence / 100 } : effect),
+    ],
+    create: (id, seed) => ({
+      id, seed, kind: "rgb-shift", name: "RGB Shift", visible: true, vertices: [],
+      color: { r: 255, g: 255, b: 255 }, opacity: 0.9, intensity: 0.74, speed: 0.54, scale: 2.2, turbulence: 0.74,
+    }),
+  },
   portal: {
     kind: "portal",
     label: "Portal",

@@ -29,6 +29,7 @@ export interface SceneShaders {
   readonly creepingVines: ShaderSource;
   readonly underwaterCaustics: ShaderSource;
   readonly heatShimmer: ShaderSource;
+  readonly rgbShift: ShaderSource;
   readonly wallOfFire: ShaderSource;
   readonly wallOfFireGlow: ShaderSource;
   readonly sceneCopy: ShaderSource;

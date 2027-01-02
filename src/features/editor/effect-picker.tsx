@@ -25,6 +25,7 @@ const SEARCH_KEYWORDS: Readonly<Record<EffectTool, string>> = {
   "creeping-vines": "plants foliage moss overgrowth",
   "underwater-caustics": "water light ripples ocean",
   "heat-shimmer": "heat haze mirage distortion thermal ripple",
+  "rgb-shift": "chromatic aberration prism split fringe colors glitch corruption scanline digital",
   portal: "gateway magic circle rift",
   "wall-of-fire": "flames barrier blaze",
 };

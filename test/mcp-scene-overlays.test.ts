@@ -440,7 +440,7 @@ test("MCP effect tools create an effects layer, apply kind defaults/presets, upd
   const effectsLayer = state.layers.find((layer) => layer.type === "effects");
   assert.ok(effectsLayer && effectsLayer.type === "effects");
   assert.equal(effectsLayer.effects.length, 3);
-  assert.deepEqual(effectsLayer.effects.map((effect) => effect.kind), ["rain", "cloud", "wall-of-fire"]);
+  assert.deepEqual(effectsLayer.effects.map((effect) => effect.kind), ["wall-of-fire", "cloud", "rain"]);
 
   const updated = await updateCloudSceneEffect({
     store,
@@ -543,7 +543,7 @@ test("MCP effect tools create an effects layer, apply kind defaults/presets, upd
   state = removed.scene;
   const remaining = state.layers.find((layer) => layer.type === "effects");
   assert.ok(remaining && remaining.type === "effects");
-  assert.deepEqual(remaining.effects.map((effect) => effect.name), ["Rain", "Wall of Fire"]);
+  assert.deepEqual(remaining.effects.map((effect) => effect.name), ["Wall of Fire", "Rain"]);
 });
 
 test("MCP update_scene_environment persists scene environment in the V1 proto and validates ranges", async () => {
@@ -811,7 +811,7 @@ test("MCP effect inputs accept every canonical effect kind and common aliases", 
   const path = [{ x: 2, y: 2 }, { x: 6, y: 2 }];
   const canonicalKinds = [
     "rain", "embers", "fireflies", "cloud", "acid-pool", "lava-pool", "ice-field",
-    "creeping-vines", "underwater-caustics", "heat-shimmer", "vortex", "portal", "wall-of-fire",
+    "creeping-vines", "underwater-caustics", "heat-shimmer", "rgb-shift", "vortex", "portal", "wall-of-fire",
   ] as const;
   for (const kind of canonicalKinds) {
     const added = await addCloudSceneEffect({

@@ -13,6 +13,7 @@ export type IceFieldSceneEffect = Extract<SceneEffect, { readonly kind: "ice-fie
 export type CreepingVinesSceneEffect = Extract<SceneEffect, { readonly kind: "creeping-vines" }>;
 export type UnderwaterCausticsSceneEffect = Extract<SceneEffect, { readonly kind: "underwater-caustics" }>;
 export type HeatShimmerSceneEffect = Extract<SceneEffect, { readonly kind: "heat-shimmer" }>;
+export type RgbShiftSceneEffect = Extract<SceneEffect, { readonly kind: "rgb-shift" }>;
 export type VortexSceneEffect = Extract<SceneEffect, { readonly kind: "vortex" }>;
 export type PortalSceneEffect = Extract<SceneEffect, { readonly kind: "portal" }>;
 export type WallOfFireSceneEffect = Extract<SceneEffect, { readonly kind: "wall-of-fire" }>;
@@ -73,6 +74,13 @@ export interface HeatShimmerEffectDefinition extends EffectRendererDefinitionBas
   readonly kind: "heat-shimmer";
 }
 
+export interface RgbShiftEffectDefinition extends EffectRendererDefinitionBase {
+  readonly family: "procedural-background";
+  readonly kind: "rgb-shift";
+}
+
+export type BackgroundEffectDefinition = HeatShimmerEffectDefinition | RgbShiftEffectDefinition;
+
 export interface VortexEffectDefinition extends EffectRendererDefinitionBase {
   readonly family: "procedural-pool";
   readonly kind: "vortex";
@@ -89,7 +97,7 @@ export interface PathEffectDefinition extends EffectRendererDefinitionBase {
   glowShader(shaders: SceneShaders): ShaderSource;
 }
 
-export type EffectRendererDefinition = ParticleEffectDefinition | CloudEffectDefinition | AcidPoolEffectDefinition | LavaPoolEffectDefinition | IceFieldEffectDefinition | CreepingVinesEffectDefinition | UnderwaterCausticsEffectDefinition | HeatShimmerEffectDefinition | VortexEffectDefinition | PortalEffectDefinition | PathEffectDefinition;
+export type EffectRendererDefinition = ParticleEffectDefinition | CloudEffectDefinition | AcidPoolEffectDefinition | LavaPoolEffectDefinition | IceFieldEffectDefinition | CreepingVinesEffectDefinition | UnderwaterCausticsEffectDefinition | HeatShimmerEffectDefinition | RgbShiftEffectDefinition | VortexEffectDefinition | PortalEffectDefinition | PathEffectDefinition;
 
 interface ParticleEffectContextDefinition {
   readonly bytesPerParticle: number;
@@ -244,6 +252,17 @@ const DEFINITIONS: Readonly<Record<SceneEffect["kind"], EffectRendererDefinition
     handleColor: [1, 0.56, 0.2, 1],
     drawingHandleColor: [1, 0.78, 0.4, 1],
     shader: (shaders) => shaders.heatShimmer,
+  },
+  "rgb-shift": {
+    family: "procedural-background",
+    kind: "rgb-shift",
+    blend: "premultiplied",
+    guideColor: [0.32, 0.2, 0.5, 0.48],
+    selectedGuideColor: [1, 0.38, 0.86, 0.95],
+    drawingGuideColor: [0.45, 0.9, 1, 1],
+    handleColor: [1, 0.32, 0.78, 1],
+    drawingHandleColor: [0.55, 0.96, 1, 1],
+    shader: (shaders) => shaders.rgbShift,
   },
   portal: {
     family: "procedural-point",

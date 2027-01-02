@@ -14,7 +14,7 @@ import type { MediaTextureUpload } from "../image-texture";
 import { compileSceneLayerOperations, FOG_EDGE_SPREAD_GRID } from "../render-plan";
 import type { RenderPlan, SceneLayerOperation } from "../render-plan";
 import { effectRendererDefinition, isParticleEffect } from "../effect-renderer-definitions";
-import type { AcidPoolEffectDefinition, AcidPoolSceneEffect, CloudEffectDefinition, CloudSceneEffect, CreepingVinesEffectDefinition, CreepingVinesSceneEffect, EffectRendererDefinition, HeatShimmerEffectDefinition, HeatShimmerSceneEffect, IceFieldEffectDefinition, IceFieldSceneEffect, LavaPoolEffectDefinition, LavaPoolSceneEffect, ParticleEffectDefinition, ParticleSceneEffect, PathEffectDefinition, PortalEffectDefinition, PortalSceneEffect, UnderwaterCausticsEffectDefinition, UnderwaterCausticsSceneEffect, VortexEffectDefinition, VortexSceneEffect, WallOfFireSceneEffect } from "../effect-renderer-definitions";
+import type { AcidPoolEffectDefinition, AcidPoolSceneEffect, CloudEffectDefinition, CloudSceneEffect, CreepingVinesEffectDefinition, CreepingVinesSceneEffect, EffectRendererDefinition, HeatShimmerSceneEffect, IceFieldEffectDefinition, IceFieldSceneEffect, LavaPoolEffectDefinition, LavaPoolSceneEffect, ParticleEffectDefinition, ParticleSceneEffect, PathEffectDefinition, PortalEffectDefinition, PortalSceneEffect, RgbShiftSceneEffect, BackgroundEffectDefinition, UnderwaterCausticsEffectDefinition, UnderwaterCausticsSceneEffect, VortexEffectDefinition, VortexSceneEffect, WallOfFireSceneEffect } from "../effect-renderer-definitions";
 import { buildOpenPathMesh, outlineOpenPath } from "../path-geometry";
 import { compileEffectPerspective } from "../effect-perspective";
 import { compileProjection, projectionUniforms } from "../projection";
@@ -159,7 +159,7 @@ interface AcidPoolEffectDrawEntry extends EffectDrawEntryBase {
 
 interface BackgroundEffectDrawEntry extends EffectDrawEntryBase {
   readonly family: "procedural-background";
-  readonly definition: HeatShimmerEffectDefinition;
+  readonly definition: BackgroundEffectDefinition;
 }
 
 interface PathEffectDrawEntry extends EffectDrawEntryBase {
@@ -528,7 +528,7 @@ export function createSceneExecutor(
     polygon_vertex_count: polygonVertexCount,
   });
   const backgroundEffectParams = (
-    sceneEffect: HeatShimmerSceneEffect,
+    sceneEffect: HeatShimmerSceneEffect | RgbShiftSceneEffect,
     time: number,
     transition: number,
     polygonVertexCount = sceneEffect.vertices.length,
@@ -1063,7 +1063,7 @@ export function createSceneExecutor(
       };
     }
     if (definition.family === "procedural-background") {
-      if (sceneEffect.kind !== "heat-shimmer") throw new Error(`Effect '${sceneEffect.kind}' does not match its renderer definition`);
+      if (sceneEffect.kind !== "heat-shimmer" && sceneEffect.kind !== "rgb-shift") throw new Error(`Effect '${sceneEffect.kind}' does not match its renderer definition`);
       const mesh = tessellatePolygon(sceneEffect.vertices);
       const label = `${sceneEffect.kind}:${sceneEffect.id}`;
       const backgroundGeometry = mesh ? geometry(gpu, {
@@ -1864,7 +1864,7 @@ export function createSceneExecutor(
           ) });
           return [entry.drawable];
         }
-        if (entry.family === "procedural-background" && transition.effect.kind === "heat-shimmer") {
+        if (entry.family === "procedural-background" && (transition.effect.kind === "heat-shimmer" || transition.effect.kind === "rgb-shift")) {
           entry.drawable.set({ params: backgroundEffectParams(
             transition.effect,
             time,
