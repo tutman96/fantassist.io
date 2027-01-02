@@ -21,11 +21,11 @@ const RGB_SHIFT: RgbShiftEffect = {
   vertices: [{ x: 2, y: 2 }, { x: 10, y: 2 }, { x: 10, y: 8 }, { x: 2, y: 8 }],
   seed: 5521,
   color: { r: 255, g: 255, b: 255 },
-  opacity: 0.86,
-  intensity: 0.72,
-  speed: 0.46,
-  scale: 2.6,
-  turbulence: 0.68,
+  opacity: 0.9,
+  intensity: 0.74,
+  speed: 0.54,
+  scale: 2.2,
+  turbulence: 0.74,
 };
 
 function effectsScene(effect: RgbShiftEffect = RGB_SHIFT) {
@@ -148,11 +148,11 @@ test("MCP/cloud rgb shift tools apply defaults, persist updates, validate keys, 
   assert.equal(added.effect.kind, "rgb-shift");
   assert.equal(added.effect.name, "RGB Shift");
   assert.deepEqual(added.effect.color, { r: 255, g: 255, b: 255 });
-  assert.equal(added.effect.opacity, 0.86);
-  assert.equal(added.effect.intensity, 0.72);
-  assert.equal(added.effect.speed, 0.46);
-  assert.equal(added.effect.scale, 2.6);
-  assert.equal(added.effect.turbulence, 0.68);
+  assert.equal(added.effect.opacity, 0.9);
+  assert.equal(added.effect.intensity, 0.74);
+  assert.equal(added.effect.speed, 0.54);
+  assert.equal(added.effect.scale, 2.2);
+  assert.equal(added.effect.turbulence, 0.74);
 
   const updated = await updateCloudSceneEffect({
     store,
@@ -232,10 +232,10 @@ test("MCP/cloud effect inputs accept rgb shift aliases", async () => {
       effect: { kind, name: `Shift ${kind}`, vertices },
     });
     assert.equal(added.effect.kind, "rgb-shift");
-    assert.equal(added.effect.intensity, 0.72);
-    assert.equal(added.effect.speed, 0.46);
-    assert.equal(added.effect.scale, 2.6);
-    assert.equal(added.effect.turbulence, 0.68);
+    assert.equal(added.effect.intensity, 0.74);
+    assert.equal(added.effect.speed, 0.54);
+    assert.equal(added.effect.scale, 2.2);
+    assert.equal(added.effect.turbulence, 0.74);
     await removeCloudSceneEffect({ store, userId, sceneKey: created.sceneKey, effectId: added.effect.id });
   }
 });

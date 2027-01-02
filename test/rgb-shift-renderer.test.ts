@@ -15,16 +15,18 @@ import { renderHeadlessScene } from "../scripts/render-scene";
 
 const digest = (pixels: Uint8Array) => createHash("sha256").update(pixels).digest("hex");
 
-test("rgb shift shader samples separate red, green, and blue offsets from the background scene", async () => {
+test("rgb shift shader samples separate channels in hash-driven glitch bands", async () => {
   const shader = (await loadSceneShaders()).rgbShift.wgsl;
   assert.match(shader, /textureSampleLevel\(scene, texture_sampler, uv_red/);
   assert.match(shader, /textureSampleLevel\(scene, texture_sampler, uv_center/);
   assert.match(shader, /textureSampleLevel\(scene, texture_sampler, uv_blue/);
   assert.match(shader, /polygon_edge_distance/);
-  assert.match(shader, /procedural_fbm3/);
-  assert.match(shader, /procedural_curl2/);
+  assert.match(shader, /glitch_hash/);
+  assert.match(shader, /floor\(phase \* 16\.0\)/);
+  assert.match(shader, /let tear =/);
   assert.match(shader, /params\.intensity/);
   assert.match(shader, /params\.color/);
+  assert.doesNotMatch(shader, /procedural_fbm3|procedural_curl2|atan2/);
 });
 
 const RGB_SHIFT: RgbShiftEffect = {
@@ -35,11 +37,11 @@ const RGB_SHIFT: RgbShiftEffect = {
   vertices: [{ x: 8, y: 6 }, { x: 22, y: 6 }, { x: 28, y: 12 }, { x: 20, y: 19 }, { x: 10, y: 17 }, { x: 6, y: 11 }],
   seed: 5521,
   color: { r: 255, g: 255, b: 255 },
-  opacity: 0.86,
-  intensity: 0.72,
-  speed: 0.46,
-  scale: 2.6,
-  turbulence: 0.68,
+  opacity: 0.9,
+  intensity: 0.74,
+  speed: 0.54,
+  scale: 2.2,
+  turbulence: 0.74,
 };
 
 const HEAT_SHIMMER: HeatShimmerEffect = {

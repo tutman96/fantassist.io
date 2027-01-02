@@ -205,7 +205,7 @@ const EFFECT_DEFAULTS: Readonly<Record<EffectKind, {
   "creeping-vines": { name: "Creeping Vines", color: { r: 84, g: 168, b: 76 }, opacity: 0.94, growth: 0.65, speed: 0.28, scale: 2.4, turbulence: 0.68 },
   "underwater-caustics": { name: "Underwater Caustics", color: { r: 118, g: 214, b: 255 }, opacity: 0.82, intensity: 0.72, speed: 0.32, scale: 3.2, turbulence: 0.62 },
   "heat-shimmer": { name: "Heat Shimmer", color: { r: 255, g: 232, b: 196 }, opacity: 0.82, intensity: 0.62, speed: 0.42, scale: 2.4, turbulence: 0.68 },
-  "rgb-shift": { name: "RGB Shift", color: { r: 255, g: 255, b: 255 }, opacity: 0.86, intensity: 0.72, speed: 0.46, scale: 2.6, turbulence: 0.68 },
+  "rgb-shift": { name: "RGB Shift", color: { r: 255, g: 255, b: 255 }, opacity: 0.9, intensity: 0.74, speed: 0.54, scale: 2.2, turbulence: 0.74 },
   vortex: { name: "Vortex", color: { r: 111, g: 190, b: 255 }, opacity: 0.9, swirl: 0.65, eyeSize: 0.16, clockwise: true, speed: 0.34, turbulence: 0.64 },
   portal: { name: "Portal", color: { r: 112, g: 62, b: 255 }, opacity: 0.92, swirl: 0.7, rim: 0.55, speed: 0.35, turbulence: 0.6 },
   "wall-of-fire": { name: "Wall of Fire", color: { r: 255, g: 91, b: 24 }, opacity: 0.9, width: 1.2, intensity: 0.86, speed: 1.3, turbulence: 0.78 },
@@ -2349,10 +2349,10 @@ function normalizeNewEffect(input: EffectInput): V1Effect {
     return {
       rgbShift: {
         ...common,
-        intensity: readRange(input.intensity, defaults.intensity ?? 0.72, 0, 1, "intensity"),
+        intensity: readRange(input.intensity, defaults.intensity ?? 0.74, 0, 1, "intensity"),
         speed: readRange(input.speed, defaults.speed, 0.02, 2.5, "speed"),
-        scale: readRange(input.scale, defaults.scale ?? 2.6, 0.25, 12, "scale"),
-        turbulence: readRange(input.turbulence, defaults.turbulence ?? 0.68, 0, 1, "turbulence"),
+        scale: readRange(input.scale, defaults.scale ?? 2.2, 0.25, 12, "scale"),
+        turbulence: readRange(input.turbulence, defaults.turbulence ?? 0.74, 0, 1, "turbulence"),
       },
     };
   }

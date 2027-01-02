@@ -245,13 +245,13 @@ export const EDITOR_EFFECT_DEFINITIONS: Readonly<Record<EffectTool, EditorEffect
     geometryNoun: "area",
     controls: [
       effectControl("Channel separation", 0, 100, 1, 0, "%", (effect) => effect.kind === "rgb-shift" ? effect.intensity * 100 : 0, (effect, intensity) => effect.kind === "rgb-shift" ? { ...effect, intensity: intensity / 100 } : effect),
-      effectControl("Shift speed", 0.02, 2.5, 0.02, 2, "", (effect) => effect.kind === "rgb-shift" ? effect.speed : 0, (effect, speed) => effect.kind === "rgb-shift" ? { ...effect, speed } : effect),
-      effectControl("Fringe scale", 0.25, 12, 0.25, 2, " grid", (effect) => effect.kind === "rgb-shift" ? effect.scale : 0, (effect, scale) => effect.kind === "rgb-shift" ? { ...effect, scale } : effect),
-      effectControl("Turbulence", 0, 100, 1, 0, "%", (effect) => effect.kind === "rgb-shift" ? effect.turbulence * 100 : 0, (effect, turbulence) => effect.kind === "rgb-shift" ? { ...effect, turbulence: turbulence / 100 } : effect),
+      effectControl("Glitch rate", 0.02, 2.5, 0.02, 2, "", (effect) => effect.kind === "rgb-shift" ? effect.speed : 0, (effect, speed) => effect.kind === "rgb-shift" ? { ...effect, speed } : effect),
+      effectControl("Band scale", 0.25, 12, 0.25, 2, " grid", (effect) => effect.kind === "rgb-shift" ? effect.scale : 0, (effect, scale) => effect.kind === "rgb-shift" ? { ...effect, scale } : effect),
+      effectControl("Chaos", 0, 100, 1, 0, "%", (effect) => effect.kind === "rgb-shift" ? effect.turbulence * 100 : 0, (effect, turbulence) => effect.kind === "rgb-shift" ? { ...effect, turbulence: turbulence / 100 } : effect),
     ],
     create: (id, seed) => ({
       id, seed, kind: "rgb-shift", name: "RGB Shift", visible: true, vertices: [],
-      color: { r: 255, g: 255, b: 255 }, opacity: 0.86, intensity: 0.72, speed: 0.46, scale: 2.6, turbulence: 0.68,
+      color: { r: 255, g: 255, b: 255 }, opacity: 0.9, intensity: 0.74, speed: 0.54, scale: 2.2, turbulence: 0.74,
     }),
   },
   portal: {
