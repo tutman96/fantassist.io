@@ -20,6 +20,7 @@ import { EffectPicker } from "@/features/editor/effect-picker";
 import { editorEffectDefinition } from "@/features/editor/effect-definitions";
 import { useEditorScene } from "@/features/scenes/editor-scene-context";
 import type { CampaignAssetItem } from "@/features/scenes/editor-scene-context";
+import { cn } from "@/lib/utils";
 
 export function EditorToolbar({
   engine,
@@ -44,12 +45,16 @@ export function EditorToolbar({
   const uploadInput = useRef<HTMLInputElement>(null);
   const [uploading, setUploading] = useState(false);
   const [uploadError, setUploadError] = useState<string | null>(null);
-  const [libraryOpen, setLibraryOpen] = useState(false);
+  const [assetDialogOpen, setAssetDialogOpen] = useState(false);
+  const [assetTab, setAssetTab] = useState<"computer" | "campaign">("computer");
+  const [dragActive, setDragActive] = useState(false);
   const [libraryItems, setLibraryItems] = useState<readonly CampaignAssetItem[]>([]);
   const [libraryLoading, setLibraryLoading] = useState(false);
   const [libraryError, setLibraryError] = useState<string | null>(null);
-  const openLibrary = () => {
-    setLibraryOpen(true);
+  const openAssetDialog = () => {
+    setAssetDialogOpen(true);
+    setAssetTab("computer");
+    setUploadError(null);
     setLibraryError(null);
     if (!editorScene) return;
     setLibraryLoading(true);
@@ -57,6 +62,30 @@ export function EditorToolbar({
       .then((items) => setLibraryItems(items))
       .catch((cause: unknown) => setLibraryError(cause instanceof Error ? cause.message : "Unable to read campaign assets"))
       .finally(() => setLibraryLoading(false));
+  };
+  const uploadFiles = async (files: readonly File[]) => {
+    if (!editorScene || files.length === 0) return;
+    setUploading(true);
+    setUploadError(null);
+    try {
+      const selectedAsset = sceneSnapshot.selectedAssetId
+        ? sceneSnapshot.scene.assets.find((asset) => asset.id === sceneSnapshot.selectedAssetId)
+        : undefined;
+      const selectedLayer = sceneSnapshot.selectedLayerId
+        ? sceneSnapshot.scene.layers.find((layer) => layer.id === sceneSnapshot.selectedLayerId && layer.type === "assets")
+        : undefined;
+      const layerId = selectedAsset?.layerId ?? selectedLayer?.id ?? ensureAssetLayer(engine);
+      await editorScene.uploadAssets(files, {
+        centerGrid: tableSnapshot.editorCamera.centerGrid,
+        heightGrid: tableSnapshot.viewportCss.height / tableSnapshot.editorCamera.cssPixelsPerGrid / 2,
+        layerId,
+      });
+      setAssetDialogOpen(false);
+    } catch (cause) {
+      setUploadError(cause instanceof Error ? cause.message : "Unable to upload the asset");
+    } finally {
+      setUploading(false);
+    }
   };
   const insertLibraryAsset = async (item: CampaignAssetItem) => {
     if (!editorScene) return;
@@ -74,7 +103,7 @@ export function EditorToolbar({
         heightGrid: tableSnapshot.viewportCss.height / tableSnapshot.editorCamera.cssPixelsPerGrid / 2,
         layerId,
       });
-      setLibraryOpen(false);
+      setAssetDialogOpen(false);
     } catch (cause) {
       setLibraryError(cause instanceof Error ? cause.message : "Unable to add this campaign asset");
     }
@@ -114,25 +143,7 @@ export function EditorToolbar({
         onChange={(event) => {
           const files = [...(event.currentTarget.files ?? [])];
           event.currentTarget.value = "";
-          if (!editorScene || files.length === 0) return;
-          setUploading(true);
-          setUploadError(null);
-          void (async () => {
-            const selectedAsset = sceneSnapshot.selectedAssetId
-              ? sceneSnapshot.scene.assets.find((asset) => asset.id === sceneSnapshot.selectedAssetId)
-              : undefined;
-            const selectedLayer = sceneSnapshot.selectedLayerId
-              ? sceneSnapshot.scene.layers.find((layer) => layer.id === sceneSnapshot.selectedLayerId && layer.type === "assets")
-              : undefined;
-            const layerId = selectedAsset?.layerId ?? selectedLayer?.id ?? ensureAssetLayer(engine);
-            await editorScene.uploadAssets(files, {
-              centerGrid: tableSnapshot.editorCamera.centerGrid,
-              heightGrid: tableSnapshot.viewportCss.height / tableSnapshot.editorCamera.cssPixelsPerGrid / 2,
-              layerId,
-            });
-          })().catch((cause: unknown) => {
-            setUploadError(cause instanceof Error ? cause.message : "Unable to upload the asset");
-          }).finally(() => setUploading(false));
+          void uploadFiles(files);
         }}
       />
       <ButtonGroup className="shrink-0 sm:flex-col sm:[&>*:not(:first-child)]:border-l">
@@ -140,19 +151,9 @@ export function EditorToolbar({
         <ToolButton
           label={uploading ? "Adding assets" : "Add asset"}
           disabled={!editorScene || editorScene.status === "loading" || editorScene.status === "conflict" || uploading}
-          onClick={() => {
-            setUploadError(null);
-            uploadInput.current?.click();
-          }}
+          onClick={openAssetDialog}
         >
           <ImagePlus />
-        </ToolButton>
-        <ToolButton
-          label="Campaign asset library"
-          disabled={!editorScene || editorScene.status === "loading" || editorScene.status === "conflict"}
-          onClick={openLibrary}
-        >
-          <Images />
         </ToolButton>
         <ToolToggle label="Draw fog" pressed={tool === "fog"} onPressedChange={() => onToolChange("fog")}><CloudFog /></ToolToggle>
         <ToolToggle label="Clear fog" pressed={tool === "fog-clear"} onPressedChange={() => onToolChange("fog-clear")}><Eraser /></ToolToggle>
@@ -209,43 +210,127 @@ export function EditorToolbar({
         <ToolButton label={tool === "table" ? "Zoom display view out" : "Zoom out"} onClick={() => zoomAtCenter(1 / 1.15)}><Minus /></ToolButton>
       </ButtonGroup>
       </aside>
-      {uploadError ? <p role="alert" className="absolute top-full left-0 mt-2 w-60 border border-red-300/20 bg-[#100d20]/96 px-2.5 py-2 text-[10px] text-red-300 shadow-lg [overflow-wrap:anywhere] sm:top-0 sm:left-full sm:mt-0 sm:ml-2">{uploadError}</p> : null}
-      <Dialog open={libraryOpen} onOpenChange={setLibraryOpen}>
-        <DialogContent className="max-h-[85svh] sm:max-w-2xl">
+      <Dialog open={assetDialogOpen} onOpenChange={(open) => {
+        setAssetDialogOpen(open);
+        if (!open) setDragActive(false);
+      }}>
+        <DialogContent
+          className={cn(
+            "max-h-[85svh] sm:max-w-2xl",
+            dragActive && "border-violet-300/50 shadow-[0_0_45px_rgba(139,92,246,0.24)]"
+          )}
+          onDragOver={(event) => {
+            if (!editorScene || uploading) return;
+            event.preventDefault();
+            event.dataTransfer.dropEffect = "copy";
+            setDragActive(true);
+          }}
+          onDragLeave={(event) => {
+            if (event.currentTarget.contains(event.relatedTarget as Node | null)) return;
+            setDragActive(false);
+          }}
+          onDrop={(event) => {
+            event.preventDefault();
+            setDragActive(false);
+            if (!editorScene || uploading) return;
+            const files = [...event.dataTransfer.files];
+            if (files.length > 0) {
+              setAssetTab("computer");
+              void uploadFiles(files);
+            }
+          }}
+        >
           <DialogHeader>
-            <DialogTitle>Campaign asset library</DialogTitle>
+            <DialogTitle>Add assets</DialogTitle>
             <DialogDescription>
-              Reuse images and videos already uploaded anywhere in this campaign. Assets are shared by reference rather than duplicated.
+              Upload media from your computer or reuse images and videos already in this campaign.
             </DialogDescription>
           </DialogHeader>
-          {libraryError ? <p role="alert" className="mt-3 border border-red-300/20 bg-red-500/8 px-2.5 py-2 text-[10px] text-red-200 [overflow-wrap:anywhere]">{libraryError}</p> : null}
-          <div className="mt-4 grid max-h-[55svh] grid-cols-2 gap-2 overflow-y-auto pr-1 sm:grid-cols-3">
-            {libraryLoading ? (
-              <p className="col-span-full py-8 text-center text-xs text-violet-100/50">Reading campaign assets...</p>
-            ) : libraryItems.length === 0 ? (
-              <p className="col-span-full py-8 text-center text-xs text-violet-100/50">No campaign assets yet. Upload one from the toolbar first.</p>
-            ) : libraryItems.map((item) => {
-              const inScene = sceneSnapshot.scene.assets.some((asset) => asset.id === item.id);
+          <div role="tablist" aria-label="Asset source" className="mt-4 grid grid-cols-2 border border-violet-300/15 bg-black/25 p-1">
+            {([
+              { id: "computer", label: "From computer", Icon: ImagePlus },
+              { id: "campaign", label: "From campaign", Icon: Images },
+            ] as const).map((tab) => {
+              const selected = assetTab === tab.id;
               return (
                 <button
-                  key={item.id}
+                  key={tab.id}
                   type="button"
-                  disabled={inScene}
-                  aria-label={inScene ? `${item.name} is already in this scene` : `Add ${item.name} from library`}
-                  onClick={() => void insertLibraryAsset(item)}
-                  className="flex min-w-0 items-center gap-2 border border-violet-300/12 bg-black/20 p-2 text-left transition-colors hover:border-violet-300/30 hover:bg-violet-400/8 disabled:cursor-not-allowed disabled:opacity-45"
+                  role="tab"
+                  aria-selected={selected}
+                  onClick={() => setAssetTab(tab.id)}
+                  className={cn(
+                    "flex h-9 cursor-pointer items-center justify-center gap-2 font-mono text-[10px] tracking-[0.08em] uppercase outline-none transition-colors focus-visible:border focus-visible:border-violet-300/60 focus-visible:ring-[3px] focus-visible:ring-violet-300/20",
+                    selected
+                      ? "bg-violet-400/16 text-violet-50"
+                      : "text-violet-100/45 hover:bg-violet-400/6 hover:text-violet-100/70"
+                  )}
                 >
-                  <AssetThumbnail assetId={item.id} mediaType={item.type} selected={false} />
-                  <span className="min-w-0 flex-1">
-                    <span className="block truncate font-mono text-[9px] tracking-wide text-violet-100/70 uppercase" title={item.name}>{item.name}</span>
-                    <span className="mt-0.5 block font-mono text-[8px] text-violet-100/40 uppercase">
-                      {item.type} · {item.intrinsicSize.width}×{item.intrinsicSize.height}{inScene ? " · in scene" : ""}
-                    </span>
-                  </span>
+                  <tab.Icon className="size-3.5" aria-hidden="true" />
+                  {tab.label}
                 </button>
               );
             })}
           </div>
+          {assetTab === "computer" ? (
+            <div
+              role="tabpanel"
+              aria-label="From computer"
+              className={cn(
+                "mt-3 flex min-h-56 flex-col items-center justify-center gap-3 border border-dashed p-6 text-center transition-colors",
+                dragActive ? "border-violet-300/60 bg-violet-400/12" : "border-violet-300/20 bg-black/20"
+              )}
+            >
+              <span className="grid size-12 place-items-center border border-violet-300/20 bg-violet-400/10 text-violet-100/75">
+                <ImagePlus className="size-5" aria-hidden="true" />
+              </span>
+              <div>
+                <p className="font-heading text-lg text-amber-50">{dragActive ? "Drop files to add them" : "Drag images or videos here"}</p>
+                <p className="mt-1 text-xs leading-5 text-violet-100/50">
+                  PNG, JPG, WebP, GIF, AVIF, MP4, or WebM. Multiple files are placed in the selected asset layer.
+                </p>
+              </div>
+              <Button
+                type="button"
+                disabled={uploading || !editorScene}
+                onClick={() => uploadInput.current?.click()}
+              >
+                {uploading ? "Adding assets..." : "Choose files from computer"}
+              </Button>
+              {uploadError ? <p role="alert" className="w-full border border-red-300/20 bg-red-500/8 px-2.5 py-2 text-[10px] text-red-200 [overflow-wrap:anywhere]">{uploadError}</p> : null}
+            </div>
+          ) : (
+            <div role="tabpanel" aria-label="From campaign" className="mt-3">
+              {libraryError ? <p role="alert" className="mb-2 border border-red-300/20 bg-red-500/8 px-2.5 py-2 text-[10px] text-red-200 [overflow-wrap:anywhere]">{libraryError}</p> : null}
+              <div className="grid max-h-[50svh] grid-cols-2 gap-2 overflow-y-auto pr-1 sm:grid-cols-3">
+                {libraryLoading ? (
+                  <p className="col-span-full py-8 text-center text-xs text-violet-100/50">Reading campaign assets...</p>
+                ) : libraryItems.length === 0 ? (
+                  <p className="col-span-full py-8 text-center text-xs text-violet-100/50">No campaign assets yet. Use the From computer tab to upload one.</p>
+                ) : libraryItems.map((item) => {
+                  const inScene = sceneSnapshot.scene.assets.some((asset) => asset.id === item.id);
+                  return (
+                    <button
+                      key={item.id}
+                      type="button"
+                      disabled={inScene}
+                      aria-label={inScene ? `${item.name} is already in this scene` : `Add ${item.name} from campaign`}
+                      onClick={() => void insertLibraryAsset(item)}
+                      className="flex min-w-0 items-center gap-2 border border-violet-300/12 bg-black/20 p-2 text-left transition-colors hover:border-violet-300/30 hover:bg-violet-400/8 disabled:cursor-not-allowed disabled:opacity-45"
+                    >
+                      <AssetThumbnail assetId={item.id} mediaType={item.type} selected={false} />
+                      <span className="min-w-0 flex-1">
+                        <span className="block truncate font-mono text-[9px] tracking-wide text-violet-100/70 uppercase" title={item.name}>{item.name}</span>
+                        <span className="mt-0.5 block font-mono text-[8px] text-violet-100/40 uppercase">
+                          {item.type} · {item.intrinsicSize.width}×{item.intrinsicSize.height}{inScene ? " · in scene" : ""}
+                        </span>
+                      </span>
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+          )}
         </DialogContent>
       </Dialog>
     </div>
