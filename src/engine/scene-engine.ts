@@ -3408,7 +3408,7 @@ function validateLight(light: SceneLight): string | null {
 }
 
 function validateEffect(effect: SceneEffect, preview = false): string | null {
-  if (!effect || (effect.kind !== "rain" && effect.kind !== "embers" && effect.kind !== "fireflies" && effect.kind !== "cloud" && effect.kind !== "acid-pool" && effect.kind !== "lava-pool" && effect.kind !== "ice-field" && effect.kind !== "creeping-vines" && effect.kind !== "underwater-caustics" && effect.kind !== "heat-shimmer" && effect.kind !== "vortex" && effect.kind !== "portal" && effect.kind !== "wall-of-fire")) return "Unsupported effect kind";
+  if (!effect || (effect.kind !== "rain" && effect.kind !== "embers" && effect.kind !== "fireflies" && effect.kind !== "cloud" && effect.kind !== "acid-pool" && effect.kind !== "lava-pool" && effect.kind !== "ice-field" && effect.kind !== "creeping-vines" && effect.kind !== "underwater-caustics" && effect.kind !== "heat-shimmer" && effect.kind !== "rgb-shift" && effect.kind !== "vortex" && effect.kind !== "portal" && effect.kind !== "wall-of-fire")) return "Unsupported effect kind";
   if (typeof effect.id !== "string" || !effect.id.trim()) return "Effect ID is required";
   const name = normalizeName(effect.name, "Effect");
   if ("error" in name) return name.error;
@@ -3451,6 +3451,13 @@ function validateEffect(effect: SceneEffect, preview = false): string | null {
     if (effect.speed < 0.02 || effect.speed > 2.5) return "Heat Shimmer speed must be between 0.02 and 2.5";
     if (!Number.isFinite(effect.scale) || effect.scale < 0.25 || effect.scale > 12) return "Heat Shimmer scale must be between 0.25 and 12 grid units";
     if (!Number.isFinite(effect.turbulence) || effect.turbulence < 0 || effect.turbulence > 1) return "Heat Shimmer turbulence must be between 0 and 1";
+    return null;
+  }
+  if (effect.kind === "rgb-shift") {
+    if (!Number.isFinite(effect.intensity) || effect.intensity < 0 || effect.intensity > 1) return "RGB Shift intensity must be between 0 and 1";
+    if (effect.speed < 0.02 || effect.speed > 2.5) return "RGB Shift speed must be between 0.02 and 2.5";
+    if (!Number.isFinite(effect.scale) || effect.scale < 0.25 || effect.scale > 12) return "RGB Shift scale must be between 0.25 and 12 grid units";
+    if (!Number.isFinite(effect.turbulence) || effect.turbulence < 0 || effect.turbulence > 1) return "RGB Shift turbulence must be between 0 and 1";
     return null;
   }
   if (effect.kind === "portal") {
@@ -3548,6 +3555,8 @@ function sameEffect(left: SceneEffect, right: SceneEffect): boolean {
       return right.kind === "underwater-caustics" && left.intensity === right.intensity && left.speed === right.speed && left.scale === right.scale && left.turbulence === right.turbulence;
     case "heat-shimmer":
       return right.kind === "heat-shimmer" && left.intensity === right.intensity && left.speed === right.speed && left.scale === right.scale && left.turbulence === right.turbulence;
+    case "rgb-shift":
+      return right.kind === "rgb-shift" && left.intensity === right.intensity && left.speed === right.speed && left.scale === right.scale && left.turbulence === right.turbulence;
     case "vortex":
       return right.kind === "vortex" && left.swirl === right.swirl && left.speed === right.speed && left.eyeSize === right.eyeSize
         && left.clockwise === right.clockwise && left.turbulence === right.turbulence;

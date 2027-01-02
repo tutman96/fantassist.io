@@ -66,7 +66,7 @@ message FogLayer {
 message EffectsLayer {
   string id = 1; string name = 3; bool visible = 4; Layer.LayerType type = 5; repeated Effect effects = 6;
 }
-message Effect { oneof effectType { RainEffect rain = 1; EmbersEffect embers = 2; CloudEffect cloud = 3; WallOfFireEffect wallOfFire = 4; AcidPoolEffect acidPool = 5; FirefliesEffect fireflies = 6; LavaPoolEffect lavaPool = 7; IceFieldEffect iceField = 8; VortexEffect vortex = 9; PortalEffect portal = 10; CreepingVinesEffect creepingVines = 11; UnderwaterCausticsEffect underwaterCaustics = 12; HeatShimmerEffect heatShimmer = 13; } }
+message Effect { oneof effectType { RainEffect rain = 1; EmbersEffect embers = 2; CloudEffect cloud = 3; WallOfFireEffect wallOfFire = 4; AcidPoolEffect acidPool = 5; FirefliesEffect fireflies = 6; LavaPoolEffect lavaPool = 7; IceFieldEffect iceField = 8; VortexEffect vortex = 9; PortalEffect portal = 10; CreepingVinesEffect creepingVines = 11; UnderwaterCausticsEffect underwaterCaustics = 12; HeatShimmerEffect heatShimmer = 13; RgbShiftEffect rgbShift = 14; } }
 message RainEffect {
   reserved 10;
   string id = 1; string name = 2; bool visible = 3; repeated Vector2d vertices = 4; uint32 seed = 5; Color color = 6;
@@ -121,6 +121,11 @@ message UnderwaterCausticsEffect {
   message Color { uint32 r = 1; uint32 g = 2; uint32 b = 3; }
 }
 message HeatShimmerEffect {
+  string id = 1; string name = 2; bool visible = 3; repeated Vector2d vertices = 4; uint32 seed = 5; Color color = 6;
+  double opacity = 7; double intensity = 8; double speed = 9; double scale = 10; double turbulence = 11;
+  message Color { uint32 r = 1; uint32 g = 2; uint32 b = 3; }
+}
+message RgbShiftEffect {
   string id = 1; string name = 2; bool visible = 3; repeated Vector2d vertices = 4; uint32 seed = 5; Color color = 6;
   double opacity = 7; double intensity = 8; double speed = 9; double scale = 10; double turbulence = 11;
   message Color { uint32 r = 1; uint32 g = 2; uint32 b = 3; }
@@ -498,6 +503,14 @@ function normalizeLayer(value: Record<string, unknown>) {
           speed: number(heatShimmer.speed),
           scale: number(heatShimmer.scale),
           turbulence: number(heatShimmer.turbulence),
+        } }];
+        const rgbShift = record(effect?.rgbShift);
+        if (rgbShift) return [{ rgbShift: {
+          ...normalizeEffect(rgbShift),
+          intensity: number(rgbShift.intensity),
+          speed: number(rgbShift.speed),
+          scale: number(rgbShift.scale),
+          turbulence: number(rgbShift.turbulence),
         } }];
         const portal = record(effect?.portal);
         if (portal) return [{ portal: {
