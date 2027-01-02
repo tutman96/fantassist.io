@@ -30,6 +30,7 @@ export interface SceneShaders {
   readonly underwaterCaustics: ShaderSource;
   readonly heatShimmer: ShaderSource;
   readonly rgbShift: ShaderSource;
+  readonly arcLightning: ShaderSource;
   readonly wallOfFire: ShaderSource;
   readonly wallOfFireGlow: ShaderSource;
   readonly sceneCopy: ShaderSource;

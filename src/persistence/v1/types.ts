@@ -174,6 +174,12 @@ export interface V1RgbShiftEffect extends V1PolygonEffectBase {
   readonly scale: number;
   readonly turbulence: number;
 }
+export interface V1ArcLightningEffect extends V1PolygonEffectBase {
+  readonly intensity: number;
+  readonly speed: number;
+  readonly scale: number;
+  readonly turbulence: number;
+}
 
 export interface V1VortexEffect extends V1PolygonEffectBase {
   readonly swirl: number;
@@ -211,6 +217,7 @@ export interface V1Effect {
   readonly underwaterCaustics?: V1UnderwaterCausticsEffect;
   readonly heatShimmer?: V1HeatShimmerEffect;
   readonly rgbShift?: V1RgbShiftEffect;
+  readonly arcLightning?: V1ArcLightningEffect;
   readonly vortex?: V1VortexEffect;
   readonly portal?: V1PortalEffect;
   readonly wallOfFire?: V1WallOfFireEffect;

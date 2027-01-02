@@ -143,6 +143,12 @@ export function projectV1Scene(scene: V1Scene): SceneDocument {
             vertices: effect.rgbShift.vertices.map((vertex) => ({ ...vertex })),
             color: { ...(effect.rgbShift.color ?? { r: 255, g: 255, b: 255 }) },
           }];
+          if (effect.arcLightning) return [{
+            ...effect.arcLightning,
+            kind: "arc-lightning" as const,
+            vertices: effect.arcLightning.vertices.map((vertex) => ({ ...vertex })),
+            color: { ...(effect.arcLightning.color ?? { r: 160, g: 220, b: 255 }) },
+          }];
           if (effect.portal) return [{
             ...effect.portal,
             kind: "portal" as const,
@@ -464,6 +470,15 @@ function persistEffects(effects: readonly PersistableSceneEffect[]) {
         } };
       case "rgb-shift":
         return { rgbShift: {
+          ...common,
+          vertices,
+          intensity: effect.intensity,
+          speed: effect.speed,
+          scale: effect.scale,
+          turbulence: effect.turbulence,
+        } };
+      case "arc-lightning":
+        return { arcLightning: {
           ...common,
           vertices,
           intensity: effect.intensity,
