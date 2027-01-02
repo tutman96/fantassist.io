@@ -1,9 +1,11 @@
-import { freezeSceneDocument } from "@/engine/scene-document";
-import type { SceneDocument, SceneEffect } from "@/engine/scene-document";
+import { freezeSceneDocument, markerPaletteColor } from "@/engine/scene-document";
+import type { SceneDocument, SceneEffect, SceneMarker } from "@/engine/scene-document";
 import { normalizeTableCamera } from "@/engine/table-camera";
 
 import { decodeV1Scene, encodeV1Scene } from "./scene-codec";
 import { persistSceneEnvironment, projectSceneEnvironment } from "./scene-environment";
+import { persistLivePlayState, projectLivePlayState } from "./scene-live-play";
+import { persistObstructionKind, projectObstructionKind } from "./scene-obstruction";
 import type { V1Scene, V1WallOfFireEffect } from "./types";
 
 type WallOfFireSceneEffect = Omit<V1WallOfFireEffect, "color"> & {
@@ -43,6 +45,21 @@ export function projectV1Scene(scene: V1Scene): SceneDocument {
           brightLightDistance: light.brightLightDistance,
           dimLightDistance: light.dimLightDistance,
           color: { ...(light.color ?? { r: 255, g: 255, b: 255, a: 255 }) },
+        })),
+      };
+    }
+    if (layer.markerLayer) {
+      return {
+        id: layer.markerLayer.id,
+        name: layer.markerLayer.name,
+        type: "markers" as const,
+        visible: layer.markerLayer.visible,
+        markers: layer.markerLayer.markers.map((marker, index) => ({
+          id: marker.id || `marker-${index + 1}`,
+          name: marker.name || `Player ${index + 1}`,
+          position: marker.position ? { ...marker.position } : { x: 0, y: 0 },
+          color: marker.color ? { ...marker.color } : markerPaletteColor(index),
+          visionEnabled: marker.visionEnabled !== false,
         })),
       };
     }
@@ -162,6 +179,7 @@ export function projectV1Scene(scene: V1Scene): SceneDocument {
       displayGrid: scene.table?.displayGrid,
     }),
     environment: projectSceneEnvironment(scene.environment),
+    livePlay: projectLivePlayState(scene.livePlay),
     layers,
     assets,
   });
@@ -201,7 +219,7 @@ export function patchV1SceneTransforms(
   const clone = decodeV1Scene(encodeV1Scene(source));
   const mediaAssets = new Map(document.assets.map((asset) => [asset.id, asset]));
   const sourceLayers = new Map(clone.layers.map((layer) => [
-    layer.assetLayer?.id ?? layer.fogLayer?.id ?? layer.effectsLayer?.id ?? "",
+    layer.assetLayer?.id ?? layer.fogLayer?.id ?? layer.effectsLayer?.id ?? layer.markerLayer?.id ?? "",
     layer,
   ]));
   return {
@@ -215,6 +233,7 @@ export function patchV1SceneTransforms(
       scale: document.table.scale,
     },
     environment: persistSceneEnvironment(document.environment),
+    livePlay: persistLivePlayState(document.livePlay),
     layers: document.layers.map((domainLayer) => {
       const layer = sourceLayers.get(domainLayer.id);
       if (layer?.assetLayer) {
@@ -260,6 +279,17 @@ export function patchV1SceneTransforms(
           },
         };
       }
+      if (layer?.markerLayer) {
+        if (domainLayer.type !== "markers") throw new Error(`Layer '${domainLayer.id}' changed type`);
+        return {
+          markerLayer: {
+            ...layer.markerLayer,
+            name: domainLayer.name,
+            visible: domainLayer.visible,
+            markers: persistMarkers(domainLayer.markers),
+          },
+        };
+      }
       if (domainLayer.type === "assets") {
         return {
           assetLayer: {
@@ -292,6 +322,17 @@ export function patchV1SceneTransforms(
           },
         };
       }
+      if (domainLayer.type === "markers") {
+        return {
+          markerLayer: {
+            id: domainLayer.id,
+            name: domainLayer.name,
+            visible: domainLayer.visible,
+            type: 4,
+            markers: persistMarkers(domainLayer.markers),
+          },
+        };
+      }
       return {
         effectsLayer: {
           id: domainLayer.id,
@@ -303,6 +344,16 @@ export function patchV1SceneTransforms(
       };
     }),
   };
+}
+
+function persistMarkers(markers: readonly SceneMarker[]) {
+  return markers.map((marker) => ({
+    id: marker.id,
+    name: marker.name,
+    position: { ...marker.position },
+    color: { ...marker.color },
+    visionEnabled: marker.visionEnabled,
+  }));
 }
 
 function persistEffects(effects: readonly PersistableSceneEffect[]) {
@@ -420,25 +471,37 @@ function assertNever(value: never): never {
 }
 
 function projectPolygons(polygons: readonly import("./types").V1Polygon[]) {
-  return polygons.map((polygon) => ({
-    ...(polygon.id ? { id: polygon.id } : {}),
-    ...(polygon.name ? { name: polygon.name } : {}),
-    vertices: polygon.verticies.map((vertex) => ({ ...vertex })),
-    visibleOnTable: polygon.visibleOnTable,
-  }));
+  return polygons.map((polygon) => {
+    const kind = projectObstructionKind(polygon.obstructionKind);
+    return {
+      ...(polygon.id ? { id: polygon.id } : {}),
+      ...(polygon.name ? { name: polygon.name } : {}),
+      vertices: polygon.verticies.map((vertex) => ({ ...vertex })),
+      visibleOnTable: polygon.visibleOnTable,
+      ...(kind !== "wall" ? { kind } : {}),
+      ...(polygon.open === true ? { open: true } : {}),
+    };
+  });
 }
 
 function persistPolygons(
   polygons: readonly import("@/engine/scene-document").FogPolygon[],
   type: 0 | 1 | 2
 ) {
-  return polygons.map((polygon) => ({
-    ...(polygon.id ? { id: polygon.id } : {}),
-    ...(polygon.name ? { name: polygon.name } : {}),
-    type,
-    verticies: polygon.vertices.map((vertex) => ({ ...vertex })),
-    visibleOnTable: polygon.visibleOnTable,
-  }));
+  return polygons.map((polygon) => {
+    const kind = polygon.kind ?? "wall";
+    const obstructionKind = type === 2 ? persistObstructionKind(kind) : undefined;
+    const open = type === 2 && (kind === "door" || kind === "portcullis") && polygon.open === true;
+    return {
+      ...(polygon.id ? { id: polygon.id } : {}),
+      ...(polygon.name ? { name: polygon.name } : {}),
+      type,
+      verticies: polygon.vertices.map((vertex) => ({ ...vertex })),
+      visibleOnTable: polygon.visibleOnTable,
+      ...(obstructionKind !== undefined ? { obstructionKind } : {}),
+      ...(open ? { open: true } : {}),
+    };
+  });
 }
 
 function synchronizeAssets(

@@ -1,7 +1,7 @@
 "use client";
 
 import { useRef, useState } from "react";
-import { BrickWall, Check, CloudFog, Eraser, Grid3X3, ImagePlus, Lightbulb, LocateFixed, Minus, Monitor, MousePointer2, Plus, Redo2, RotateCcw, Undo2, X } from "lucide-react";
+import { BrickWall, Check, CloudFog, Eraser, Footprints, Grid3X3, ImagePlus, Lightbulb, LocateFixed, Minus, Monitor, MousePointer2, Plus, Redo2, RotateCcw, Undo2, X } from "lucide-react";
 
 import { Button } from "@/components/ui/button";
 import { ButtonGroup } from "@/components/ui/button-group";
@@ -114,6 +114,7 @@ export function EditorToolbar({
         <ToolToggle label="Draw wall" pressed={tool === "wall"} onPressedChange={() => onToolChange("wall")}><BrickWall /></ToolToggle>
         <ToolToggle label="Place light" pressed={tool === "light"} onPressedChange={() => onToolChange("light")}><Lightbulb /></ToolToggle>
         <EffectPicker active={tool === "effects"} effect={effectTool} onSelect={onEffectToolChange} />
+        <ToolToggle label="Live play" pressed={tool === "live"} onPressedChange={() => onToolChange("live")}><Footprints /></ToolToggle>
         <ToolToggle label="Edit display view" pressed={tool === "table"} onPressedChange={() => onToolChange("table")}><Monitor /></ToolToggle>
       </ButtonGroup>
       {sceneSnapshot.fogDrawingActive || sceneSnapshot.effectDrawingActive ? (

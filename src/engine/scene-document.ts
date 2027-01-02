@@ -33,11 +33,25 @@ export interface SceneAsset {
 
 export type ImageAsset = SceneAsset;
 
+export const OBSTRUCTION_KINDS = ["wall", "door", "window", "portcullis"] as const;
+export type ObstructionKind = (typeof OBSTRUCTION_KINDS)[number];
+
+export function isOpenableObstruction(kind: ObstructionKind): boolean {
+  return kind === "door" || kind === "portcullis";
+}
+
+export function obstructionBlocksLight(kind: ObstructionKind, open: boolean): boolean {
+  if (kind === "window") return false;
+  return !(isOpenableObstruction(kind) && open);
+}
+
 export interface FogPolygon {
   readonly id?: string;
   readonly name?: string;
   readonly vertices: readonly { readonly x: number; readonly y: number }[];
   readonly visibleOnTable: boolean;
+  readonly kind?: ObstructionKind;
+  readonly open?: boolean;
 }
 
 export interface SceneLight {
@@ -79,6 +93,119 @@ export interface SceneEnvironmentInput {
     readonly color?: RgbColor;
     readonly intensity?: number;
   };
+}
+
+export const EXPLORED_CELLS_PER_GRID = 2;
+export const DEFAULT_VISION_RADIUS = 12;
+export const MAX_VISION_RADIUS = 100;
+export const MAX_EXPLORED_MASK_CELLS = 4_000_000;
+
+export interface ExploredMask {
+  readonly originX: number;
+  readonly originY: number;
+  readonly columns: number;
+  readonly rows: number;
+  readonly cells: Uint8Array;
+}
+
+export interface LivePlayState {
+  readonly active: boolean;
+  readonly visionRadius: number;
+  readonly explored?: ExploredMask;
+}
+
+export interface LivePlayStateInput {
+  readonly active?: boolean;
+  readonly visionRadius?: number;
+  readonly explored?: {
+    readonly originX?: number;
+    readonly originY?: number;
+    readonly columns?: number;
+    readonly rows?: number;
+    readonly cells?: Uint8Array;
+  } | null;
+}
+
+export const DEFAULT_LIVE_PLAY_STATE: LivePlayState = Object.freeze({
+  active: false,
+  visionRadius: DEFAULT_VISION_RADIUS,
+});
+
+export const MARKER_COLORS: readonly RgbColor[] = Object.freeze([
+  Object.freeze({ r: 96, g: 165, b: 250 }),
+  Object.freeze({ r: 52, g: 211, b: 153 }),
+  Object.freeze({ r: 251, g: 191, b: 36 }),
+  Object.freeze({ r: 251, g: 113, b: 133 }),
+  Object.freeze({ r: 192, g: 132, b: 252 }),
+  Object.freeze({ r: 34, g: 211, b: 238 }),
+  Object.freeze({ r: 251, g: 146, b: 60 }),
+  Object.freeze({ r: 244, g: 114, b: 182 }),
+  Object.freeze({ r: 163, g: 230, b: 53 }),
+  Object.freeze({ r: 129, g: 140, b: 248 }),
+]);
+
+export function markerPaletteColor(index: number): RgbColor {
+  const color = MARKER_COLORS[((index % MARKER_COLORS.length) + MARKER_COLORS.length) % MARKER_COLORS.length];
+  return { r: color.r, g: color.g, b: color.b };
+}
+
+export interface SceneMarker {
+  readonly id: string;
+  readonly name: string;
+  readonly position: { readonly x: number; readonly y: number };
+  readonly color: RgbColor;
+  readonly visionEnabled: boolean;
+}
+
+export function normalizeLivePlayState(value?: LivePlayStateInput | null): LivePlayState {
+  const explored = normalizeExploredMask(value?.explored);
+  return {
+    active: value?.active === true,
+    visionRadius: normalizedRadius(value?.visionRadius),
+    ...(explored ? { explored } : {}),
+  };
+}
+
+export function freezeLivePlayState(state: LivePlayState): LivePlayState {
+  const normalized = normalizeLivePlayState(state);
+  const explored = normalized.explored;
+  return Object.freeze({
+    active: normalized.active,
+    visionRadius: normalized.visionRadius,
+    ...(explored
+      ? {
+          explored: Object.freeze({
+            originX: explored.originX,
+            originY: explored.originY,
+            columns: explored.columns,
+            rows: explored.rows,
+            cells: Uint8Array.from(explored.cells),
+          }),
+        }
+      : {}),
+  });
+}
+
+function normalizeExploredMask(value: LivePlayStateInput["explored"]): ExploredMask | undefined {
+  if (!value || !(value.cells instanceof Uint8Array)) return undefined;
+  const originX = value.originX;
+  const originY = value.originY;
+  const columns = value.columns;
+  const rows = value.rows;
+  if (
+    typeof originX !== "number" || !Number.isInteger(originX) ||
+    typeof originY !== "number" || !Number.isInteger(originY) ||
+    typeof columns !== "number" || !Number.isInteger(columns) || columns <= 0 ||
+    typeof rows !== "number" || !Number.isInteger(rows) || rows <= 0 ||
+    columns * rows > MAX_EXPLORED_MASK_CELLS ||
+    columns * rows !== value.cells.length
+  ) return undefined;
+  return { originX, originY, columns, rows, cells: Uint8Array.from(value.cells) };
+}
+
+function normalizedRadius(value: number | undefined): number {
+  if (typeof value !== "number" || !Number.isFinite(value) || value <= 0) return DEFAULT_VISION_RADIUS;
+  return Math.min(MAX_VISION_RADIUS, value);
 }
 
 export const DEFAULT_SCENE_GRID_OPACITY = 0.3;
@@ -277,7 +404,12 @@ export interface EffectsSceneLayer extends SceneLayerBase {
   readonly effects: readonly SceneEffect[];
 }
 
-export type SceneLayer = AssetSceneLayer | FogSceneLayer | EffectsSceneLayer;
+export interface MarkerSceneLayer extends SceneLayerBase {
+  readonly type: "markers";
+  readonly markers: readonly SceneMarker[];
+}
+
+export type SceneLayer = AssetSceneLayer | FogSceneLayer | EffectsSceneLayer | MarkerSceneLayer;
 
 export interface SceneDocument {
   readonly id: string;
@@ -285,13 +417,15 @@ export interface SceneDocument {
   readonly version: number;
   readonly table: TableCamera;
   readonly environment: SceneEnvironment;
+  readonly livePlay: LivePlayState;
   readonly layers: readonly SceneLayer[];
   readonly assets: readonly ImageAsset[];
 }
 
-type SceneDocumentInput = Omit<SceneDocument, "table" | "environment"> & {
+type SceneDocumentInput = Omit<SceneDocument, "table" | "environment" | "livePlay"> & {
   readonly table?: TableCamera;
   readonly environment?: SceneEnvironmentInput;
+  readonly livePlay?: LivePlayStateInput;
 };
 
 export const SAMPLE_ASSET_ID = "sample/astral-clearing";
@@ -346,6 +480,7 @@ export function freezeSceneDocument(scene: SceneDocumentInput): SceneDocument {
       originGrid: Object.freeze({ ...table.originGrid }),
     }),
     environment: freezeSceneEnvironment(normalizeSceneEnvironment(scene.environment)),
+    livePlay: freezeLivePlayState(normalizeLivePlayState(scene.livePlay)),
     layers: Object.freeze(scene.layers.map((layer) => {
       if (layer.type === "assets") {
         return Object.freeze({ ...layer, assetIds: Object.freeze([...layer.assetIds]) });
@@ -361,6 +496,16 @@ export function freezeSceneDocument(scene: SceneDocumentInput): SceneDocument {
             ...light,
             position: Object.freeze({ ...light.position }),
             color: Object.freeze({ ...light.color }),
+          }))),
+        });
+      }
+      if (layer.type === "markers") {
+        return Object.freeze({
+          ...layer,
+          markers: Object.freeze(layer.markers.map((marker) => Object.freeze({
+            ...marker,
+            position: Object.freeze({ ...marker.position }),
+            color: Object.freeze({ ...marker.color }),
           }))),
         });
       }

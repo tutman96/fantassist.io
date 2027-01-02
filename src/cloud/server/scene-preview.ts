@@ -247,6 +247,23 @@ function buildPreviewOverlaySvg(input: {
     }
   }
 
+  if (input.showWalls) {
+    for (const layer of document.layers) {
+      if (layer.type !== "markers" || !layer.visible) continue;
+      for (const marker of layer.markers) {
+        const point = px(marker.position);
+        const color = `rgb(${marker.color.r}, ${marker.color.g}, ${marker.color.b})`;
+        const dash = marker.visionEnabled ? "" : ` stroke-dasharray="4 4" opacity="0.55"`;
+        if (document.livePlay.active && marker.visionEnabled) {
+          parts.push(`<circle cx="${roundSvg(point.x)}" cy="${roundSvg(point.y)}" r="${roundSvg(document.livePlay.visionRadius * projection.pixelsPerGrid)}" fill="none" stroke="${color}" stroke-width="${roundSvg(Math.max(1, strokeWidth * 0.5))}" stroke-dasharray="6 6" opacity="0.5" />`);
+        }
+        parts.push(`<circle cx="${roundSvg(point.x)}" cy="${roundSvg(point.y)}" r="${roundSvg(Math.max(5, strokeWidth * 2.2))}" fill="${color}" stroke="#0f172a" stroke-width="${roundSvg(Math.max(1.5, strokeWidth * 0.6))}"${dash} />`);
+        parts.push(`<circle cx="${roundSvg(point.x)}" cy="${roundSvg(point.y)}" r="${roundSvg(Math.max(1.5, strokeWidth * 0.7))}" fill="#ffffff" />`);
+        appendOverlayLabel(parts, [marker.position], px, marker.name, color, labelSize);
+      }
+    }
+  }
+
   for (const layer of document.layers) {
     if (layer.type !== "fog") continue;
     if (input.showFogBoundaries) {
@@ -270,15 +287,29 @@ function buildPreviewOverlaySvg(input: {
     if (input.showWalls) {
       for (const wall of layer.obstructionPolygons) {
         const points = wall.vertices.map(px).map((point) => `${roundSvg(point.x)},${roundSvg(point.y)}`).join(" ");
-        const dash = wall.visibleOnTable ? "" : ` stroke-dasharray="8 5"`;
+        const kind = wall.kind ?? "wall";
+        const openable = kind === "door" || kind === "portcullis";
+        const open = openable && wall.open === true;
+        const stroke = !wall.visibleOnTable
+          ? "#94a3b8"
+          : kind === "window"
+            ? "#38bdf8"
+            : openable
+              ? open ? "#34d399" : "#fb7185"
+              : "#f59e0b";
+        const dash = !wall.visibleOnTable
+          ? ` stroke-dasharray="8 5"`
+          : open
+            ? ` stroke-dasharray="10 5"`
+            : "";
         if (points) {
-          parts.push(`<polyline points="${points}" fill="none" stroke="#f59e0b" stroke-width="${roundSvg(strokeWidth + 1)}" stroke-linecap="round" stroke-linejoin="round"${dash} />`);
+          parts.push(`<polyline points="${points}" fill="none" stroke="${stroke}" stroke-width="${roundSvg(strokeWidth + 1)}" stroke-linecap="round" stroke-linejoin="round"${dash} />`);
           for (const vertex of wall.vertices) {
             const point = px(vertex);
-            parts.push(`<circle cx="${roundSvg(point.x)}" cy="${roundSvg(point.y)}" r="${roundSvg(Math.max(2, strokeWidth * 0.6))}" fill="#fbbf24" />`);
+            parts.push(`<circle cx="${roundSvg(point.x)}" cy="${roundSvg(point.y)}" r="${roundSvg(Math.max(2, strokeWidth * 0.6))}" fill="${stroke}" />`);
           }
         }
-        if (wall.name) appendOverlayLabel(parts, wall.vertices, px, wall.name, "#fde68a", labelSize);
+        if (wall.name) appendOverlayLabel(parts, wall.vertices, px, wall.name, openable ? (open ? "#a7f3d0" : "#fecdd3") : "#fde68a", labelSize);
       }
     }
     if (input.showLights) {
@@ -287,7 +318,7 @@ function buildPreviewOverlaySvg(input: {
   }
 
   const legend: string[] = [];
-  if (input.showWalls) legend.push("#f59e0b", "Walls");
+  if (input.showWalls) legend.push("#f59e0b", "Walls & markers");
   if (input.showFogBoundaries) {
     legend.push("#d946ef", "Fog");
     legend.push("#38bdf8", "Clear");

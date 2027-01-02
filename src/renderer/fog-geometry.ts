@@ -1,4 +1,5 @@
-import type { FogPolygon } from "@/engine/scene-document";
+import { obstructionBlocksLight } from "@/engine/scene-document";
+import type { FogPolygon, ObstructionKind } from "@/engine/scene-document";
 
 type PolygonPoint = { readonly x: number; readonly y: number };
 
@@ -100,7 +101,8 @@ export function outlineWallPolygons(polygons: readonly FogPolygon[]): Float32Arr
 export function wallSegmentVertices(polygons: readonly FogPolygon[], visibleOnly = true): Float32Array<ArrayBuffer> {
   const vertices: number[] = [];
   for (const polygon of polygons) {
-    if (visibleOnly && !polygon.visibleOnTable) continue;
+    const kind = polygon.kind ?? "wall";
+    if (visibleOnly && (!polygon.visibleOnTable || !obstructionBlocksLight(kind, polygon.open === true))) continue;
     for (let index = 0; index < polygon.vertices.length - 1; index++) {
       const start = polygon.vertices[index];
       const end = polygon.vertices[index + 1];
@@ -109,6 +111,25 @@ export function wallSegmentVertices(polygons: readonly FogPolygon[], visibleOnly
     }
   }
   return new Float32Array(vertices);
+}
+
+export function obstructionGuideGroup(kind: ObstructionKind, open: boolean): "wall" | "window" | "closed-opening" | "open-opening" {
+  if (kind === "window") return "window";
+  if (kind === "door" || kind === "portcullis") return open ? "open-opening" : "closed-opening";
+  return "wall";
+}
+
+export function obstructionGuideColor(group: "wall" | "window" | "closed-opening" | "open-opening"): readonly [number, number, number, number] {
+  switch (group) {
+    case "window":
+      return [0.25, 0.75, 1.0, 0.95];
+    case "closed-opening":
+      return [1.0, 0.35, 0.18, 0.95];
+    case "open-opening":
+      return [0.3, 0.9, 0.5, 0.95];
+    default:
+      return [1.0, 0.58, 0.12, 0.95];
+  }
 }
 
 export function fogHandleVertices(polygon: FogPolygon): Float32Array<ArrayBuffer> {

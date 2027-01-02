@@ -14,16 +14,22 @@ import {
   type CloudCampaignManifest,
   type CloudSceneEntry,
 } from "../contracts";
-import type { SceneEnvironment } from "../../engine/scene-document";
+import { markerPaletteColor } from "../../engine/scene-document";
+import type { ObstructionKind, SceneEnvironment } from "../../engine/scene-document";
+import { revealExplored } from "../../engine/live-play-vision";
 import { DEFAULT_DISPLAY, getTableBounds } from "../../engine/table-camera";
 import { createBlankV1SceneRecord } from "../../persistence/v1/scene-lifecycle";
 import { decodeV1Scene, encodeV1Scene } from "../../persistence/v1/scene-codec";
+import { projectLivePlayState, persistLivePlayState } from "../../persistence/v1/scene-live-play";
 import { projectSceneEnvironment } from "../../persistence/v1/scene-environment";
+import { projectObstructionKind } from "../../persistence/v1/scene-obstruction";
+import { projectV1Scene } from "../../persistence/v1/scene-adapter";
 import type {
   V1Asset,
   V1AssetLayer,
   V1Effect,
   V1FogLayer,
+  V1Marker,
   V1Polygon,
   V1Scene,
 } from "../../persistence/v1/types";
@@ -73,6 +79,18 @@ export interface CloudSceneState {
     };
   };
   readonly environment: SceneEnvironment;
+  readonly livePlay: {
+    readonly active: boolean;
+    readonly visionRadius: number;
+    readonly visionRadiusFeet: number;
+    readonly explored: {
+      readonly originX: number;
+      readonly originY: number;
+      readonly columns: number;
+      readonly rows: number;
+      readonly revealedCells: number;
+    } | null;
+  };
   readonly layers: readonly CloudSceneLayerState[];
   readonly assets: readonly {
     readonly id: string;
@@ -96,6 +114,17 @@ export interface CloudPolygonState {
   readonly layerId: string;
   readonly vertices: readonly { readonly x: number; readonly y: number }[];
   readonly visibleOnTable: boolean;
+  readonly obstructionKind?: ObstructionKind;
+  readonly open?: boolean;
+}
+
+export interface CloudMarkerState {
+  readonly index: number;
+  readonly id: string;
+  readonly name: string;
+  readonly position: { readonly x: number; readonly y: number };
+  readonly color: { readonly r: number; readonly g: number; readonly b: number };
+  readonly visionEnabled: boolean;
 }
 
 export interface CloudLightState {
@@ -163,6 +192,14 @@ export type CloudSceneLayerState =
       readonly type: "effects";
       readonly visible: boolean;
       readonly effects: readonly CloudEffectState[];
+    }
+  | {
+      readonly index: number;
+      readonly id: string;
+      readonly name: string;
+      readonly type: "markers";
+      readonly visible: boolean;
+      readonly markers: readonly CloudMarkerState[];
     };
 
 export async function resolveToolImage(input: {
@@ -259,6 +296,9 @@ export function buildCloudSceneState(
       if (layer.fogLayer) {
         return fogLayerState(layer.fogLayer, index);
       }
+      if (layer.markerLayer) {
+        return markerLayerState(layer.markerLayer, index);
+      }
       return {
         index,
         id: layer.effectsLayer?.id ?? `layer-${index}`,
@@ -293,12 +333,28 @@ export function buildCloudSceneState(
       volume: asset.volume ?? null,
     }));
   });
+  const livePlay = projectLivePlayState(scene.livePlay);
+  const explored = livePlay.explored;
   return {
     campaignId: manifest.campaign.id,
     campaignName: manifest.campaign.name,
     sceneKey: sceneEntry.key,
     sceneName: sceneEntry.name,
     version: scene.version,
+    livePlay: {
+      active: livePlay.active,
+      visionRadius: livePlay.visionRadius,
+      visionRadiusFeet: roundFeet(livePlay.visionRadius),
+      explored: explored
+        ? {
+            originX: explored.originX,
+            originY: explored.originY,
+            columns: explored.columns,
+            rows: explored.rows,
+            revealedCells: explored.cells.reduce((count, value) => count + (value === 255 ? 1 : 0), 0),
+          }
+        : null,
+    },
     table: {
       offset: { x: table?.offset?.x ?? 0, y: table?.offset?.y ?? 0 },
       scale: table?.scale ?? 1,
@@ -319,8 +375,30 @@ export function buildCloudSceneState(
   };
 }
 
+function markerLayerState(layer: NonNullable<V1Scene["layers"][number]["markerLayer"]>, index: number): CloudSceneLayerState {
+  return {
+    index,
+    id: layer.id,
+    name: layer.name,
+    type: "markers",
+    visible: layer.visible,
+    markers: layer.markers.map((marker, markerIndex) => markerState(marker, layer.id, markerIndex)),
+  };
+}
+
+function markerState(marker: V1Marker, layerId: string, index: number): CloudMarkerState {
+  return {
+    index,
+    id: marker.id ?? `marker-${index + 1}`,
+    name: marker.name ?? `Player ${index + 1}`,
+    position: { x: marker.position?.x ?? 0, y: marker.position?.y ?? 0 },
+    color: marker.color ? { r: marker.color.r, g: marker.color.g, b: marker.color.b } : markerPaletteColor(index),
+    visionEnabled: marker.visionEnabled !== false,
+  };
+}
+
 function fogLayerState(layer: V1FogLayer, index: number): CloudSceneLayerState {
-  const polygonState = (polygons: readonly V1Polygon[]): CloudPolygonState[] =>
+  const polygonState = (polygons: readonly V1Polygon[], wall = false): CloudPolygonState[] =>
     polygons.map((polygon, polygonIndex) => ({
       index: polygonIndex,
       id: polygon.id ?? null,
@@ -328,6 +406,10 @@ function fogLayerState(layer: V1FogLayer, index: number): CloudSceneLayerState {
       layerId: layer.id,
       vertices: polygon.verticies.map((vertex) => ({ x: vertex.x, y: vertex.y })),
       visibleOnTable: polygon.visibleOnTable,
+      ...(wall ? {
+        obstructionKind: projectObstructionKind(polygon.obstructionKind),
+        open: polygon.open === true,
+      } : {}),
     }));
   return {
     index,
@@ -337,7 +419,7 @@ function fogLayerState(layer: V1FogLayer, index: number): CloudSceneLayerState {
     visible: layer.visible,
     fogPolygons: polygonState(layer.fogPolygons),
     fogClearPolygons: polygonState(layer.fogClearPolygons),
-    walls: polygonState(layer.obstructionPolygons),
+    walls: polygonState(layer.obstructionPolygons, true),
     lights: layer.lightSources.map((light, lightIndex) => {
       const bright = light.brightLightDistance;
       const dim = light.dimLightDistance;
@@ -895,7 +977,8 @@ export async function persistCloudSceneMutation(
   removedAssetIds: readonly string[] = []
 ): Promise<void> {
   const campaignId = manifest.campaign.id;
-  const bytes = encodeV1Scene(scene);
+  const persistedScene = revealCloudLivePlayExploration(scene);
+  const bytes = encodeV1Scene(persistedScene);
   await putUserCloudScene(store, userId, campaignId, scene.id, bytes);
   const nextEntry: CloudSceneEntry = {
     key: scene.id,
@@ -911,6 +994,14 @@ export async function persistCloudSceneMutation(
     scenes: manifest.scenes.map((entry) => entry.key === scene.id ? nextEntry : entry),
     assets: [...manifest.assets.filter((asset) => !removed.has(asset.id)), ...newAssets],
   }, { expectedUpdatedAt: manifest.updatedAt });
+}
+
+function revealCloudLivePlayExploration(scene: V1Scene): V1Scene {
+  if (!scene.livePlay?.active) return scene;
+  const document = projectV1Scene(scene);
+  const revealed = revealExplored(document);
+  if (revealed.livePlay === document.livePlay) return scene;
+  return { ...scene, livePlay: persistLivePlayState(revealed.livePlay) };
 }
 
 function insertAsset(scene: V1Scene, asset: V1Asset, requestedLayerId: string | undefined): { readonly scene: V1Scene; readonly layerId: string } {

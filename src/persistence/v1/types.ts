@@ -68,6 +68,8 @@ export interface V1Polygon {
   readonly type: number;
   readonly verticies: readonly V1Vector[];
   readonly visibleOnTable: boolean;
+  readonly obstructionKind?: number;
+  readonly open?: boolean;
 }
 
 export interface V1FogLayer {
@@ -212,6 +214,7 @@ export interface V1Layer {
   readonly assetLayer?: V1AssetLayer;
   readonly fogLayer?: V1FogLayer;
   readonly effectsLayer?: V1EffectsLayer;
+  readonly markerLayer?: V1MarkerLayer;
 }
 
 export interface V1TableOptions {
@@ -242,12 +245,49 @@ export interface V1SceneEnvironment {
   readonly ambient?: V1AmbientLight;
 }
 
+export interface V1ExploredMask {
+  readonly originX: number;
+  readonly originY: number;
+  readonly columns: number;
+  readonly rows: number;
+  readonly cells: Uint8Array;
+}
+
+export interface V1LivePlayState {
+  readonly active: boolean;
+  readonly visionRadius?: number;
+  readonly explored?: V1ExploredMask;
+}
+
+export interface V1MarkerColor {
+  readonly r: number;
+  readonly g: number;
+  readonly b: number;
+}
+
+export interface V1Marker {
+  readonly id?: string;
+  readonly name?: string;
+  readonly position?: V1Vector;
+  readonly color?: V1MarkerColor;
+  readonly visionEnabled?: boolean;
+}
+
+export interface V1MarkerLayer {
+  readonly id: string;
+  readonly name: string;
+  readonly visible: boolean;
+  readonly type: number;
+  readonly markers: readonly V1Marker[];
+}
+
 export interface V1Scene {
   readonly id: string;
   readonly name: string;
   readonly version: number;
   readonly table?: V1TableOptions;
   readonly environment?: V1SceneEnvironment;
+  readonly livePlay?: V1LivePlayState;
   readonly layers: readonly V1Layer[];
 }
 

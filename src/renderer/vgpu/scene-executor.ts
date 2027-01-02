@@ -4,9 +4,10 @@ import { createParticleEmitter } from "../particles/particle-emitter";
 import type { ParticleEmitter } from "../particles/particle-emitter";
 
 import type { SceneEngineSnapshot } from "../../engine/scene-engine";
-import type { SceneEffect, SceneLight } from "../../engine/scene-document";
+import { EXPLORED_CELLS_PER_GRID } from "../../engine/scene-document";
+import type { ExploredMask, LivePlayState, SceneEffect, SceneLight } from "../../engine/scene-document";
 import { advanceEffectTransitions, createInitialEffectTransitions, effectTransitionIntensity, hasEffectAnimationDemand, reconcileEffectTransitions } from "../effect-transitions";
-import { fogHandleVertices, outlineCircle, outlineFogPolygons, outlinePolygon, outlineWallPolygons, polygonHandleVertices, tessellateFogPolygons, tessellatePolygon, wallSegmentVertices } from "../fog-geometry";
+import { fogHandleVertices, obstructionGuideColor, obstructionGuideGroup, outlineCircle, outlineFogPolygons, outlinePolygon, outlineWallPolygons, polygonHandleVertices, tessellateFogPolygons, tessellatePolygon, wallSegmentVertices } from "../fog-geometry";
 import { createFallbackImageUpload } from "../image-texture";
 import type { MediaTextureUpload } from "../image-texture";
 import { compileSceneLayerOperations, FOG_EDGE_SPREAD_GRID } from "../render-plan";
@@ -87,7 +88,7 @@ interface FogDrawEntry {
   readonly clear?: Draw;
   readonly fogGuide?: Draw;
   readonly clearGuide?: Draw;
-  readonly wallGuide?: Draw;
+  readonly wallGuides: readonly Draw[];
   readonly handles?: Draw;
   readonly lightEffects: readonly Draw[];
   readonly lightGuides: readonly Effect[];
@@ -228,6 +229,47 @@ function effectPoolCapacity(emissionRate: number, maxLifetime: number): number {
   return Math.max(1, Math.min(12_000, Math.ceil(emissionRate * maxLifetime * 1.25)));
 }
 
+function visionWallSegmentData(snapshot: SceneEngineSnapshot): Float32Array<ArrayBuffer> {
+  const polygons = snapshot.scene.layers.flatMap((layer) =>
+    layer.type === "fog" && layer.visible ? layer.obstructionPolygons : []
+  );
+  return wallSegmentVertices(polygons);
+}
+
+function visionMarkerPositions(snapshot: SceneEngineSnapshot): Float32Array<ArrayBuffer> {
+  const positions: number[] = [];
+  for (const layer of snapshot.scene.layers) {
+    if (layer.type !== "markers" || !layer.visible) continue;
+    for (const marker of layer.markers) {
+      if (!marker.visionEnabled) continue;
+      positions.push(marker.position.x, marker.position.y);
+    }
+  }
+  return new Float32Array(positions);
+}
+
+function sceneMarkerData(snapshot: SceneEngineSnapshot): Float32Array<ArrayBuffer> {
+  const data: number[] = [];
+  for (const layer of snapshot.scene.layers) {
+    if (layer.type !== "markers" || !layer.visible) continue;
+    for (let index = 0; index < layer.markers.length; index += 1) {
+      const marker = layer.markers[index];
+      const selected = snapshot.selectedMarker?.layerId === layer.id && snapshot.selectedMarker.markerIndex === index;
+      data.push(
+        marker.position.x,
+        marker.position.y,
+        selected ? 1 : 0,
+        marker.visionEnabled ? 1 : 0,
+        marker.color.r / 255,
+        marker.color.g / 255,
+        marker.color.b / 255,
+        1
+      );
+    }
+  }
+  return new Float32Array(data);
+}
+
 export function createSceneExecutor(
   gpu: Gpu,
   destination: Target,
@@ -244,6 +286,7 @@ export function createSceneExecutor(
   const featheredFogTarget = target(gpu, { size, format: "rgba8unorm", label: "feathered-fog-mask" });
   const lightTarget = target(gpu, { size, format: "rgba16float", msaa: 4, label: "light-accumulation" });
   const compositeTarget = target(gpu, { size, format: "rgba16float", msaa: 4, label: "editor-composite" });
+  const visionMaskTarget = target(gpu, { size, format: "rgba8unorm", label: "vision-mask" });
   const radianceScale = plan.showEditorGrid ? EDITOR_RADIANCE_SCALE : OUTPUT_RADIANCE_SCALE;
   let radiance = radianceConfig(size, initialView, radianceScale);
   const radianceCascades = [
@@ -616,19 +659,30 @@ export function createSceneExecutor(
       };
       const fogGuide = makeGuide(layer.fogPolygons, [0.82, 0.2, 0.95, 0.9], `fog-guide:${layer.id}`);
       const clearGuide = makeGuide(layer.fogClearPolygons, [0.12, 0.68, 1, 0.9], `fog-clear-guide:${layer.id}`);
-      const wallVertices = outlineWallPolygons(layer.obstructionPolygons);
-      const wallGuideGeometry = wallVertices ? geometry(gpu, {
-        buffers: [{ attributes: { point_grid: { format: "float32x2", location: 0 } }, data: wallVertices }],
-        topology: "line-list",
-        label: `wall-guide:${layer.id}`,
-      }) : undefined;
-      const wallGuide = wallGuideGeometry ? draw(gpu, {
-        shader: shaders.fogGuide,
-        geometry: wallGuideGeometry,
-        blend: "premultiplied",
-        label: `wall-guide:${layer.id}`,
-        set: { params: { ...spatialParams(), color: [1.0, 0.58, 0.12, 0.95] } },
-      }) : undefined;
+      const wallGuideEntries = (["wall", "window", "closed-opening", "open-opening"] as const).flatMap((group) => {
+        const polygons = layer.obstructionPolygons.filter((polygon) =>
+          obstructionGuideGroup(polygon.kind ?? "wall", polygon.open === true) === group
+        );
+        const wallVertices = outlineWallPolygons(polygons);
+        if (!wallVertices) return [];
+        const wallGuideGeometry = geometry(gpu, {
+          buffers: [{ attributes: { point_grid: { format: "float32x2", location: 0 } }, data: wallVertices }],
+          topology: "line-list",
+          label: `wall-guide:${layer.id}:${group}`,
+        });
+        return [{
+          geometry: wallGuideGeometry,
+          drawable: draw(gpu, {
+            shader: shaders.fogGuide,
+            geometry: wallGuideGeometry,
+            blend: "premultiplied",
+            label: `wall-guide:${layer.id}:${group}`,
+            set: { params: { ...spatialParams(), color: [...obstructionGuideColor(group)] } },
+          }),
+        }];
+      });
+      const wallGuides = wallGuideEntries.map((entry) => entry.drawable);
+      const wallGuideGeometries = wallGuideEntries.map((entry) => entry.geometry);
       const selection = sourceSnapshot.selectedFogPolygon?.layerId === layer.id
         ? sourceSnapshot.selectedFogPolygon
         : undefined;
@@ -739,7 +793,7 @@ export function createSceneExecutor(
         clear: clear?.drawable,
         fogGuide: fogGuide?.drawable,
         clearGuide: clearGuide?.drawable,
-        wallGuide,
+        wallGuides,
         handles,
         lightEffects,
         lightGuides,
@@ -750,7 +804,7 @@ export function createSceneExecutor(
         indirectTarget,
         radianceKey: "",
         wallSegmentCount: segmentData.length / 4,
-        geometries: [fog?.geometry, clear?.geometry, fogGuide?.geometry, clearGuide?.geometry, wallGuideGeometry, handleGeometry].filter((item): item is Geometry => item !== undefined),
+        geometries: [fog?.geometry, clear?.geometry, fogGuide?.geometry, clearGuide?.geometry, ...wallGuideGeometries, handleGeometry].filter((item): item is Geometry => item !== undefined),
       }];
     });
 
@@ -1031,6 +1085,101 @@ export function createSceneExecutor(
       ambient_intensity: environment.ambient.intensity,
     };
   };
+  const createVisionWallStorage = (sourceSnapshot: SceneEngineSnapshot) => {
+    const segmentData = visionWallSegmentData(sourceSnapshot);
+    const buffer = storage(gpu, Math.max(16, segmentData.byteLength)) as StorageBuffer & { destroy(): void };
+    if (segmentData.byteLength > 0) buffer.write(segmentData);
+    return { buffer, segmentCount: segmentData.length / 4 };
+  };
+  let visionWalls = createVisionWallStorage(initialSnapshot);
+  let exploredTexture = gpu.device.createTexture({
+    kind: "2d",
+    size: [1, 1],
+    format: "rgba8unorm",
+    usage: ["copy_dst", "texture_binding"],
+    label: "explored-mask",
+  });
+  let exploredSource: ExploredMask | null | undefined = null;
+  const uploadExploredMask = (mask: ExploredMask | undefined) => {
+    if (mask === exploredSource) return;
+    exploredSource = mask;
+    const width = mask?.columns ?? 1;
+    const height = mask?.rows ?? 1;
+    const data = new Uint8Array(width * height * 4);
+    if (mask) {
+      for (let index = 0; index < mask.cells.length; index += 1) {
+        const value = mask.cells[index];
+        const offset = index * 4;
+        data[offset] = value;
+        data[offset + 1] = value;
+        data[offset + 2] = value;
+        data[offset + 3] = 255;
+      }
+    } else {
+      data[3] = 255;
+    }
+    const nextTexture = gpu.device.createTexture({
+      kind: "2d",
+      size: [width, height],
+      format: "rgba8unorm",
+      usage: ["copy_dst", "texture_binding"],
+      label: "explored-mask",
+    });
+    gpu.gpu.queue.writeTexture(
+      { texture: nextTexture.gpu },
+      data,
+      { bytesPerRow: width * 4, rowsPerImage: height },
+      [width, height, 1]
+    );
+    const previousTexture = exploredTexture;
+    exploredTexture = nextTexture;
+    previousTexture.destroy();
+  };
+  const initialVisionMarkers = visionMarkerPositions(initialSnapshot);
+  let visionMarkersStorage = storage(gpu, Math.max(16, initialVisionMarkers.byteLength)) as StorageBuffer & { destroy(): void };
+  let visionMarkersCapacity = Math.max(16, initialVisionMarkers.byteLength);
+  if (initialVisionMarkers.byteLength > 0) visionMarkersStorage.write(initialVisionMarkers);
+  let visionMarkerCount = initialVisionMarkers.length / 2;
+  let visionMarkersKey = Array.from(initialVisionMarkers).join(",");
+  const visionMaskParams = (livePlay: LivePlayState, sampleCount: number) => ({
+    ...spatialParams(),
+    vision_radius: livePlay.visionRadius,
+    marker_count: visionMarkerCount,
+    segment_count: visionWalls.segmentCount,
+    sample_count: sampleCount,
+  });
+  const visionMask = draw(gpu, {
+    shader: shaders.visionMask,
+    vertices: 6,
+    label: "vision-mask",
+    set: {
+      segments: visionWalls.buffer,
+      markers: visionMarkersStorage,
+      params: visionMaskParams(initialSnapshot.scene.livePlay, 1),
+    },
+  });
+  const syncVisionMarkers = (sourceSnapshot: SceneEngineSnapshot) => {
+    const data = visionMarkerPositions(sourceSnapshot);
+    const key = Array.from(data).join(",");
+    if (key === visionMarkersKey) return;
+    visionMarkersKey = key;
+    visionMarkerCount = data.length / 2;
+    if (data.byteLength > visionMarkersCapacity) {
+      const previous = visionMarkersStorage;
+      visionMarkersStorage = storage(gpu, data.byteLength) as StorageBuffer & { destroy(): void };
+      visionMarkersCapacity = data.byteLength;
+      visionMask.set({ markers: visionMarkersStorage });
+      previous.destroy();
+    }
+    if (data.length > 0) visionMarkersStorage.write(data);
+  };
+  uploadExploredMask(initialSnapshot.scene.livePlay.explored);
+  const initialSceneMarkers = sceneMarkerData(initialSnapshot);
+  let sceneMarkersStorage = storage(gpu, Math.max(32, initialSceneMarkers.byteLength)) as StorageBuffer & { destroy(): void };
+  let sceneMarkersCapacity = Math.max(32, initialSceneMarkers.byteLength);
+  if (initialSceneMarkers.byteLength > 0) sceneMarkersStorage.write(initialSceneMarkers);
+  let sceneMarkerCount = initialSceneMarkers.length / 8;
+  let sceneMarkersKey = Array.from(initialSceneMarkers).join(",");
   const fogCompositeParams = (hasLights: number) => {
     const sceneSpatial = spatialParams();
     const radianceSpatial = radianceSpatialParams();
@@ -1090,6 +1239,9 @@ export function createSceneExecutor(
     set: {
       scene: sceneA,
       texture_sampler: linearSampler,
+      vision_mask: visionMaskTarget,
+      explored_mask: exploredTexture,
+      markers: sceneMarkersStorage,
       params: {
         ...spatialParamsWithCssScale(),
         show_editor: plan.showEditorGrid ? 1 : 0,
@@ -1098,9 +1250,32 @@ export function createSceneExecutor(
         grid_color: [1, 1, 1, 1],
         grid_opacity: 0.3,
         grid_auto: 1,
+        vision_enabled: 0,
+        vision_hidden: 0,
+        vision_explored: 0,
+        explored_origin: [0, 0],
+        explored_size_cells: [0, 0],
+        explored_cells_per_grid: EXPLORED_CELLS_PER_GRID,
+        vision_radius: initialSnapshot.scene.livePlay.visionRadius,
+        marker_count: sceneMarkerCount,
       },
     },
   });
+  const syncSceneMarkers = (sourceSnapshot: SceneEngineSnapshot) => {
+    const data = sceneMarkerData(sourceSnapshot);
+    const key = Array.from(data).join(",");
+    if (key === sceneMarkersKey) return;
+    sceneMarkersKey = key;
+    sceneMarkerCount = data.length / 8;
+    if (data.byteLength > sceneMarkersCapacity) {
+      const previous = sceneMarkersStorage;
+      sceneMarkersStorage = storage(gpu, data.byteLength) as StorageBuffer & { destroy(): void };
+      sceneMarkersCapacity = data.byteLength;
+      composite.set({ markers: sceneMarkersStorage });
+      previous.destroy();
+    }
+    if (data.length > 0) sceneMarkersStorage.write(data);
+  };
   const present = effect(gpu, shaders.present, {
     label: "linear-to-display-present",
     set: { linear_scene: compositeTarget, texture_sampler: linearSampler },
@@ -1212,7 +1387,7 @@ export function createSceneExecutor(
         ...effectEntries.flatMap(compileEffectEntry),
         ...(plan.showEditorGrid
           ? [
-              ...fogEntries.flatMap((entry) => [entry.fogGuide, entry.clearGuide, entry.wallGuide, entry.handles].filter((item): item is Draw => item !== undefined)),
+              ...fogEntries.flatMap((entry) => [entry.fogGuide, entry.clearGuide, ...entry.wallGuides, entry.handles].filter((item): item is Draw => item !== undefined)),
               ...fogEntries.flatMap((entry) => entry.lightGuides),
               ...effectEntries.flatMap((entry) => [entry.guide, entry.handles].filter((item): item is Draw => item !== undefined)),
             ].map((drawable) => drawable.compile(signature(compositeTarget)))
@@ -1221,6 +1396,7 @@ export function createSceneExecutor(
         fogFeather.compile(signature(featheredFogTarget)),
         sceneCopy.compile(signature(sceneB)),
         composite.compile(signature(compositeTarget)),
+        visionMask.compile(signature(visionMaskTarget)),
         present.compile(signature(destination)),
       ]);
       await gpu.settled();
@@ -1241,6 +1417,7 @@ export function createSceneExecutor(
       previousEntries.forEach(disposeAssetEntry);
     },
     async replaceFog(nextSnapshot) {
+      const nextWalls = createVisionWallStorage(nextSnapshot);
       const nextEntries = createFogEntries(nextSnapshot);
       await Promise.all(nextEntries.flatMap((entry) => [entry.fog, entry.clear].filter((item): item is Draw => item !== undefined))
         .map((drawable) => drawable.compile(signature(fogMaskTarget))));
@@ -1249,10 +1426,14 @@ export function createSceneExecutor(
       await Promise.all(nextEntries.flatMap((entry) => entry.radianceResolveEffects).map((drawable) => drawable.compile(signature(emptyIndirectLightTarget))));
       if (plan.showEditorGrid) {
         await Promise.all([
-          ...nextEntries.flatMap((entry) => [entry.fogGuide, entry.clearGuide, entry.wallGuide, entry.handles].filter((item): item is Draw => item !== undefined)),
+          ...nextEntries.flatMap((entry) => [entry.fogGuide, entry.clearGuide, ...entry.wallGuides, entry.handles].filter((item): item is Draw => item !== undefined)),
           ...nextEntries.flatMap((entry) => entry.lightGuides),
         ].map((drawable) => drawable.compile(signature(compositeTarget))));
       }
+      const previousWalls = visionWalls;
+      visionWalls = nextWalls;
+      visionMask.set({ segments: visionWalls.buffer });
+      await visionMask.compile(signature(visionMaskTarget));
       await gpu.settled();
       const previousEntries = fogEntries;
       fogEntries = nextEntries;
@@ -1261,6 +1442,7 @@ export function createSceneExecutor(
       previousEntries.forEach((entry) => entry.wallStorage.destroy());
       previousEntries.forEach((entry) => entry.lightStorage.destroy());
       previousEntries.forEach((entry) => (entry.indirectTarget as Target & { destroy?: () => void }).destroy?.());
+      previousWalls.buffer.destroy();
     },
     async replaceEffects(nextSnapshot) {
       if (nextSnapshot.scene.id !== effectsSceneId) {
@@ -1402,12 +1584,20 @@ export function createSceneExecutor(
         entry.clear?.set({ params: { ...spatialParams(), fog_value: 0 } });
         entry.fogGuide?.set({ params: { ...spatialParams(), color: [0.82, 0.2, 0.95, 0.9] } });
         entry.clearGuide?.set({ params: { ...spatialParams(), color: [0.12, 0.68, 1, 0.9] } });
-        entry.wallGuide?.set({ params: { ...spatialParams(), color: [1.0, 0.58, 0.12, 0.95] } });
         const handleSelection = snapshot.selectedFogPolygon;
+        const selectedHandlePolygon = handleSelection?.collection === "wall"
+          ? layer.obstructionPolygons[handleSelection.polygonIndex]
+          : undefined;
         entry.handles?.set({
           params: {
             ...spatialParamsWithCssScale(),
-            color: handleSelection?.collection === "fog" ? [0.82, 0.2, 0.95, 1] : handleSelection?.collection === "clear" ? [0.12, 0.68, 1, 1] : [1.0, 0.58, 0.12, 1],
+            color: handleSelection?.collection === "fog"
+              ? [0.82, 0.2, 0.95, 1]
+              : handleSelection?.collection === "clear"
+                ? [0.12, 0.68, 1, 1]
+                : selectedHandlePolygon
+                  ? [...obstructionGuideColor(obstructionGuideGroup(selectedHandlePolygon.kind ?? "wall", selectedHandlePolygon.open === true)).slice(0, 3), 1]
+                  : [1.0, 0.58, 0.12, 1],
           },
         });
         layer.lightSources.forEach((light, index) => {
@@ -1434,6 +1624,11 @@ export function createSceneExecutor(
       let activeScene: Target = sceneA;
       let alternateScene: Target = sceneB;
       const environment = environmentParams();
+      const livePlay = snapshot.scene.livePlay;
+      const explored = livePlay.explored;
+      uploadExploredMask(explored);
+      syncSceneMarkers(snapshot);
+      syncVisionMarkers(snapshot);
       composite.set({
         params: {
           ...spatialParamsWithCssScale(),
@@ -1443,6 +1638,14 @@ export function createSceneExecutor(
           grid_color: environment.grid_color,
           grid_opacity: environment.grid_opacity,
           grid_auto: environment.grid_auto,
+          vision_enabled: livePlay.active ? 1 : 0,
+          vision_hidden: plan.showEditorGrid ? 0.22 : 0.0,
+          vision_explored: plan.showEditorGrid ? 0.6 : 0.32,
+          explored_origin: explored ? [explored.originX, explored.originY] : [0, 0],
+          explored_size_cells: explored ? [explored.columns, explored.rows] : [0, 0],
+          explored_cells_per_grid: EXPLORED_CELLS_PER_GRID,
+          vision_radius: livePlay.visionRadius,
+          marker_count: sceneMarkerCount,
         },
       });
       const currentOperations = new Map(compileSceneLayerOperations(snapshot.scene).map((operation) => [operation.layerId, operation]));
@@ -1611,7 +1814,20 @@ export function createSceneExecutor(
           currentFrame.pass({ target: alternateScene, clear: [0, 0, 0, 1] }, fogComposite);
           [activeScene, alternateScene] = [alternateScene, activeScene];
         }
-        composite.set({ scene: activeScene });
+        if (livePlay.active) {
+          visionMask.set({
+            segments: visionWalls.buffer,
+            markers: visionMarkersStorage,
+            params: visionMaskParams(livePlay, plan.showEditorGrid ? 2 : 4),
+          });
+          currentFrame.pass({ target: visionMaskTarget, clear: [0, 0, 0, 0] }, visionMask);
+        }
+        composite.set({
+          scene: activeScene,
+          vision_mask: visionMaskTarget,
+          explored_mask: exploredTexture,
+          markers: sceneMarkersStorage,
+        });
         currentFrame.pass({ target: compositeTarget, clear: [0, 0, 0, 1] }, (pass) => {
           pass.draw(composite);
           if (plan.showEditorGrid) {
@@ -1619,7 +1835,7 @@ export function createSceneExecutor(
               if (!snapshot.scene.layers.some((layer) => layer.id === entry.layerId && layer.visible)) continue;
               if (entry.fogGuide) pass.draw(entry.fogGuide);
               if (entry.clearGuide) pass.draw(entry.clearGuide);
-              if (entry.wallGuide) pass.draw(entry.wallGuide);
+              for (const wallGuide of entry.wallGuides) pass.draw(wallGuide);
               if (entry.handles) pass.draw(entry.handles);
               for (const light of entry.lightGuides) pass.draw(light);
             }
@@ -1659,6 +1875,7 @@ export function createSceneExecutor(
       featheredFogTarget.resize(nextSize);
       lightTarget.resize(nextSize);
       compositeTarget.resize(nextSize);
+      visionMaskTarget.resize(nextSize);
       updateRadianceLayout(nextSize);
     },
     setGridVisible(visible) {
@@ -1682,6 +1899,10 @@ export function createSceneExecutor(
       assetEntries = [];
       effectEntries.forEach(disposeEffectEntry);
       effectEntries = [];
+      exploredTexture.destroy();
+      visionWalls.buffer.destroy();
+      visionMarkersStorage.destroy();
+      sceneMarkersStorage.destroy();
     },
   };
 }

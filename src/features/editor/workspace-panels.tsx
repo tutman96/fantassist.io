@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
-import { BrickWall, CloudFog, Eraser, Eye, EyeOff, Film, GripVertical, ImageIcon, Layers3, Lightbulb, Monitor, MousePointer2, Pencil, Plus, Trash2, Volume2, VolumeX, WandSparkles } from "lucide-react";
+import { BrickWall, CloudFog, DoorClosed, DoorOpen, Eraser, Eye, EyeOff, Film, Footprints, GripVertical, ImageIcon, Layers3, Lightbulb, Monitor, MousePointer2, Pencil, Plus, Radar, Trash2, Volume2, VolumeX, WandSparkles } from "lucide-react";
 
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle, DialogTrigger } from "@/components/ui/dialog";
@@ -12,8 +12,12 @@ import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover
 import { Separator } from "@/components/ui/separator";
 import type { PreviewToken, SceneEngine, SceneEngineSnapshot } from "@/engine/scene-engine";
 import type { LightSelection } from "@/engine/scene-engine";
-import type { SceneEffect, SceneEnvironment, SceneLayer, SceneLight } from "@/engine/scene-document";
+import { isOpenableObstruction, OBSTRUCTION_KINDS } from "@/engine/scene-document";
+import type { FogPolygon, LivePlayState, ObstructionKind, SceneEffect, SceneEnvironment, SceneLayer, SceneLight, SceneDocument, SceneMarker } from "@/engine/scene-document";
+import { getTableBounds } from "@/engine/table-camera";
+import type { TableSessionSnapshot } from "@/engine/table-session";
 import { EditorPanel, Metric } from "@/features/editor/editor-panel";
+import { addPlayerMarker, createMarkerLayer } from "@/features/editor/editor-tool";
 import type { EditorTool } from "@/features/editor/editor-tool";
 import { InspectorDualRangeSlider, InspectorSlider, RgbColorField, SegmentedControl } from "@/features/editor/inspector-controls";
 import { CLOUD_PRESETS, editorEffectDefinition } from "@/features/editor/effect-definitions";
@@ -25,10 +29,12 @@ import { useEditorScene } from "@/features/scenes/editor-scene-context";
 export function WorkspacePanels({
   engine,
   sceneSnapshot,
+  tableSnapshot,
   tool,
 }: {
   readonly engine: SceneEngine;
   readonly sceneSnapshot: SceneEngineSnapshot;
+  readonly tableSnapshot: TableSessionSnapshot;
   readonly tool: EditorTool;
 }) {
   const [inspectorOpen, setInspectorOpen] = useState(false);
@@ -59,8 +65,17 @@ export function WorkspacePanels({
   const selectedEffect = selectedEffectsLayer?.type === "effects" && effectSelection
     ? selectedEffectsLayer.effects.find((effect) => effect.id === effectSelection.effectId)
     : undefined;
+  const markerSelection = sceneSnapshot.selectedMarker;
+  const selectedMarkerLayer = markerSelection
+    ? sceneSnapshot.scene.layers.find((layer) => layer.id === markerSelection.layerId && layer.type === "markers")
+    : undefined;
+  const selectedMarker = selectedMarkerLayer?.type === "markers" && markerSelection
+    ? selectedMarkerLayer.markers[markerSelection.markerIndex]
+    : undefined;
   const selectedEffectDefinition = selectedEffect ? editorEffectDefinition(selectedEffect) : undefined;
   const displayEditing = tool === "table";
+  const liveEditing = tool === "live";
+  const livePlay = sceneSnapshot.scene.livePlay;
 
   useEffect(() => {
     const media = window.matchMedia("(min-width: 640px)");
@@ -94,14 +109,18 @@ export function WorkspacePanels({
         open={inspectorOpen}
         onOpenChange={handleInspectorOpenChange}
         eyebrow="Inspector"
-        title={displayEditing ? "Scene environment" : assetSelected ? asset.name : selectedEffect ? selectedEffect.name : selectedLight && lightSelection ? (selectedLight.name?.trim() || `Light ${lightSelection.lightIndex + 1}`) : selectedFogPolygon && fogSelection ? (selectedFogPolygon.name?.trim() || `${fogSelection.collection === "fog" ? "Fog" : fogSelection.collection === "clear" ? "Clear" : "Wall"} ${fogSelection.collection === "wall" ? "" : "polygon "}${fogSelection.polygonIndex + 1}`) : sceneSnapshot.scene.name}
-        detail={displayEditing ? `Display view · revision ${sceneSnapshot.revision}` : assetSelected ? `${asset.type === "video" ? "Video" : "Image"} · revision ${sceneSnapshot.revision}` : selectedEffect && selectedEffectDefinition ? `${selectedEffectDefinition.label} ${selectedEffectDefinition.geometryNoun} · ${selectedEffect.kind === "portal" ? `radius ${selectedEffect.radius.toFixed(1)}` : `${selectedEffect.vertices.length} points`} · revision ${sceneSnapshot.revision}` : selectedLight ? `Colored light · revision ${sceneSnapshot.revision}` : selectedFogPolygon ? `${selectedFogPolygon.vertices.length} points · revision ${sceneSnapshot.revision}` : `${sceneSnapshot.scene.assets.length} asset${sceneSnapshot.scene.assets.length === 1 ? "" : "s"} · ${sceneSnapshot.scene.layers.length} layer${sceneSnapshot.scene.layers.length === 1 ? "" : "s"}`}
-        icon={displayEditing ? <Monitor /> : assetSelected ? asset.type === "video" ? <Film /> : <ImageIcon /> : selectedEffect ? <EffectIcon effect={selectedEffect.kind} /> : selectedLight ? <Lightbulb /> : selectedFogPolygon ? fogSelection?.collection === "wall" ? <BrickWall /> : <CloudFog /> : <MousePointer2 />}
+        title={liveEditing ? "Live play" : displayEditing ? "Scene environment" : selectedMarker ? selectedMarker.name : assetSelected ? asset.name : selectedEffect ? selectedEffect.name : selectedLight && lightSelection ? (selectedLight.name?.trim() || `Light ${lightSelection.lightIndex + 1}`) : selectedFogPolygon && fogSelection ? (selectedFogPolygon.name?.trim() || fogPolygonFallbackLabel(fogSelection.collection, selectedFogPolygon, fogSelection.polygonIndex)) : sceneSnapshot.scene.name}
+        detail={liveEditing ? `${livePlay.active ? "Vision on" : "Vision off"} · revision ${sceneSnapshot.revision}` : displayEditing ? `Display view · revision ${sceneSnapshot.revision}` : selectedMarker ? `Player marker · ${selectedMarker.visionEnabled ? "vision on" : "vision off"} · revision ${sceneSnapshot.revision}` : assetSelected ? `${asset.type === "video" ? "Video" : "Image"} · revision ${sceneSnapshot.revision}` : selectedEffect && selectedEffectDefinition ? `${selectedEffectDefinition.label} ${selectedEffectDefinition.geometryNoun} · ${selectedEffect.kind === "portal" ? `radius ${selectedEffect.radius.toFixed(1)}` : `${selectedEffect.vertices.length} points`} · revision ${sceneSnapshot.revision}` : selectedLight ? `Colored light · revision ${sceneSnapshot.revision}` : selectedFogPolygon ? `${selectedFogPolygon.vertices.length} points · revision ${sceneSnapshot.revision}` : `${sceneSnapshot.scene.assets.length} asset${sceneSnapshot.scene.assets.length === 1 ? "" : "s"} · ${sceneSnapshot.scene.layers.length} layer${sceneSnapshot.scene.layers.length === 1 ? "" : "s"}`}
+        icon={liveEditing ? <Footprints /> : displayEditing ? <Monitor /> : selectedMarker ? <Footprints style={{ color: rgbHex(selectedMarker.color) }} /> : assetSelected ? asset.type === "video" ? <Film /> : <ImageIcon /> : selectedEffect ? <EffectIcon effect={selectedEffect.kind} /> : selectedLight ? <Lightbulb /> : selectedFogPolygon ? fogSelection?.collection === "wall" ? <ObstructionIcon polygon={selectedFogPolygon} /> : fogSelection?.collection === "clear" ? <Eraser /> : <CloudFog /> : <MousePointer2 />}
         className="top-20 right-3 left-3 max-h-[55%] sm:pointer-events-auto sm:relative sm:top-auto sm:right-auto sm:left-auto sm:flex sm:max-h-[55%] sm:w-full sm:shrink-0 sm:flex-col"
         contentClassName="max-h-[calc(55svh-5rem)] sm:h-full sm:max-h-none"
       >
-        {displayEditing ? (
+        {liveEditing ? (
+          <LivePlayInspector engine={engine} scene={sceneSnapshot.scene} tableSnapshot={tableSnapshot} />
+        ) : displayEditing ? (
           <SceneEnvironmentInspector engine={engine} environment={sceneSnapshot.scene.environment} />
+        ) : selectedMarker && markerSelection ? (
+          <MarkerInspector engine={engine} selection={markerSelection} marker={selectedMarker} />
         ) : assetSelected ? (
           <AssetInspector
             engine={engine}
@@ -138,7 +157,8 @@ export function WorkspacePanels({
                 try {
                   if (type === "assets") editorScene?.createAssetLayer();
                   else if (type === "fog") editorScene?.createFogLayer();
-                  else editorScene?.createEffectsLayer();
+                  else if (type === "effects") editorScene?.createEffectsLayer();
+                  else createMarkerLayer(engine);
                   setLayerError(null);
                   return true;
                 } catch (cause) {
@@ -272,6 +292,41 @@ export function WorkspacePanels({
                       );
                     })}
                   </div>
+                ) : layer.type === "markers" ? (
+                  <div className="grid min-w-0 grid-cols-[minmax(0,1fr)] gap-0.5 pb-1">
+                    {layer.markers.map((marker, index) => {
+                      const selected = markerSelection?.layerId === layer.id && markerSelection.markerIndex === index;
+                      return (
+                        <div key={marker.id} className={`flex min-h-8 items-center gap-1 border border-transparent pr-4 pl-7 text-[9px] transition-colors ${selected ? "border-violet-300/25 bg-gradient-to-r from-violet-500/16 to-fuchsia-500/8" : "hover:border-violet-300/10 hover:bg-violet-400/5"}`}>
+                          <Footprints className="size-3 shrink-0" style={{ color: rgbHex(marker.color) }} />
+                          <Button
+                            type="button"
+                            variant="ghost"
+                            aria-pressed={selected}
+                            onClick={() => {
+                              engine.dispatch({ type: "marker.selection.set", selection: { layerId: layer.id, markerIndex: index } });
+                              revealInspector();
+                            }}
+                            className="max-sm:h-9 h-7 min-w-0 flex-1 justify-start px-1 font-mono text-[9px] tracking-wide text-violet-100/60 uppercase hover:bg-transparent aria-pressed:text-violet-100"
+                          >
+                            <span className="truncate">{marker.name} · {marker.visionEnabled ? "Vision on" : "Vision off"}</span>
+                          </Button>
+                          <LayerIconButton
+                            label={marker.visionEnabled ? `Disable vision for ${marker.name}` : `Enable vision for ${marker.name}`}
+                            onClick={() => engine.dispatch({
+                              type: "marker.update",
+                              layerId: layer.id,
+                              markerIndex: index,
+                              marker: { ...marker, visionEnabled: !marker.visionEnabled },
+                            })}
+                          >
+                            <Radar className={marker.visionEnabled ? "text-cyan-200/85" : "text-violet-100/30"} />
+                          </LayerIconButton>
+                          <LayerIconButton label={`Delete ${marker.name}`} onClick={() => engine.dispatch({ type: "marker.remove", layerId: layer.id, markerIndex: index })}><Trash2 /></LayerIconButton>
+                        </div>
+                      );
+                    })}
+                  </div>
                 ) : (
                   <div className="grid min-w-0 grid-cols-[minmax(0,1fr)] gap-0.5 pb-1">
                     {layer.lightSources.map((light, index) => {
@@ -295,12 +350,18 @@ export function WorkspacePanels({
                       ...layer.fogClearPolygons.map((polygon, index) => ({ polygon, index, collection: "clear" as const })),
                     ]).map(({ polygon, index, collection }) => {
                       const selected = sceneSnapshot.selectedFogPolygon?.layerId === layer.id && sceneSnapshot.selectedFogPolygon.collection === collection && sceneSnapshot.selectedFogPolygon.polygonIndex === index;
+                      const kind = collection === "wall" ? (polygon.kind ?? "wall") : undefined;
+                      const opening = kind !== undefined && isOpenableObstruction(kind);
                       return (
                         <div
                           key={`${collection}-${index}`}
                           className={`flex min-h-8 items-center gap-1 border border-transparent pr-4 pl-7 text-[9px] text-violet-100/60 transition-colors [&_[data-slot=button]]:hover:bg-transparent ${selected ? "border-violet-300/25 bg-gradient-to-r from-violet-500/16 to-fuchsia-500/8" : "hover:border-violet-300/10 hover:bg-violet-400/5"}`}
                         >
-                          {collection === "fog" ? <CloudFog className="size-3 text-fuchsia-200/65" /> : collection === "clear" ? <Eraser className="size-3 text-sky-200/65" /> : <BrickWall className="size-3 text-amber-200/65" />}
+                          {collection === "fog"
+                            ? <CloudFog className="size-3 text-fuchsia-200/65" />
+                            : collection === "clear"
+                              ? <Eraser className="size-3 text-sky-200/65" />
+                              : <ObstructionIcon polygon={polygon} className={`size-3 ${obstructionIconColor(polygon)}`} />}
                           <Button
                             type="button"
                             variant="ghost"
@@ -311,8 +372,22 @@ export function WorkspacePanels({
                             }}
                             className="max-sm:h-9 h-7 min-w-0 flex-1 justify-start px-1 font-mono text-[9px] tracking-wide text-violet-100/60 uppercase hover:bg-transparent aria-pressed:text-violet-100"
                           >
-                            <span className="truncate">{polygon.name?.trim() || `${collection === "fog" ? "Fog" : collection === "clear" ? "Clear" : "Wall"} ${index + 1}`} · {polygon.vertices.length} points</span>
+                            <span className="truncate">{polygon.name?.trim() || fogPolygonFallbackLabel(collection, polygon, index)} · {polygon.vertices.length} points{opening ? ` · ${polygon.open ? "Open" : "Closed"}` : ""}</span>
                           </Button>
+                          {opening ? (
+                            <LayerIconButton
+                              label={polygon.open ? `Close ${fogPolygonFallbackLabel(collection, polygon, index).toLowerCase()}` : `Open ${fogPolygonFallbackLabel(collection, polygon, index).toLowerCase()}`}
+                              onClick={() => engine.dispatch({
+                                type: "fog.polygon.update",
+                                layerId: layer.id,
+                                collection,
+                                polygonIndex: index,
+                                polygon: { ...polygon, kind, open: !(polygon.open ?? false) },
+                              })}
+                            >
+                              {polygon.open ? <DoorClosed /> : <DoorOpen />}
+                            </LayerIconButton>
+                          ) : null}
                           <LayerIconButton
                             label={polygon.visibleOnTable ? "Hide polygon on table" : "Show polygon on table"}
                             onClick={() => engine.dispatch({
@@ -355,6 +430,7 @@ function LayerTypePicker({ disabled, onSelect }: {
     { type: "assets", label: "Assets layer", Icon: ImageIcon },
     { type: "fog", label: "Fog layer", Icon: CloudFog },
     { type: "effects", label: "Effects layer", Icon: WandSparkles },
+    { type: "markers", label: "Marker layer", Icon: Footprints },
   ] as const;
   return (
     <Popover open={open} onOpenChange={setOpen}>
@@ -840,25 +916,62 @@ function FogPolygonInspector({
 }: {
   readonly engine: SceneEngine;
   readonly selection: NonNullable<SceneEngineSnapshot["selectedFogPolygon"]>;
-  readonly polygon: Extract<SceneEngineSnapshot["scene"]["layers"][number], { readonly type: "fog" }>["fogPolygons"][number];
+  readonly polygon: FogPolygon;
 }) {
+  const kind = polygon.kind ?? "wall";
+  const opening = selection.collection === "wall" && isOpenableObstruction(kind);
+  const updateKind = (nextKind: ObstructionKind) => {
+    const { open, ...rest } = polygon;
+    engine.dispatch({
+      type: "fog.polygon.update",
+      ...selection,
+      polygon: isOpenableObstruction(nextKind)
+        ? { ...rest, kind: nextKind, open: open ?? false }
+        : { ...rest, kind: nextKind },
+    });
+  };
   return (
     <div className="p-2.5">
       <EntityNameField
         key={`${selection.layerId}:${selection.collection}:${selection.polygonIndex}:${polygon.name ?? ""}`}
         value={polygon.name}
-        fallback={selection.collection === "fog" ? `Fog polygon ${selection.polygonIndex + 1}` : selection.collection === "clear" ? `Clear polygon ${selection.polygonIndex + 1}` : `Wall ${selection.polygonIndex + 1}`}
+        fallback={fogPolygonFallbackLabel(selection.collection, polygon, selection.polygonIndex)}
         onCommit={(name) => {
           engine.dispatch({ type: "fog.polygon.update", ...selection, polygon: { ...polygon, name } });
         }}
       />
       <div className="mt-2 grid grid-cols-2 gap-x-3 gap-y-2.5">
-        <Metric label="Type" value={selection.collection === "fog" ? "Conceal" : selection.collection === "clear" ? "Clear" : "Light wall"} />
+        <Metric label="Type" value={selection.collection === "fog" ? "Conceal" : selection.collection === "clear" ? "Clear" : OBSTRUCTION_KIND_LABELS[kind]} />
         <Metric label="Vertices" value={String(polygon.vertices.length)} />
         <Metric label="Table" value={polygon.visibleOnTable ? "Visible" : "Editor only"} />
       </div>
+      {selection.collection === "wall" ? (
+        <>
+          <Separator className="my-2 bg-violet-300/10" />
+          <SegmentedControl
+            label="Obstruction"
+            value={kind}
+            options={OBSTRUCTION_KIND_OPTIONS}
+            onChange={updateKind}
+          />
+          {opening ? (
+            <div className="mt-2">
+              <SegmentedControl
+                label="State"
+                value={polygon.open === true}
+                options={[{ value: false, label: "Closed" }, { value: true, label: "Open" }]}
+                onChange={(open) => engine.dispatch({
+                  type: "fog.polygon.update",
+                  ...selection,
+                  polygon: { ...polygon, kind, open },
+                })}
+              />
+            </div>
+          ) : null}
+        </>
+      ) : null}
       <Separator className="my-2 bg-violet-300/10" />
-      <p className="text-[10px] leading-5 text-violet-100/60">Drag a vertex ring to reshape this {selection.collection === "wall" ? "wall" : "polygon"}, or drag {selection.collection === "wall" ? "its line" : "inside it"} to move the whole shape. Click its outline or layer entry to select it.</p>
+      <p className="text-[10px] leading-5 text-violet-100/60">Drag a vertex ring to reshape this {selection.collection === "wall" ? OBSTRUCTION_KIND_LABELS[kind].toLowerCase() : "polygon"}, or drag {selection.collection === "wall" ? "its line" : "inside it"} to move the whole shape. Click its outline or layer entry to select it.</p>
       <Separator className="my-2 bg-violet-300/10" />
       <div className="grid gap-1.5">
         <Button
@@ -874,7 +987,7 @@ function FogPolygonInspector({
           onClick={() => engine.dispatch({ type: "fog.polygon.remove", ...selection })}
           className="h-8 text-[10px]"
         >
-          <Trash2 /> Delete {selection.collection === "wall" ? "wall" : "polygon"}
+          <Trash2 /> Delete {selection.collection === "wall" ? OBSTRUCTION_KIND_LABELS[kind].toLowerCase() : "polygon"}
         </Button>
       </div>
     </div>
@@ -898,6 +1011,158 @@ function SceneInspector({ engine, sceneSnapshot }: { readonly engine: SceneEngin
       />
     </div>
   );
+}
+
+function LivePlayInspector({
+  engine,
+  scene,
+  tableSnapshot,
+}: {
+  readonly engine: SceneEngine;
+  readonly scene: SceneDocument;
+  readonly tableSnapshot: TableSessionSnapshot;
+}) {
+  const livePlay = scene.livePlay;
+  const markers = scene.layers.flatMap((layer) => layer.type === "markers" && layer.visible ? layer.markers : []);
+  const contributingMarkers = markers.filter((marker) => marker.visionEnabled).length;
+  const previewToken = useRef<PreviewToken | null>(null);
+  const beginPreview = () => {
+    if (previewToken.current) return;
+    const current = engine.getCommittedSnapshot().scene.livePlay;
+    previewToken.current = engine.beginPreview({ type: "scene.livePlay.update", livePlay: current });
+  };
+  const update = (next: LivePlayState) => {
+    beginPreview();
+    if (previewToken.current) {
+      engine.updatePreview(previewToken.current, { type: "scene.livePlay.update", livePlay: next });
+    }
+  };
+  const commit = () => {
+    if (!previewToken.current) return;
+    engine.commitPreview(previewToken.current);
+    previewToken.current = null;
+  };
+  useEffect(() => () => {
+    if (previewToken.current) engine.cancelPreview(previewToken.current);
+  }, [engine]);
+  const addMarker = () => {
+    const base = defaultPartyOrigin(scene, tableSnapshot);
+    const position = {
+      x: base.x + (markers.length % 4),
+      y: base.y + Math.floor(markers.length / 4),
+    };
+    addPlayerMarker(engine, { position });
+  };
+  return (
+    <div className="space-y-3 p-2.5">
+      <p className="text-[10px] leading-4 text-violet-100/60">
+        Live play syncs doors, party vision, and explored areas to the player table. Markers are editor-only player indicators; drag them on the canvas to move the party.
+      </p>
+      <fieldset className="space-y-2 border border-violet-300/12 bg-black/15 p-2">
+        <legend className="px-1 font-mono text-[9px] tracking-[0.12em] text-violet-100/55 uppercase">Party vision</legend>
+        <SegmentedControl
+          label="Vision"
+          value={livePlay.active}
+          options={[{ value: false, label: "Off" }, { value: true, label: "On" }]}
+          onChange={(active) => engine.dispatch({ type: "scene.livePlay.update", livePlay: { ...livePlay, active } })}
+        />
+        <InspectorSlider
+          label="Sight radius"
+          value={livePlay.visionRadius}
+          min={1}
+          max={48}
+          step={0.5}
+          display={`${formatFeet(livePlay.visionRadius)} ft`}
+          onStart={beginPreview}
+          onCommit={commit}
+          onChange={(value) => update({ ...livePlay, visionRadius: value })}
+        />
+        <div className="grid grid-cols-2 gap-x-3 gap-y-2">
+          <Metric label="Vision markers" value={`${contributingMarkers} / ${markers.length}`} />
+          <Metric label="Explored" value={livePlay.explored ? `${livePlay.explored.columns} × ${livePlay.explored.rows}` : "None"} />
+        </div>
+        <div className="grid grid-cols-2 gap-1.5">
+          <Button type="button" variant="outline" onClick={addMarker} className="h-8 text-[10px]">
+            <Plus /> Add player
+          </Button>
+          <Button
+            type="button"
+            variant="outline"
+            disabled={!livePlay.explored}
+            onClick={() => engine.dispatch({
+              type: "scene.livePlay.update",
+              livePlay: { ...livePlay, explored: undefined },
+            })}
+            className="h-8 text-[10px]"
+          >
+            <Eraser /> Clear explored
+          </Button>
+        </div>
+      </fieldset>
+      <p className="text-[9px] leading-4 text-violet-100/45">
+        Walls and closed doors block sight; open doors reveal the space beyond. Each marker has a unique color and can be toggled on or off for vision from the layer stack. Explored areas stay dimly visible after the party moves on.
+      </p>
+    </div>
+  );
+}
+
+function MarkerInspector({
+  engine,
+  selection,
+  marker,
+}: {
+  readonly engine: SceneEngine;
+  readonly selection: NonNullable<SceneEngineSnapshot["selectedMarker"]>;
+  readonly marker: SceneMarker;
+}) {
+  const update = (next: SceneMarker) => engine.dispatch({
+    type: "marker.update",
+    layerId: selection.layerId,
+    markerIndex: selection.markerIndex,
+    marker: next,
+  });
+  return (
+    <div className="space-y-3 p-2.5">
+      <EntityNameField
+        key={`${selection.layerId}:${selection.markerIndex}:${marker.name}`}
+        value={marker.name}
+        fallback="Player"
+        onCommit={(name) => {
+          if (name) update({ ...marker, name });
+        }}
+      />
+      <div className="grid grid-cols-2 gap-x-3 gap-y-2.5">
+        <Metric label="Position" value={`${marker.position.x.toFixed(1)}, ${marker.position.y.toFixed(1)}`} />
+        <Metric label="Color" value={rgbHex(marker.color).toUpperCase()} />
+      </div>
+      <fieldset className="space-y-2 border border-violet-300/12 bg-black/15 p-2">
+        <legend className="px-1 font-mono text-[9px] tracking-[0.12em] text-violet-100/55 uppercase">Vision contribution</legend>
+        <SegmentedControl
+          label="Contributes vision"
+          value={marker.visionEnabled}
+          options={[{ value: false, label: "Off" }, { value: true, label: "On" }]}
+          onChange={(visionEnabled) => update({ ...marker, visionEnabled })}
+        />
+        <p className="text-[9px] leading-4 text-violet-100/45">Contributing markers reveal line of sight from their position while party vision is on. Markers are never drawn on the player table.</p>
+      </fieldset>
+      <Button
+        type="button"
+        variant="destructive"
+        onClick={() => engine.dispatch({ type: "marker.remove", ...selection })}
+        className="h-8 w-full text-[10px]"
+      >
+        <Trash2 /> Delete marker
+      </Button>
+    </div>
+  );
+}
+
+function defaultPartyOrigin(scene: SceneDocument, tableSnapshot: TableSessionSnapshot): { readonly x: number; readonly y: number } {
+  const bounds = getTableBounds(scene.table, tableSnapshot.display);
+  return {
+    x: Math.floor((bounds.left + bounds.right) / 2) + 0.5,
+    y: Math.floor((bounds.top + bounds.bottom) / 2) + 0.5,
+  };
 }
 
 function SceneEnvironmentInspector({ engine, environment }: {
@@ -1055,6 +1320,47 @@ const LIGHT_PRESETS = [
   { name: "Dancing", light: { brightLightDistance: 0, dimLightDistance: 2, color: { r: 190, g: 190, b: 255, a: 255 } } },
   { name: "Daylight", light: { brightLightDistance: 12, dimLightDistance: 24, color: { r: 200, g: 240, b: 255, a: 255 } } },
 ] as const;
+
+const OBSTRUCTION_KIND_LABELS: Record<ObstructionKind, string> = {
+  wall: "Wall",
+  door: "Door",
+  window: "Window",
+  portcullis: "Portcullis",
+};
+
+const OBSTRUCTION_KIND_OPTIONS: readonly { readonly value: ObstructionKind; readonly label: string }[] =
+  OBSTRUCTION_KINDS.map((value) => ({ value, label: OBSTRUCTION_KIND_LABELS[value] }));
+
+function fogPolygonFallbackLabel(
+  collection: "fog" | "clear" | "wall",
+  polygon: FogPolygon,
+  index: number
+): string {
+  const base = collection === "fog"
+    ? "Fog polygon"
+    : collection === "clear"
+      ? "Clear polygon"
+      : OBSTRUCTION_KIND_LABELS[polygon.kind ?? "wall"];
+  return `${base} ${index + 1}`;
+}
+
+function obstructionIconColor(polygon: FogPolygon): string {
+  const kind = polygon.kind ?? "wall";
+  if (kind === "window") return "text-sky-200/65";
+  if (isOpenableObstruction(kind)) return polygon.open ? "text-emerald-300/75" : "text-orange-300/75";
+  return "text-amber-200/65";
+}
+
+function ObstructionIcon({ polygon, className }: {
+  readonly polygon: FogPolygon;
+  readonly className?: string;
+}) {
+  const kind = polygon.kind ?? "wall";
+  if (isOpenableObstruction(kind)) {
+    return polygon.open ? <DoorOpen className={className} /> : <DoorClosed className={className} />;
+  }
+  return <BrickWall className={className} />;
+}
 
 function rgbHex(color: { readonly r: number; readonly g: number; readonly b: number }): string {
   return `#${[color.r, color.g, color.b].map((value) => value.toString(16).padStart(2, "0")).join("")}`;

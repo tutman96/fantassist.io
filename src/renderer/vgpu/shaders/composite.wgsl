@@ -25,11 +25,24 @@ struct Params {
   grid_color: vec4f,
   grid_opacity: f32,
   grid_auto: f32,
+  vision_enabled: f32,
+  vision_hidden: f32,
+  vision_explored: f32,
+  explored_origin: vec2f,
+  explored_size_cells: vec2f,
+  explored_cells_per_grid: f32,
+  vision_radius: f32,
+  marker_count: u32,
 }
+
+struct MarkerData { center: vec2f, selected: f32, vision: f32, color: vec4f }
 
 @group(0) @binding(0) var scene: texture_2d<f32>;
 @group(0) @binding(1) var texture_sampler: sampler;
 @group(0) @binding(2) var<uniform> params: Params;
+@group(0) @binding(3) var vision_mask: texture_2d<f32>;
+@group(0) @binding(4) var explored_mask: texture_2d<f32>;
+@group(0) @binding(5) var<storage, read> markers: array<MarkerData>;
 
 fn box_distance(point: vec2f, center: vec2f, half_size: vec2f) -> f32 {
   let delta = abs(point - center) - half_size;
@@ -56,6 +69,19 @@ fn box_distance(point: vec2f, center: vec2f, half_size: vec2f) -> f32 {
   let auto_grid_target = vec3f(1.0) - clamp(color, vec3f(0.0), vec3f(1.0));
   let grid_target = mix(params.grid_color.rgb, auto_grid_target, params.grid_auto);
   color = mix(color, grid_target, grid_alpha);
+
+  if (params.vision_enabled > 0.5) {
+    let vision_visible = textureSampleLevel(vision_mask, texture_sampler, uv, 0.0).r;
+    let explored_cell = (world - params.explored_origin) * params.explored_cells_per_grid;
+    let has_explored = params.explored_size_cells.x >= 1.0 && params.explored_size_cells.y >= 1.0
+      && explored_cell.x >= 0.0 && explored_cell.y >= 0.0
+      && explored_cell.x <= params.explored_size_cells.x
+      && explored_cell.y <= params.explored_size_cells.y;
+    let explored_uv = clamp(explored_cell / max(params.explored_size_cells, vec2f(1.0)), vec2f(0.0), vec2f(1.0));
+    let explored_sample = select(0.0, textureSampleLevel(explored_mask, texture_sampler, explored_uv, 0.0).r, has_explored);
+    let base_factor = mix(params.vision_hidden, params.vision_explored, explored_sample);
+    color *= mix(base_factor, 1.0, vision_visible);
+  }
 
   let table_edge_distance = min(
     min(abs(world.x - params.table_min.x), abs(world.x - params.table_max.x)),
@@ -128,5 +154,23 @@ fn box_distance(point: vec2f, center: vec2f, half_size: vec2f) -> f32 {
   let snap_distance = length(snap_delta);
   let snap_ring = (1.0 - smoothstep(9.0 * css_scale, 10.0 * css_scale, snap_distance)) * smoothstep(7.0 * css_scale, 8.0 * css_scale, snap_distance);
   color = mix(color, vec3f(1.4, 0.72, 0.08), max(snap_cross, snap_ring) * params.snap_active);
+  if (params.show_editor > 0.5) {
+    for (var marker_index = 0u; marker_index < params.marker_count; marker_index++) {
+      let marker = markers[marker_index];
+      let distance_px = distance(world, marker.center) * params.pixels_per_grid;
+      if (params.vision_enabled > 0.5 && marker.vision > 0.5) {
+        let ring_radius_px = params.vision_radius * params.pixels_per_grid;
+        let ring = (1.0 - smoothstep(1.0 * css_scale, 2.0 * css_scale, abs(distance_px - ring_radius_px))) * 0.5;
+        color = mix(color, marker.color.rgb, ring);
+      }
+      let disc = 1.0 - smoothstep(4.2 * css_scale, 5.2 * css_scale, distance_px);
+      let core = 1.0 - smoothstep(1.4 * css_scale, 2.2 * css_scale, distance_px);
+      let halo = (1.0 - smoothstep(8.0 * css_scale, 9.0 * css_scale, distance_px)) - disc;
+      let dimmed = select(0.35, 1.0, marker.vision > 0.5 || params.vision_enabled < 0.5);
+      color = mix(color, marker.color.rgb * dimmed, disc * 0.95);
+      color = mix(color, vec3f(1.0), core * 0.85);
+      color = mix(color, vec3f(0.72, 0.95, 1.0), max(0.0, halo) * marker.selected);
+    }
+  }
   return vec4f(color, 1.0);
 }
