@@ -6,13 +6,14 @@ import { editorCssToGrid } from "@/engine/table-camera";
 import type { GridPoint } from "@/engine/table-camera";
 import type { AssetHandle, PreviewToken, ResizeHandle, SceneEngine, TableResizeHandle } from "@/engine/scene-engine";
 import type { FogPolygonCollection } from "@/engine/scene-engine";
-import { snapPointToGrid } from "@/engine/scene-engine";
+import { pickImageAsset, snapPointToGrid } from "@/engine/scene-engine";
 import type { SceneDocument, SceneLight, SceneMarker } from "@/engine/scene-document";
 import type { TableSession } from "@/engine/table-session";
 import type { EditorTool, EffectTool } from "@/features/editor/editor-tool";
 import { ensureEffectsLayer, ensureFogLayer } from "@/features/editor/editor-tool";
 import { createDefaultEffect, editorEffectDefinition } from "@/features/editor/effect-definitions";
 import type { RenderProfile } from "@/renderer/scene-renderer";
+import type { AssetContextMenuRequest } from "@/features/editor/asset-context-menu";
 import { useEditorScene } from "@/features/scenes/editor-scene-context";
 
 type PointerDrag =
@@ -41,6 +42,7 @@ export function useEditorInteractions({
   canvasRef,
   engine,
   effectTool,
+  onAssetContextMenu,
   onToolChange,
   profile,
   effectsLayerId,
@@ -51,6 +53,7 @@ export function useEditorInteractions({
   readonly canvasRef: React.RefObject<HTMLCanvasElement | null>;
   readonly engine: SceneEngine;
   readonly effectTool: EffectTool;
+  readonly onAssetContextMenu?: (request: AssetContextMenuRequest) => void;
   readonly onToolChange: (tool: EditorTool) => void;
   readonly profile: RenderProfile;
   readonly effectsLayerId?: string | null;
@@ -273,6 +276,19 @@ export function useEditorInteractions({
         : cursorForHandle(hoveredHandle, assetRotation),
     onContextMenu(event: React.MouseEvent<HTMLCanvasElement>) {
       event.preventDefault();
+      if (profile !== "editor") return;
+      const snapshot = engine.getSnapshot();
+      if (snapshot.previewActive) return;
+      const point = pointerGrid(event, session);
+      const asset = pickImageAsset(snapshot.scene, point);
+      if (asset && snapshot.selectedAssetId !== asset.id) {
+        engine.dispatch({ type: "selection.set", assetId: asset.id });
+      }
+      onAssetContextMenu?.({
+        x: event.clientX,
+        y: event.clientY,
+        assetId: asset?.id ?? null,
+      });
     },
     onPointerLeave() {
       if (!drag.current) {

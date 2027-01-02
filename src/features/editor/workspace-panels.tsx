@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
-import { ArrowDown, ArrowUp, BrickWall, ClipboardPaste, CloudFog, Copy, DoorClosed, DoorOpen, Eraser, Eye, EyeOff, Film, Footprints, GripVertical, ImageIcon, Layers3, Lightbulb, Monitor, MousePointer2, Pencil, Plus, Radar, Trash2, Volume2, VolumeX, WandSparkles } from "lucide-react";
+import { ArrowDown, ArrowUp, BrickWall, CloudFog, CopyPlus, DoorClosed, DoorOpen, Eraser, Eye, EyeOff, Film, Footprints, GripVertical, ImageIcon, Layers3, Lightbulb, Monitor, MousePointer2, Pencil, Plus, Radar, Trash2, Volume2, VolumeX, WandSparkles } from "lucide-react";
 
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle, DialogTrigger } from "@/components/ui/dialog";
@@ -615,7 +615,7 @@ function AssetInspector({ engine, sceneSnapshot }: { readonly engine: SceneEngin
         <p><Kbd className="mr-1 h-4 min-w-4 rounded-none bg-violet-400/10 text-[9px] text-violet-200/75">Alt</Kbd> mirrors resize around the center.</p>
         <p>Rotation captures 45° increments within a 5° window.</p>
         <p>Assets snap to the grid while visible and to nearby asset edges or centers while moving.</p>
-        <p><Kbd className="mr-1 h-4 min-w-4 rounded-none bg-violet-400/10 text-[9px] text-violet-200/75">⌘/Ctrl D</Kbd> duplicates · <Kbd className="mx-1 h-4 min-w-4 rounded-none bg-violet-400/10 text-[9px] text-violet-200/75">C</Kbd><Kbd className="mr-1 h-4 min-w-4 rounded-none bg-violet-400/10 text-[9px] text-violet-200/75">V</Kbd> copy/paste · arrows nudge.</p>
+        <p><Kbd className="mr-1 h-4 min-w-4 rounded-none bg-violet-400/10 text-[9px] text-violet-200/75">⌘/Ctrl D</Kbd> duplicates · right-click an asset for copy, paste, and layer actions · arrows nudge.</p>
       </div>
       {asset.type === "video" ? (
         <>
@@ -658,28 +658,10 @@ function AssetInspector({ engine, sceneSnapshot }: { readonly engine: SceneEngin
           variant="outline"
           disabled={!editorScene || busy}
           onClick={() => void run(() => editorScene?.duplicateAsset(asset.id))}
-          className="h-8 text-[10px]"
+          className="col-span-2 h-8 text-[10px]"
         >
-          <Copy aria-hidden="true" /> Duplicate
+          <CopyPlus aria-hidden="true" /> Duplicate
         </Button>
-        <div className="grid grid-cols-2 gap-1.5">
-          <Button
-            variant="outline"
-            disabled={!editorScene || !editorScene.clipboardAsset || busy}
-            onClick={() => void run(() => editorScene?.pasteAsset())}
-            className="h-8 text-[10px]"
-          >
-            <ClipboardPaste aria-hidden="true" /> Paste
-          </Button>
-          <Button
-            variant="outline"
-            disabled={!editorScene || busy}
-            onClick={() => editorScene?.copyAsset(asset.id)}
-            className="h-8 text-[10px]"
-          >
-            <Copy aria-hidden="true" /> Copy
-          </Button>
-        </div>
         <div className="col-span-2 grid grid-cols-2 gap-1.5">
           <Button
             variant="outline"
