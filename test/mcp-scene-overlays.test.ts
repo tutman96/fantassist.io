@@ -811,7 +811,7 @@ test("MCP effect inputs accept every canonical effect kind and common aliases", 
   const path = [{ x: 2, y: 2 }, { x: 6, y: 2 }];
   const canonicalKinds = [
     "rain", "embers", "fireflies", "cloud", "acid-pool", "lava-pool", "ice-field",
-    "creeping-vines", "underwater-caustics", "heat-shimmer", "rgb-shift", "vortex", "portal", "wall-of-fire",
+    "creeping-vines", "underwater-caustics", "heat-shimmer", "rgb-shift", "arc-lightning", "vortex", "portal", "wall-of-fire",
   ] as const;
   for (const kind of canonicalKinds) {
     const added = await addCloudSceneEffect({
@@ -820,7 +820,7 @@ test("MCP effect inputs accept every canonical effect kind and common aliases", 
       sceneKey,
       effect: kind === "portal"
         ? { kind, position: { x: 4, y: 4 } }
-        : kind === "wall-of-fire"
+        : kind === "wall-of-fire" || kind === "arc-lightning"
           ? { kind, vertices: path }
           : { kind, vertices: polygon },
     });

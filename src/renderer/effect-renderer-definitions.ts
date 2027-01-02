@@ -14,6 +14,7 @@ export type CreepingVinesSceneEffect = Extract<SceneEffect, { readonly kind: "cr
 export type UnderwaterCausticsSceneEffect = Extract<SceneEffect, { readonly kind: "underwater-caustics" }>;
 export type HeatShimmerSceneEffect = Extract<SceneEffect, { readonly kind: "heat-shimmer" }>;
 export type RgbShiftSceneEffect = Extract<SceneEffect, { readonly kind: "rgb-shift" }>;
+export type ArcLightningSceneEffect = Extract<SceneEffect, { readonly kind: "arc-lightning" }>;
 export type VortexSceneEffect = Extract<SceneEffect, { readonly kind: "vortex" }>;
 export type PortalSceneEffect = Extract<SceneEffect, { readonly kind: "portal" }>;
 export type WallOfFireSceneEffect = Extract<SceneEffect, { readonly kind: "wall-of-fire" }>;
@@ -79,6 +80,11 @@ export interface RgbShiftEffectDefinition extends EffectRendererDefinitionBase {
   readonly kind: "rgb-shift";
 }
 
+export interface ArcLightningEffectDefinition extends EffectRendererDefinitionBase {
+  readonly family: "procedural-path";
+  readonly kind: "arc-lightning";
+}
+
 export type BackgroundEffectDefinition = HeatShimmerEffectDefinition | RgbShiftEffectDefinition;
 
 export interface VortexEffectDefinition extends EffectRendererDefinitionBase {
@@ -97,7 +103,7 @@ export interface PathEffectDefinition extends EffectRendererDefinitionBase {
   glowShader(shaders: SceneShaders): ShaderSource;
 }
 
-export type EffectRendererDefinition = ParticleEffectDefinition | CloudEffectDefinition | AcidPoolEffectDefinition | LavaPoolEffectDefinition | IceFieldEffectDefinition | CreepingVinesEffectDefinition | UnderwaterCausticsEffectDefinition | HeatShimmerEffectDefinition | RgbShiftEffectDefinition | VortexEffectDefinition | PortalEffectDefinition | PathEffectDefinition;
+export type EffectRendererDefinition = ParticleEffectDefinition | CloudEffectDefinition | AcidPoolEffectDefinition | LavaPoolEffectDefinition | IceFieldEffectDefinition | CreepingVinesEffectDefinition | UnderwaterCausticsEffectDefinition | HeatShimmerEffectDefinition | RgbShiftEffectDefinition | ArcLightningEffectDefinition | VortexEffectDefinition | PortalEffectDefinition | PathEffectDefinition;
 
 interface ParticleEffectContextDefinition {
   readonly bytesPerParticle: number;
@@ -263,6 +269,17 @@ const DEFINITIONS: Readonly<Record<SceneEffect["kind"], EffectRendererDefinition
     handleColor: [1, 0.32, 0.78, 1],
     drawingHandleColor: [0.55, 0.96, 1, 1],
     shader: (shaders) => shaders.rgbShift,
+  },
+  "arc-lightning": {
+    family: "procedural-path",
+    kind: "arc-lightning",
+    blend: "additive",
+    guideColor: [0.22, 0.38, 0.62, 0.5],
+    selectedGuideColor: [0.68, 0.86, 1, 0.98],
+    drawingGuideColor: [0.78, 0.92, 1, 1],
+    handleColor: [0.56, 0.8, 1, 1],
+    drawingHandleColor: [0.8, 0.94, 1, 1],
+    shader: (shaders) => shaders.arcLightning,
   },
   portal: {
     family: "procedural-point",

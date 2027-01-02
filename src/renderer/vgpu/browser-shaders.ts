@@ -30,6 +30,7 @@ import creepingVines from "./shaders/creeping-vines.wgsl";
 import underwaterCaustics from "./shaders/underwater-caustics.wgsl";
 import heatShimmer from "./shaders/heat-shimmer.wgsl";
 import rgbShift from "./shaders/rgb-shift.wgsl";
+import arcLightning from "./shaders/arc-lightning.wgsl";
 import wallOfFire from "./shaders/wall-of-fire.wgsl";
 import wallOfFireGlow from "./shaders/wall-of-fire-glow.wgsl";
 import sceneCopy from "./shaders/scene-copy.wgsl";
@@ -69,6 +70,7 @@ export const browserSceneShaders = {
   underwaterCaustics,
   heatShimmer,
   rgbShift,
+  arcLightning,
   wallOfFire,
   wallOfFireGlow,
   sceneCopy,
