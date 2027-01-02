@@ -24,6 +24,11 @@ test("portal shader uses circular point params, shared noise helpers, and author
   assert.match(shader, /params\.color/);
   assert.match(shader, /procedural_fbm3/);
   assert.match(shader, /procedural_hash_u32/);
+  assert.match(shader, /swirl_aa/);
+  assert.match(shader, /wave_a_aa/);
+  assert.match(shader, /radial_pixel/);
+  assert.match(shader, /outer_arc_width/);
+  assert.match(shader, /fwidth\(/);
   assert.doesNotMatch(shader, /\bdrift\b/);
 });
 
