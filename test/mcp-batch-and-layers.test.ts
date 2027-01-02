@@ -36,6 +36,7 @@ import {
 } from "../src/cloud/server/scene-overlays";
 import { completeCloudSceneAssetUpload } from "../src/cloud/server/scene-upload";
 import { decodeV1Scene, encodeV1Scene } from "../src/persistence/v1/scene-codec";
+import type { CloudBlobStore } from "../src/cloud/server/blob-store";
 import { MemoryCloudBlobStore } from "./support/memory-blob-store";
 
 const USER_ID = "batch-user";
@@ -463,4 +464,72 @@ test("campaign asset library supports listing, reuse across scenes, and finalize
   assert.equal(completed.transform.width, 16);
   assert.equal(completed.transform.height, 8);
   assert.equal(await store.getJson(mcpUploadPath(USER_ID, uploadId)), null);
+});
+
+test("apply_scene_operations applies large batches in one in-memory transaction", async () => {
+  const { store, sceneKey, version } = await seedSceneWithAsset();
+  const counts = { getBytes: 0, getJson: 0, putBytes: 0, putJson: 0, list: 0, delete: 0 };
+  const countingStore: CloudBlobStore = {
+    async getBytes(pathname) {
+      counts.getBytes += 1;
+      return store.getBytes(pathname);
+    },
+    async getJson<T>(pathname: string) {
+      counts.getJson += 1;
+      return store.getJson<T>(pathname);
+    },
+    async putBytes(pathname, bytes, contentType) {
+      counts.putBytes += 1;
+      return store.putBytes(pathname, bytes, contentType);
+    },
+    async putJson(pathname, value) {
+      counts.putJson += 1;
+      return store.putJson(pathname, value);
+    },
+    async list(prefix) {
+      counts.list += 1;
+      return store.list(prefix);
+    },
+    async delete(pathnames) {
+      counts.delete += 1;
+      return store.delete(pathnames);
+    },
+  };
+  const operations = Array.from({ length: 100 }, (_, index) => ({
+    op: "add_wall" as const,
+    vertices: [{ x: index % 10, y: 0 }, { x: (index % 10) + 1, y: 1 }],
+    kind: "wall" as const,
+  }));
+  const result = await applyCloudSceneOperations({
+    store: countingStore,
+    userId: USER_ID,
+    sceneKey,
+    expectedVersion: version,
+    operations,
+  });
+  assert.equal(result.ok, true);
+  assert.equal(result.operationCount, 100);
+  assert.equal(result.version, version + 100);
+  assert.deepEqual(counts, { getBytes: 1, getJson: 2, putBytes: 1, putJson: 1, list: 0, delete: 0 });
+  const state = await getCloudSceneState(store, USER_ID, sceneKey);
+  const fog = state.layers.find((layer) => layer.type === "fog");
+  assert.ok(fog && fog.type === "fog");
+  assert.equal(fog.walls.length, 100);
+});
+
+test("apply_scene_operations removes a scene asset blob when the asset library changes", async () => {
+  const { store, sceneKey, assetId } = await seedSceneWithAsset();
+  const result = await applyCloudSceneOperations({
+    store,
+    userId: USER_ID,
+    sceneKey,
+    operations: [{ op: "remove_scene_asset", assetId }],
+  });
+  assert.equal(result.ok, true);
+  const state = await getCloudSceneState(store, USER_ID, sceneKey);
+  assert.equal(state.assets.length, 0);
+  assert.equal(
+    await store.getBytes(campaignAssetPath(USER_ID, CAMPAIGN_ID, campaignAssetKey(assetId))),
+    null
+  );
 });

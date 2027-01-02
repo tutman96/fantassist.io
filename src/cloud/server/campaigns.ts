@@ -57,7 +57,7 @@ export async function saveUserCloudCampaignManifest(
   userId: string,
   campaignId: string,
   input: unknown,
-  options?: { readonly expectedUpdatedAt?: string | null }
+  options?: { readonly expectedUpdatedAt?: string | null; readonly verifyBlobPaths?: boolean }
 ): Promise<CloudCampaignManifest> {
   const manifest = parseCloudCampaignManifest(input, campaignId);
   if (options?.expectedUpdatedAt !== undefined) {
@@ -72,19 +72,22 @@ export async function saveUserCloudCampaignManifest(
     }
     if (currentUpdatedAt !== options.expectedUpdatedAt) throw new CloudManifestConflictError();
   }
-  const keep = manifestBlobPathnames(userId, manifest);
-  const existing = await store.list(campaignPrefix(userId, campaignId));
-  const existingByName = new Set(existing.map((blob) => blob.pathname));
-  for (const pathname of keep) {
-    if (pathname === campaignManifestPath(userId, campaignId)) continue;
-    if (!existingByName.has(pathname)) {
-      throw new Error(`Uploaded cloud object '${pathname}' is missing`);
+  let stale: string[] = [];
+  if (options?.verifyBlobPaths !== false) {
+    const keep = manifestBlobPathnames(userId, manifest);
+    const existing = await store.list(campaignPrefix(userId, campaignId));
+    const existingByName = new Set(existing.map((blob) => blob.pathname));
+    for (const pathname of keep) {
+      if (pathname === campaignManifestPath(userId, campaignId)) continue;
+      if (!existingByName.has(pathname)) {
+        throw new Error(`Uploaded cloud object '${pathname}' is missing`);
+      }
     }
+    stale = existing
+      .map((blob) => blob.pathname)
+      .filter((pathname) => !keep.has(pathname));
   }
   await store.putJson(campaignManifestPath(userId, campaignId), manifest);
-  const stale = existing
-    .map((blob) => blob.pathname)
-    .filter((pathname) => !keep.has(pathname));
   if (stale.length > 0) await store.delete(stale);
   return manifest;
 }
@@ -103,22 +106,25 @@ export async function putUserCloudScene(
   userId: string,
   campaignId: string,
   sceneKey: string,
-  bytes: Uint8Array
+  bytes: Uint8Array,
+  options?: { readonly preserveStrippedMetadata?: boolean }
 ): Promise<void> {
   const sceneId = sceneIdFromKey(campaignId, sceneKey);
   if (bytes.byteLength > MAX_CLOUD_SCENE_BYTES) throw new Error("Scene exceeds the cloud size limit");
   const pathname = campaignScenePath(userId, campaignId, sceneId);
   let bytesToStore = bytes;
-  try {
-    const existing = await store.getBytes(pathname);
-    if (existing) {
-      const previous = decodeV1Scene(existing.bytes);
-      const incoming = decodeV1Scene(bytes);
-      const merged = preserveStrippedGeometryMetadata(previous, incoming);
-      if (merged !== incoming) bytesToStore = encodeV1Scene(merged);
+  if (options?.preserveStrippedMetadata !== false) {
+    try {
+      const existing = await store.getBytes(pathname);
+      if (existing) {
+        const previous = decodeV1Scene(existing.bytes);
+        const incoming = decodeV1Scene(bytes);
+        const merged = preserveStrippedGeometryMetadata(previous, incoming);
+        if (merged !== incoming) bytesToStore = encodeV1Scene(merged);
+      }
+    } catch {
+      // Preserve best-effort compatibility; malformed/legacy scenes can still be overwritten normally.
     }
-  } catch {
-    // Preserve best-effort compatibility; malformed/legacy scenes can still be overwritten normally.
   }
   await store.putBytes(pathname, bytesToStore, "application/octet-stream");
 }

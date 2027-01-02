@@ -1,10 +1,6 @@
 import { createHash, randomBytes, randomUUID } from "node:crypto";
 
-import {
-  campaignScenePath,
-  mcpIdempotencyPath,
-  sceneIdFromKey,
-} from "../contracts";
+import { mcpIdempotencyPath, type CloudAssetEntry, type CloudCampaignManifest } from "../contracts";
 import type {
   V1Color,
   V1Effect,
@@ -22,12 +18,15 @@ import type {
 import { isOpenableObstruction, markerPaletteColor } from "../../engine/scene-document";
 import { MAX_TABLE_SCALE, MIN_TABLE_SCALE } from "../../engine/table-camera";
 import type { ObstructionKind, SceneEnvironment } from "../../engine/scene-document";
-import { getUserCloudCampaignManifest, saveUserCloudCampaignManifest } from "./campaigns";
+import { putUserCloudScene, saveUserCloudCampaignManifest } from "./campaigns";
 import { persistSceneEnvironment, projectSceneEnvironment } from "../../persistence/v1/scene-environment";
 import { persistLivePlayState, projectLivePlayState } from "../../persistence/v1/scene-live-play";
 import { isObstructionKind, persistObstructionKind, projectObstructionKind } from "../../persistence/v1/scene-obstruction";
-import type { CloudBlobEntry, CloudBlobStore } from "./blob-store";
+import { encodeV1Scene } from "../../persistence/v1/scene-codec";
+import type { CloudBlobStore } from "./blob-store";
 import {
+  buildCloudSceneState,
+  CLOUD_SCENE_TRANSACTION,
   getCloudSceneState,
   loadCloudScene,
   persistCloudSceneMutation,
@@ -38,6 +37,8 @@ import {
   type CloudMarkerState,
   type CloudPolygonState,
   type CloudSceneState,
+  type CloudSceneTransaction,
+  type LoadedCloudScene,
 } from "./scene-editing";
 
 export type FogPolygonCollection = "fog" | "clear";
@@ -1542,22 +1543,20 @@ export async function applyCloudSceneOperations(input: {
       );
     }
   }
-  const initialScenePath = campaignScenePath(userId, campaignId, sceneIdFromKey(campaignId, sceneKey));
-  const initialSceneBlob = await store.getBytes(initialScenePath);
-  if (!initialSceneBlob) throw new Error("This scene is not stored in the cloud");
+  const initialSceneBytes = loaded.sceneBytes;
+  if (!initialSceneBytes) throw new Error("This scene is not stored in the cloud");
 
-  const staged = new StagedCloudBlobStore(store);
+  const transaction = new BatchSceneTransaction(userId, sceneKey, loaded);
+  const transactionStore = new BatchSceneTransactionStore(store, transaction);
   const results: Record<string, unknown>[] = [];
-  let finalState: CloudSceneState | null = null;
   for (const [index, operation] of operations.entries()) {
     try {
       const { scene, result } = await applyBatchOperation({
-        store: staged,
+        store: transactionStore,
         userId,
         sceneKey,
         operation,
       });
-      finalState = scene;
       results.push({
         index,
         op: operation.op,
@@ -1574,20 +1573,28 @@ export async function applyCloudSceneOperations(input: {
       );
     }
   }
-  if (!finalState) throw new Error("No operations were applied");
-  const stagedState = finalState;
+  const finalLoaded = transaction.current();
+  const finalScene = finalLoaded.scene;
+  const finalBytes = encodeV1Scene(finalScene);
+  const finalManifest = {
+    ...finalLoaded.manifest,
+    updatedAt: new Date().toISOString(),
+    scenes: finalLoaded.manifest.scenes.map((entry) => entry.key === finalScene.id
+      ? { ...entry, size: finalBytes.byteLength }
+      : entry),
+  };
+  const finalSceneEntry = finalManifest.scenes.find((entry) => entry.key === finalScene.id);
+  if (!finalSceneEntry) throw new Error("This scene is not stored in the cloud");
   if (!dryRun) {
-    const finalManifest = await getUserCloudCampaignManifest(staged, userId, campaignId);
-    if (!finalManifest) throw new Error("Campaign manifest is missing after applying operations");
-    const finalSceneBlob = await staged.getBytes(initialScenePath);
-    if (!finalSceneBlob) throw new Error("Scene is missing after applying operations");
-    await store.putBytes(initialScenePath, finalSceneBlob.bytes, "application/octet-stream");
+    const changesAssetLibrary = operations.some((operation) => operation.op === "remove_scene_asset");
+    await putUserCloudScene(store, userId, campaignId, finalScene.id, finalBytes, { preserveStrippedMetadata: false });
     try {
       await saveUserCloudCampaignManifest(store, userId, campaignId, finalManifest, {
         expectedUpdatedAt: initialManifest.updatedAt,
+        verifyBlobPaths: changesAssetLibrary,
       });
     } catch (error) {
-      await store.putBytes(initialScenePath, initialSceneBlob.bytes, initialSceneBlob.contentType).catch(() => undefined);
+      await putUserCloudScene(store, userId, campaignId, finalScene.id, initialSceneBytes, { preserveStrippedMetadata: false }).catch(() => undefined);
       throw error;
     }
   }
@@ -1596,11 +1603,11 @@ export async function applyCloudSceneOperations(input: {
     dryRun,
     sceneKey,
     previousVersion: initialScene.version,
-    version: stagedState.version,
+    version: finalScene.version,
     operationCount: operations.length,
     results,
     ...(idempotencyKey ? { idempotencyKey } : {}),
-    ...(input.includeScene ? { scene: stagedState } : {}),
+    ...(input.includeScene ? { scene: buildCloudSceneState(finalManifest, finalSceneEntry, finalScene) } : {}),
   };
   if (idempotencyPath && !dryRun) {
     const storedResponse = { ...response };
@@ -1894,53 +1901,84 @@ function reducerResult<T extends { readonly scene: CloudSceneState }>(value: T):
   return { scene, result: result as Record<string, unknown> };
 }
 
-class StagedCloudBlobStore implements CloudBlobStore {
-  private readonly writes = new Map<string, { readonly bytes: Uint8Array; readonly contentType: string }>();
-  private readonly deleted = new Set<string>();
-  private readonly listCache = new Map<string, readonly CloudBlobEntry[]>();
+class BatchSceneTransaction implements CloudSceneTransaction {
+  private state: LoadedCloudScene;
 
-  constructor(private readonly base: CloudBlobStore) {}
-
-  async putBytes(pathname: string, bytes: Uint8Array, contentType: string): Promise<void> {
-    this.writes.set(pathname, { bytes: Uint8Array.from(bytes), contentType });
-    this.deleted.delete(pathname);
+  constructor(
+    readonly userId: string,
+    readonly sceneKey: string,
+    initial: LoadedCloudScene
+  ) {
+    this.state = initial;
   }
 
-  async putJson(pathname: string, value: unknown): Promise<void> {
-    await this.putBytes(pathname, new TextEncoder().encode(JSON.stringify(value)), "application/json");
+  load(): LoadedCloudScene {
+    return this.state;
   }
 
-  async getBytes(pathname: string): Promise<{ readonly bytes: Uint8Array; readonly contentType: string } | null> {
-    const write = this.writes.get(pathname);
-    if (write) return { bytes: Uint8Array.from(write.bytes), contentType: write.contentType };
-    if (this.deleted.has(pathname)) return null;
+  current(): LoadedCloudScene {
+    return this.state;
+  }
+
+  persist(
+    manifest: CloudCampaignManifest,
+    scene: V1Scene,
+    assetVisibility: Readonly<Record<string, boolean>> | undefined,
+    newAssets: readonly CloudAssetEntry[],
+    removedAssetIds: readonly string[]
+  ): void {
+    const existingEntry = manifest.scenes.find((entry) => entry.key === scene.id);
+    if (!existingEntry) throw new Error("This scene is not stored in the cloud");
+    const nextEntry = {
+      key: scene.id,
+      name: scene.name,
+      version: scene.version,
+      size: existingEntry.size,
+      ...(assetVisibility ? { assetVisibility } : {}),
+    };
+    const removed = new Set(removedAssetIds);
+    const nextManifest = {
+      ...manifest,
+      updatedAt: new Date().toISOString(),
+      scenes: manifest.scenes.map((entry) => entry.key === scene.id ? nextEntry : entry),
+      assets: [...manifest.assets.filter((asset) => !removed.has(asset.id)), ...newAssets],
+    };
+    this.state = { manifest: nextManifest, sceneEntry: nextEntry, scene };
+  }
+}
+
+class BatchSceneTransactionStore implements CloudBlobStore {
+  readonly [CLOUD_SCENE_TRANSACTION]: CloudSceneTransaction;
+
+  constructor(
+    private readonly base: CloudBlobStore,
+    transaction: CloudSceneTransaction
+  ) {
+    this[CLOUD_SCENE_TRANSACTION] = transaction;
+  }
+
+  putBytes(pathname: string, bytes: Uint8Array, contentType: string, options?: { readonly ttlDays?: number }): Promise<void> {
+    return this.base.putBytes(pathname, bytes, contentType, options);
+  }
+
+  putJson(pathname: string, value: unknown): Promise<void> {
+    return this.base.putJson(pathname, value);
+  }
+
+  getBytes(pathname: string): Promise<{ readonly bytes: Uint8Array; readonly contentType: string } | null> {
     return this.base.getBytes(pathname);
   }
 
-  async getJson<T>(pathname: string): Promise<T | null> {
-    const blob = await this.getBytes(pathname);
-    return blob ? JSON.parse(new TextDecoder().decode(blob.bytes)) as T : null;
+  getJson<T>(pathname: string): Promise<T | null> {
+    return this.base.getJson<T>(pathname);
   }
 
-  async list(prefix: string): Promise<readonly CloudBlobEntry[]> {
-    let cached = this.listCache.get(prefix);
-    if (!cached) {
-      cached = await this.base.list(prefix);
-      this.listCache.set(prefix, cached);
-    }
-    const entries = new Map(cached.map((entry) => [entry.pathname, entry]));
-    for (const pathname of this.deleted) entries.delete(pathname);
-    for (const [pathname, write] of this.writes) {
-      if (pathname.startsWith(prefix)) entries.set(pathname, { pathname, size: write.bytes.byteLength });
-    }
-    return [...entries.values()].sort((a, b) => a.pathname.localeCompare(b.pathname));
+  list(prefix: string) {
+    return this.base.list(prefix);
   }
 
-  async delete(pathnames: readonly string[]): Promise<void> {
-    for (const pathname of pathnames) {
-      this.writes.delete(pathname);
-      this.deleted.add(pathname);
-    }
+  delete(pathnames: readonly string[]): Promise<void> {
+    return this.base.delete(pathnames);
   }
 }
 

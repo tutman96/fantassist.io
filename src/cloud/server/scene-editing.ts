@@ -1028,6 +1028,27 @@ export interface LoadedCloudScene {
   readonly manifest: CloudCampaignManifest;
   readonly sceneEntry: CloudSceneEntry;
   readonly scene: V1Scene;
+  readonly sceneBytes?: Uint8Array;
+}
+
+export const CLOUD_SCENE_TRANSACTION = Symbol.for("fantassist.cloud-scene-transaction");
+
+export interface CloudSceneTransaction {
+  readonly userId: string;
+  readonly sceneKey: string;
+  load(): LoadedCloudScene;
+  persist(
+    manifest: CloudCampaignManifest,
+    scene: V1Scene,
+    assetVisibility: Readonly<Record<string, boolean>> | undefined,
+    newAssets: readonly CloudAssetEntry[],
+    removedAssetIds: readonly string[]
+  ): void;
+}
+
+function getCloudSceneTransaction(store: CloudBlobStore): CloudSceneTransaction | null {
+  const candidate = store as CloudBlobStore & { readonly [CLOUD_SCENE_TRANSACTION]?: CloudSceneTransaction };
+  return candidate[CLOUD_SCENE_TRANSACTION] ?? null;
 }
 
 export async function loadCloudScene(store: CloudBlobStore, userId: string, sceneKey: string): Promise<LoadedCloudScene> {
@@ -1036,6 +1057,10 @@ export async function loadCloudScene(store: CloudBlobStore, userId: string, scen
   const campaignId = sceneKey.slice(0, slash);
   if (!isSafeCloudId(campaignId)) throw new Error("sceneKey contains an invalid campaign id");
   sceneIdFromKey(campaignId, sceneKey);
+  const transaction = getCloudSceneTransaction(store);
+  if (transaction && transaction.userId === userId && transaction.sceneKey === sceneKey) {
+    return transaction.load();
+  }
   const manifest = await getUserCloudCampaignManifest(store, userId, campaignId);
   if (!manifest) throw new Error("This campaign is not stored in the cloud");
   const sceneEntry = manifest.scenes.find((scene) => scene.key === sceneKey);
@@ -1044,7 +1069,7 @@ export async function loadCloudScene(store: CloudBlobStore, userId: string, scen
   if (!bytes) throw new Error("This scene is not stored in the cloud");
   const scene = decodeV1Scene(bytes);
   if (scene.id !== sceneKey) throw new Error("Cloud scene is internally inconsistent");
-  return { manifest, sceneEntry, scene };
+  return { manifest, sceneEntry, scene, sceneBytes: bytes };
 }
 
 export async function persistCloudSceneMutation(
@@ -1058,6 +1083,11 @@ export async function persistCloudSceneMutation(
 ): Promise<void> {
   const campaignId = manifest.campaign.id;
   const persistedScene = revealCloudLivePlayExploration(scene);
+  const transaction = getCloudSceneTransaction(store);
+  if (transaction && transaction.userId === userId && transaction.sceneKey === scene.id) {
+    transaction.persist(manifest, persistedScene, assetVisibility, newAssets, removedAssetIds);
+    return;
+  }
   const bytes = encodeV1Scene(persistedScene);
   await putUserCloudScene(store, userId, campaignId, scene.id, bytes);
   const nextEntry: CloudSceneEntry = {
