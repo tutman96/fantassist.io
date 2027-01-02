@@ -31,6 +31,7 @@ export interface SceneShaders {
   readonly heatShimmer: ShaderSource;
   readonly rgbShift: ShaderSource;
   readonly arcLightning: ShaderSource;
+  readonly spiderWebs: ShaderSource;
   readonly wallOfFire: ShaderSource;
   readonly wallOfFireGlow: ShaderSource;
   readonly sceneCopy: ShaderSource;

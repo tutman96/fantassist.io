@@ -1,4 +1,4 @@
-import { Aperture, CircleDot, Cloud, CloudRain, Droplets, Flame, Snowflake, Sparkles, Sprout, Tornado, Volcano, Waves, Wind, Zap } from "lucide-react";
+import { Aperture, Bug, CircleDot, Cloud, CloudRain, Droplets, Flame, Snowflake, Sparkles, Sprout, Tornado, Volcano, Waves, Wind, Zap } from "lucide-react";
 
 import type { EffectTool } from "@/features/editor/editor-tool";
 
@@ -18,6 +18,7 @@ export function EffectIcon({ effect, ...props }: { readonly effect: EffectTool }
     case "heat-shimmer": return <Wind {...props} />;
     case "rgb-shift": return <Aperture {...props} />;
     case "arc-lightning": return <Zap {...props} />;
+    case "spider-webs": return <Bug {...props} />;
     case "wall-of-fire": return <Flame {...props} />;
     default: return assertNever(effect);
   }

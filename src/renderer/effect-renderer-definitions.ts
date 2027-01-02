@@ -15,6 +15,7 @@ export type UnderwaterCausticsSceneEffect = Extract<SceneEffect, { readonly kind
 export type HeatShimmerSceneEffect = Extract<SceneEffect, { readonly kind: "heat-shimmer" }>;
 export type RgbShiftSceneEffect = Extract<SceneEffect, { readonly kind: "rgb-shift" }>;
 export type ArcLightningSceneEffect = Extract<SceneEffect, { readonly kind: "arc-lightning" }>;
+export type SpiderWebsSceneEffect = Extract<SceneEffect, { readonly kind: "spider-webs" }>;
 export type VortexSceneEffect = Extract<SceneEffect, { readonly kind: "vortex" }>;
 export type PortalSceneEffect = Extract<SceneEffect, { readonly kind: "portal" }>;
 export type WallOfFireSceneEffect = Extract<SceneEffect, { readonly kind: "wall-of-fire" }>;
@@ -85,6 +86,11 @@ export interface ArcLightningEffectDefinition extends EffectRendererDefinitionBa
   readonly kind: "arc-lightning";
 }
 
+export interface SpiderWebsEffectDefinition extends EffectRendererDefinitionBase {
+  readonly family: "procedural-pool";
+  readonly kind: "spider-webs";
+}
+
 export type BackgroundEffectDefinition = HeatShimmerEffectDefinition | RgbShiftEffectDefinition;
 
 export interface VortexEffectDefinition extends EffectRendererDefinitionBase {
@@ -103,7 +109,7 @@ export interface PathEffectDefinition extends EffectRendererDefinitionBase {
   glowShader(shaders: SceneShaders): ShaderSource;
 }
 
-export type EffectRendererDefinition = ParticleEffectDefinition | CloudEffectDefinition | AcidPoolEffectDefinition | LavaPoolEffectDefinition | IceFieldEffectDefinition | CreepingVinesEffectDefinition | UnderwaterCausticsEffectDefinition | HeatShimmerEffectDefinition | RgbShiftEffectDefinition | ArcLightningEffectDefinition | VortexEffectDefinition | PortalEffectDefinition | PathEffectDefinition;
+export type EffectRendererDefinition = ParticleEffectDefinition | CloudEffectDefinition | AcidPoolEffectDefinition | LavaPoolEffectDefinition | IceFieldEffectDefinition | CreepingVinesEffectDefinition | UnderwaterCausticsEffectDefinition | HeatShimmerEffectDefinition | RgbShiftEffectDefinition | ArcLightningEffectDefinition | SpiderWebsEffectDefinition | VortexEffectDefinition | PortalEffectDefinition | PathEffectDefinition;
 
 interface ParticleEffectContextDefinition {
   readonly bytesPerParticle: number;
@@ -280,6 +286,17 @@ const DEFINITIONS: Readonly<Record<SceneEffect["kind"], EffectRendererDefinition
     handleColor: [0.56, 0.8, 1, 1],
     drawingHandleColor: [0.8, 0.94, 1, 1],
     shader: (shaders) => shaders.arcLightning,
+  },
+  "spider-webs": {
+    family: "procedural-pool",
+    kind: "spider-webs",
+    blend: "premultiplied",
+    guideColor: [0.38, 0.4, 0.46, 0.5],
+    selectedGuideColor: [0.82, 0.88, 1, 0.95],
+    drawingGuideColor: [0.9, 0.94, 1, 1],
+    handleColor: [0.74, 0.82, 1, 1],
+    drawingHandleColor: [0.92, 0.96, 1, 1],
+    shader: (shaders) => shaders.spiderWebs,
   },
   portal: {
     family: "procedural-point",

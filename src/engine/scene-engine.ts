@@ -3460,7 +3460,7 @@ function validateLight(light: SceneLight): string | null {
 }
 
 function validateEffect(effect: SceneEffect, preview = false): string | null {
-  if (!effect || (effect.kind !== "rain" && effect.kind !== "embers" && effect.kind !== "fireflies" && effect.kind !== "cloud" && effect.kind !== "acid-pool" && effect.kind !== "lava-pool" && effect.kind !== "ice-field" && effect.kind !== "creeping-vines" && effect.kind !== "underwater-caustics" && effect.kind !== "heat-shimmer" && effect.kind !== "rgb-shift" && effect.kind !== "arc-lightning" && effect.kind !== "vortex" && effect.kind !== "portal" && effect.kind !== "wall-of-fire")) return "Unsupported effect kind";
+  if (!effect || (effect.kind !== "rain" && effect.kind !== "embers" && effect.kind !== "fireflies" && effect.kind !== "cloud" && effect.kind !== "acid-pool" && effect.kind !== "lava-pool" && effect.kind !== "ice-field" && effect.kind !== "creeping-vines" && effect.kind !== "underwater-caustics" && effect.kind !== "heat-shimmer" && effect.kind !== "rgb-shift" && effect.kind !== "arc-lightning" && effect.kind !== "spider-webs" && effect.kind !== "vortex" && effect.kind !== "portal" && effect.kind !== "wall-of-fire")) return "Unsupported effect kind";
   if (typeof effect.id !== "string" || !effect.id.trim()) return "Effect ID is required";
   const name = normalizeName(effect.name, "Effect");
   if ("error" in name) return name.error;
@@ -3518,6 +3518,13 @@ function validateEffect(effect: SceneEffect, preview = false): string | null {
     if (effect.speed < 0.02 || effect.speed > 2.5) return "Arc Lightning speed must be between 0.02 and 2.5";
     if (!Number.isFinite(effect.scale) || effect.scale < 0.25 || effect.scale > 12) return "Arc Lightning scale must be between 0.25 and 12 grid units";
     if (!Number.isFinite(effect.turbulence) || effect.turbulence < 0 || effect.turbulence > 1) return "Arc Lightning turbulence must be between 0 and 1";
+    return null;
+  }
+  if (effect.kind === "spider-webs") {
+    if (!Number.isFinite(effect.coverage) || effect.coverage < 0 || effect.coverage > 1) return "Spider Webs coverage must be between 0 and 1";
+    if (effect.speed < 0.02 || effect.speed > 2.5) return "Spider Webs speed must be between 0.02 and 2.5";
+    if (!Number.isFinite(effect.scale) || effect.scale < 0.25 || effect.scale > 12) return "Spider Webs scale must be between 0.25 and 12 grid units";
+    if (!Number.isFinite(effect.turbulence) || effect.turbulence < 0 || effect.turbulence > 1) return "Spider Webs turbulence must be between 0 and 1";
     return null;
   }
   if (effect.kind === "portal") {
@@ -3619,6 +3626,8 @@ function sameEffect(left: SceneEffect, right: SceneEffect): boolean {
       return right.kind === "rgb-shift" && left.intensity === right.intensity && left.speed === right.speed && left.scale === right.scale && left.turbulence === right.turbulence;
     case "arc-lightning":
       return right.kind === "arc-lightning" && left.width === right.width && left.intensity === right.intensity && left.speed === right.speed && left.scale === right.scale && left.turbulence === right.turbulence;
+    case "spider-webs":
+      return right.kind === "spider-webs" && left.coverage === right.coverage && left.speed === right.speed && left.scale === right.scale && left.turbulence === right.turbulence;
     case "vortex":
       return right.kind === "vortex" && left.swirl === right.swirl && left.speed === right.speed && left.eyeSize === right.eyeSize
         && left.clockwise === right.clockwise && left.turbulence === right.turbulence;

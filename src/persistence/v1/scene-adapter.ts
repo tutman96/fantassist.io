@@ -149,6 +149,12 @@ export function projectV1Scene(scene: V1Scene): SceneDocument {
             vertices: effect.arcLightning.vertices.map((vertex) => ({ ...vertex })),
             color: { ...(effect.arcLightning.color ?? { r: 160, g: 220, b: 255 }) },
           }];
+          if (effect.spiderWebs) return [{
+            ...effect.spiderWebs,
+            kind: "spider-webs" as const,
+            vertices: effect.spiderWebs.vertices.map((vertex) => ({ ...vertex })),
+            color: { ...(effect.spiderWebs.color ?? { r: 214, g: 230, b: 246 }) },
+          }];
           if (effect.portal) return [{
             ...effect.portal,
             kind: "portal" as const,
@@ -483,6 +489,15 @@ function persistEffects(effects: readonly PersistableSceneEffect[]) {
           vertices,
           width: effect.width,
           intensity: effect.intensity,
+          speed: effect.speed,
+          scale: effect.scale,
+          turbulence: effect.turbulence,
+        } };
+      case "spider-webs":
+        return { spiderWebs: {
+          ...common,
+          vertices,
+          coverage: effect.coverage,
           speed: effect.speed,
           scale: effect.scale,
           turbulence: effect.turbulence,
