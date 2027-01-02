@@ -170,7 +170,6 @@ export function WorkspacePanels({
               }}
             />
           </div>
-          <p className="mb-2 px-1 text-[9px] leading-4 text-violet-100/40">Drag layers or use the arrow keys to reorder. Layers higher in this list render on top; place an Effects layer below Fog to have fog occlude it. Effects within a layer are listed topmost-first; background effects like RGB Shift and Heat Shimmer sample everything rendered below them.</p>
           <div className="grid min-w-0 grid-cols-[minmax(0,1fr)] gap-1">
             {[...sceneSnapshot.scene.layers].reverse().map((layer) => (
               <div
